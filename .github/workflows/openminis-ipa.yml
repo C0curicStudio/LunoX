@@ -28,11 +28,11 @@ jobs:
           go-version: '1.25'
       - name: Tools
         run: |
-          brew install ninja llvm libarchive pkg-config
+          brew install ninja llvm lld libarchive pkg-config
           pip3 install --break-system-packages meson || pip3 install meson
       - name: Build native deps
         run: |
-          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          export PATH="$(brew --prefix lld)/bin:$(brew --prefix llvm)/bin:$PATH"
           cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
           ./deps/build_lame.sh
           ./deps/build_ffmpeg.sh
