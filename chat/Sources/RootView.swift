@@ -1,0 +1,58 @@
+import SwiftUI
+
+/// 侧边栏 + 聊天页：可拖动、带弹簧动画。
+struct RootView: View {
+    @Environment(AppStore.self) private var store
+    @State private var open = false
+    @State private var drag: CGFloat = 0
+    private let width: CGFloat = 310
+
+    private var progress: CGFloat { min(1, max(0, (open ? 1 : 0) + drag / width)) }
+
+    var body: some View {
+        @Bindable var store = store
+        ZStack(alignment: .leading) {
+            Theme.bg.ignoresSafeArea()
+            SidebarView(close: { setOpen(false) })
+                .frame(width: width)
+                .offset(x: -(1 - progress) * 70)
+                .opacity(0.3 + 0.7 * progress)
+            ChatView(openSidebar: { setOpen(true) })
+                .background(Theme.bg)
+                .mask { RoundedRectangle(cornerRadius: 30 * progress, style: .continuous).ignoresSafeArea() }
+                .shadow(color: .black.opacity(0.18 * progress), radius: 24)
+                .offset(x: progress * width)
+                .overlay {
+                    if progress > 0.01 {
+                        Color.clear.contentShape(Rectangle())
+                            .offset(x: progress * width)
+                            .onTapGesture { setOpen(false) }
+                    }
+                }
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onChanged { v in
+                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                    drag = v.translation.width
+                }
+                .onEnded { v in
+                    let end = (open ? 1 : 0) + v.predictedEndTranslation.width / width
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                        open = end > 0.5
+                        drag = 0
+                    }
+                }
+        )
+        .sheet(isPresented: $store.showSettings) {
+            SettingsView()
+        }
+    }
+
+    private func setOpen(_ v: Bool) {
+        if v {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { open = v; drag = 0 }
+    }
+}

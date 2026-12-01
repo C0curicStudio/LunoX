@@ -1,0 +1,177 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class AppStore {
+    var providers: [Provider] = []
+    var presets: [Preset] = []
+    var conversations: [Conversation] = []
+    var currentID: UUID?
+    var providerID: UUID?
+    var model: String = ""
+    var presetID: UUID?
+    var isStreaming = false
+    var errorText: String?
+    var showSettings = false
+
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private let fileURL: URL
+
+    private struct Snapshot: Codable {
+        var providers: [Provider] = []
+        var presets: [Preset] = []
+        var conversations: [Conversation] = []
+        var currentID: UUID?
+        var providerID: UUID?
+        var model: String = ""
+        var presetID: UUID?
+    }
+
+    init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        fileURL = dir.appendingPathComponent("lunochat.json")
+        if let data = try? Data(contentsOf: fileURL),
+           let s = try? JSONDecoder().decode(Snapshot.self, from: data) {
+            providers = s.providers; presets = s.presets; conversations = s.conversations
+            currentID = s.currentID; providerID = s.providerID; model = s.model; presetID = s.presetID
+        }
+    }
+
+    func save() {
+        let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
+                         currentID: currentID, providerID: providerID, model: model, presetID: presetID)
+        if let data = try? JSONEncoder().encode(s) {
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        }
+    }
+
+    // MARK: 选择
+
+    var provider: Provider? { providers.first { $0.id == providerID } ?? providers.first }
+    var effectiveModel: String? {
+        guard let p = provider else { return nil }
+        return p.models.contains(model) ? model : p.models.first
+    }
+    var current: Conversation? { conversations.first { $0.id == currentID } }
+    var preset: Preset? { presets.first { $0.id == presetID } }
+
+    func select(_ p: Provider, _ m: String) {
+        providerID = p.id; model = m; save()
+    }
+
+    func newChat() {
+        stop(); currentID = nil; errorText = nil; save()
+    }
+
+    func open(_ id: UUID) {
+        stop(); currentID = id; errorText = nil; save()
+    }
+
+    func delete(_ id: UUID) {
+        if id == currentID { stop(); currentID = nil }
+        conversations.removeAll { $0.id == id }
+        save()
+    }
+
+    func clearAll() {
+        stop(); conversations = []; currentID = nil; save()
+    }
+
+    // MARK: 服务商 / 预设
+
+    func upsert(_ p: Provider) {
+        if let i = providers.firstIndex(where: { $0.id == p.id }) { providers[i] = p } else { providers.append(p) }
+        if providerID == nil { providerID = p.id }
+        save()
+    }
+
+    func deleteProvider(_ id: UUID) {
+        providers.removeAll { $0.id == id }
+        if providerID == id { providerID = nil }
+        save()
+    }
+
+    func upsert(_ p: Preset) {
+        if let i = presets.firstIndex(where: { $0.id == p.id }) { presets[i] = p } else { presets.append(p) }
+        save()
+    }
+
+    func deletePreset(_ id: UUID) {
+        presets.removeAll { $0.id == id }
+        if presetID == id { presetID = nil }
+        save()
+    }
+
+    // MARK: 对话
+
+    private func mutate(_ id: UUID, _ body: (inout Conversation) -> Void) {
+        guard let i = conversations.firstIndex(where: { $0.id == id }) else { return }
+        body(&conversations[i])
+    }
+
+    func send(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isStreaming else { return }
+        guard provider != nil, effectiveModel != nil else {
+            errorText = "请先添加服务商和模型"
+            showSettings = true
+            return
+        }
+        if current == nil {
+            let c = Conversation()
+            conversations.insert(c, at: 0)
+            currentID = c.id
+        }
+        guard let id = currentID else { return }
+        mutate(id) { c in
+            c.messages.append(ChatMessage(role: .user, text: text))
+            if c.messages.count == 1 { c.title = String(text.prefix(24)) }
+            c.updated = Date()
+        }
+        run(id)
+    }
+
+    func regenerate() {
+        guard !isStreaming, let id = currentID else { return }
+        mutate(id) { c in
+            if c.messages.last?.role == .assistant { c.messages.removeLast() }
+        }
+        run(id)
+    }
+
+    private func run(_ id: UUID) {
+        guard let p = provider, let m = effectiveModel,
+              let conv = conversations.first(where: { $0.id == id }) else { return }
+        errorText = nil
+        let payload = conv.messages
+        let system = preset?.prompt
+        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+        isStreaming = true
+        task = Task { [weak self] in
+            do {
+                for try await delta in ChatAPI.stream(provider: p, model: m, system: system, messages: payload) {
+                    self?.mutate(id) { c in
+                        if !c.messages.isEmpty { c.messages[c.messages.count - 1].text += delta }
+                    }
+                }
+            } catch {
+                if !Task.isCancelled { self?.errorText = error.localizedDescription }
+            }
+            self?.finish(id)
+        }
+    }
+
+    private func finish(_ id: UUID) {
+        mutate(id) { c in
+            if c.messages.last?.role == .assistant, c.messages.last?.text.isEmpty == true { c.messages.removeLast() }
+            c.updated = Date()
+        }
+        isStreaming = false
+        save()
+    }
+
+    func stop() {
+        task?.cancel()
+    }
+}
