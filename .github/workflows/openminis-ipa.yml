@@ -1,0 +1,62 @@
+name: OpenMinis IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/focused-thompson-xklcuw]
+    paths: ['.github/workflows/openminis-ipa.yml']
+
+jobs:
+  ipa:
+    name: Build OpenMinis (unsigned IPA)
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - name: Checkout OpenMinis (with submodules)
+        uses: actions/checkout@v4
+        with:
+          repository: OpenMinis/OpenMinis
+          submodules: recursive
+      - name: Select newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; fi
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain || true
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+      - name: Tools
+        run: |
+          brew install ninja llvm libarchive pkg-config
+          pip3 install --break-system-packages meson || pip3 install meson
+      - name: Build native deps
+        run: |
+          export PATH="$(brew --prefix llvm)/bin:$PATH"
+          cp src/ios/Configs/ProviderCustomization.xcconfig.example src/ios/Configs/ProviderCustomization.xcconfig
+          ./deps/build_lame.sh
+          ./deps/build_ffmpeg.sh
+          ./deps/build_ish.sh
+          ./deps/prepare_alpine_rootfs.sh
+          ./deps/build_rclone_ios.sh
+      - name: Build app (unsigned, Release)
+        run: |
+          set -o pipefail
+          xcodebuild build -project src/ios/Minis.xcodeproj -scheme Minis -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Package IPA
+        run: |
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qry OpenMinis-unsigned.ipa Payload
+          ls -lh OpenMinis-unsigned.ipa
+      - name: Errors
+        if: always()
+        run: grep -E 'error:' build.log | sort -u | head -60 || true
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: OpenMinis-unsigned-ipa
+          path: OpenMinis-unsigned.ipa
