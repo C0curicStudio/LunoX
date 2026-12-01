@@ -21,6 +21,9 @@ targets:
         CFBundleDisplayName: LunoChat
         UILaunchScreen: {}
         UIRequiresFullScreen: false
+        NSMicrophoneUsageDescription: 用于语音输入
+        NSSpeechRecognitionUsageDescription: 用于把语音转成文字
+        NSPhotoLibraryUsageDescription: 用于选择图片发送给模型
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

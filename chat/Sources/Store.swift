@@ -13,6 +13,9 @@ final class AppStore {
     var isStreaming = false
     var errorText: String?
     var showSettings = false
+    var searching = false
+    var webSearch = false
+    var searchConfig = SearchConfig()
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let fileURL: URL
@@ -25,6 +28,8 @@ final class AppStore {
         var providerID: UUID?
         var model: String = ""
         var presetID: UUID?
+        var searchConfig: SearchConfig?
+        var webSearch: Bool?
     }
 
     init() {
@@ -35,12 +40,14 @@ final class AppStore {
            let s = try? JSONDecoder().decode(Snapshot.self, from: data) {
             providers = s.providers; presets = s.presets; conversations = s.conversations
             currentID = s.currentID; providerID = s.providerID; model = s.model; presetID = s.presetID
+            searchConfig = s.searchConfig ?? SearchConfig(); webSearch = s.webSearch ?? false
         }
     }
 
     func save() {
         let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
-                         currentID: currentID, providerID: providerID, model: model, presetID: presetID)
+                         currentID: currentID, providerID: providerID, model: model, presetID: presetID,
+                         searchConfig: searchConfig, webSearch: webSearch)
         if let data = try? JSONEncoder().encode(s) {
             try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
@@ -68,14 +75,19 @@ final class AppStore {
         stop(); currentID = id; errorText = nil; save()
     }
 
+    private func removeFiles(_ c: Conversation) {
+        for m in c.messages { m.attachments.forEach(Attachments.remove) }
+    }
+
     func delete(_ id: UUID) {
         if id == currentID { stop(); currentID = nil }
+        conversations.filter { $0.id == id }.forEach(removeFiles)
         conversations.removeAll { $0.id == id }
         save()
     }
 
     func clearAll() {
-        stop(); conversations = []; currentID = nil; save()
+        stop(); conversations.forEach(removeFiles); conversations = []; currentID = nil; save()
     }
 
     // MARK: 服务商 / 预设
@@ -110,9 +122,9 @@ final class AppStore {
         body(&conversations[i])
     }
 
-    func send(_ raw: String) {
+    func send(_ raw: String, attachments: [Attachment] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isStreaming else { return }
+        guard !text.isEmpty || !attachments.isEmpty, !isStreaming else { return }
         guard provider != nil, effectiveModel != nil else {
             errorText = "请先添加服务商和模型"
             showSettings = true
@@ -125,8 +137,8 @@ final class AppStore {
         }
         guard let id = currentID else { return }
         mutate(id) { c in
-            c.messages.append(ChatMessage(role: .user, text: text))
-            if c.messages.count == 1 { c.title = String(text.prefix(24)) }
+            c.messages.append(ChatMessage(role: .user, text: text, attachments: attachments))
+            if c.messages.count == 1 { c.title = text.isEmpty ? (attachments.first?.name ?? "新对话") : String(text.prefix(24)) }
             c.updated = Date()
         }
         run(id)
@@ -145,10 +157,31 @@ final class AppStore {
               let conv = conversations.first(where: { $0.id == id }) else { return }
         errorText = nil
         let payload = conv.messages
-        let system = preset?.prompt
+        let basePrompt = preset?.prompt ?? ""
+        let query = webSearch ? payload.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let cfg = searchConfig
         mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
         isStreaming = true
         task = Task { [weak self] in
+            var system = basePrompt
+            if let q = query, !q.isEmpty {
+                self?.searching = true
+                do {
+                    let found = try await SearchService.search(String(q.prefix(200)), config: cfg)
+                    if found.isEmpty {
+                        self?.errorText = "没有搜到相关结果"
+                    } else {
+                        system += (system.isEmpty ? "" : "\n\n") + SearchService.prompt(found)
+                        self?.mutate(id) { c in
+                            if !c.messages.isEmpty { c.messages[c.messages.count - 1].sources = found }
+                        }
+                    }
+                } catch {
+                    if !Task.isCancelled { self?.errorText = "搜索失败：\(error.localizedDescription)" }
+                }
+                self?.searching = false
+            }
+            if Task.isCancelled { self?.finish(id); return }
             do {
                 for try await delta in ChatAPI.stream(provider: p, model: m, system: system, messages: payload) {
                     self?.mutate(id) { c in

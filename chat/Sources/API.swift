@@ -26,6 +26,23 @@ enum ChatAPI {
         return obj["message"] as? String
     }
 
+    /// 文本 + 文件附件拼成文字；有图片时用多段内容（视觉模型格式）。
+    static func content(_ m: ChatMessage) -> Any {
+        var text = m.text
+        for a in m.attachments where a.kind == .file {
+            text += "\n\n[附件：\(a.name)]\n```\n\(a.text)\n```"
+        }
+        let images = m.attachments.filter { $0.kind == .image }
+        if images.isEmpty || m.role != .user { return text }
+        var parts: [[String: Any]] = [["type": "text", "text": text.isEmpty ? "请看这张图片" : text]]
+        for a in images {
+            if let d = Attachments.imageData(a) {
+                parts.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + d.base64EncodedString()]])
+            }
+        }
+        return parts
+    }
+
     static func stream(provider: Provider, model: String, system: String?, messages: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { cont in
             let work = Task {
@@ -40,12 +57,12 @@ enum ChatAPI {
                     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     apply(&req, provider)
 
-                    var msgs: [[String: String]] = []
+                    var msgs: [[String: Any]] = []
                     if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         msgs.append(["role": "system", "content": s])
                     }
                     for m in messages where !(m.role == .assistant && m.text.isEmpty) {
-                        msgs.append(["role": m.role.rawValue, "content": m.text])
+                        msgs.append(["role": m.role.rawValue, "content": content(m)])
                     }
                     let body: [String: Any] = ["model": model, "messages": msgs, "stream": true]
                     req.httpBody = try JSONSerialization.data(withJSONObject: body)

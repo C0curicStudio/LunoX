@@ -1,12 +1,19 @@
 import SwiftUI
+import PhotosUI
 
 struct ChatView: View {
     @Environment(AppStore.self) private var store
     let openSidebar: () -> Void
     @State private var text = ""
+    @State private var pending: [Attachment] = []
+    @State private var showPhotos = false
+    @State private var showFiles = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var speech = SpeechInput()
+    @State private var dictationBase = ""
     @FocusState private var focused: Bool
 
-    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty }
 
     var body: some View {
         ZStack {
@@ -19,6 +26,29 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                for it in items {
+                    if let d = try? await it.loadTransferable(type: Data.self),
+                       let a = Attachments.makeImage(d, name: "图片") {
+                        withAnimation(.snappy) { pending.append(a) }
+                    }
+                }
+                photoItems = []
+            }
+        }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            for u in urls {
+                if let a = Attachments.makeFile(url: u) {
+                    withAnimation(.snappy) { pending.append(a) }
+                } else {
+                    store.errorText = "无法读取：\(u.lastPathComponent)"
+                }
+            }
+        }
     }
 
     // MARK: 空状态
@@ -113,6 +143,31 @@ struct ChatView: View {
         }
     }
 
+    private var pendingRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(pending) { a in
+                    AttachmentChip(att: a, size: 56)
+                        .overlay(alignment: .topTrailing) {
+                            Button {
+                                Attachments.remove(a)
+                                withAnimation(.snappy) { pending.removeAll { $0.id == a.id } }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 18))
+                                    .symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white, Color.black.opacity(0.55))
+                            }
+                            .offset(x: 6, y: -6)
+                        }
+                        .padding(.top, 6).padding(.trailing, 6)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
     // MARK: 输入栏
 
     private var bottomBar: some View {
@@ -126,32 +181,83 @@ struct ChatView: View {
                     .onTapGesture { store.errorText = nil }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                if !pending.isEmpty { pendingRow }
                 TextField("给 LunoChat 发消息", text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .foregroundStyle(Theme.text)
-                    .padding(.leading, 8).padding(.vertical, 9)
-                Button {
-                    if store.isStreaming {
-                        haptic(); store.stop()
-                    } else if canSend {
-                        haptic(.medium)
-                        let t = text; text = ""
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { store.send(t) }
+                    .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
+                HStack(spacing: 8) {
+                    Menu {
+                        Button { showPhotos = true } label: { Label("相册图片", systemImage: "photo") }
+                        Button { showFiles = true } label: { Label("文件", systemImage: "doc") }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Theme.text)
+                            .frame(width: 36, height: 36)
+                            .background(Theme.userBubble.opacity(0.7), in: Circle())
                     }
-                } label: {
-                    Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
-                        .background((canSend || store.isStreaming) ? Theme.accent : Theme.secondary.opacity(0.35), in: Circle())
-                        .contentTransition(.symbolEffect(.replace))
+                    Button {
+                        haptic()
+                        withAnimation(.snappy) { store.webSearch.toggle() }
+                        store.save()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "globe")
+                            Text("联网")
+                        }
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(store.webSearch ? Theme.accent : Theme.secondary)
+                        .padding(.horizontal, 12).frame(height: 36)
+                        .background(store.webSearch ? Theme.accent.opacity(0.15) : Theme.userBubble.opacity(0.7), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
+                    Button {
+                        haptic()
+                        if speech.isRecording {
+                            speech.stop()
+                        } else {
+                            dictationBase = text.isEmpty ? "" : text + " "
+                            Task {
+                                let err = await speech.start { t in self.text = self.dictationBase + t }
+                                if let err { store.errorText = err }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: speech.isRecording ? "waveform" : "mic")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(speech.isRecording ? Color.red : Theme.text)
+                            .symbolEffect(.variableColor.iterative, isActive: speech.isRecording)
+                            .frame(width: 36, height: 36)
+                            .background(speech.isRecording ? Color.red.opacity(0.15) : Theme.userBubble.opacity(0.7), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        if store.isStreaming {
+                            haptic(); store.stop()
+                        } else if canSend {
+                            haptic(.medium)
+                            speech.stop()
+                            let t = text, att = pending
+                            text = ""; pending = []
+                            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { store.send(t, attachments: att) }
+                        }
+                    } label: {
+                        Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background((canSend || store.isStreaming) ? Theme.accent : Theme.secondary.opacity(0.35), in: Circle())
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend && !store.isStreaming)
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend && !store.isStreaming)
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
+            .padding(.horizontal, 8).padding(.vertical, 8)
             .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
         .frame(maxWidth: Theme.maxWidth)
@@ -192,32 +298,101 @@ struct MessageList: View {
     }
 }
 
+struct AttachmentChip: View {
+    let att: Attachment
+    let size: CGFloat
+
+    var body: some View {
+        if att.kind == .image, let img = Attachments.uiImage(att) {
+            Image(uiImage: img)
+                .resizable().scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            HStack(spacing: 6) {
+                Image(systemName: "doc.text").foregroundStyle(Theme.accent)
+                Text(att.name).font(.system(size: 13)).lineLimit(1).frame(maxWidth: 140)
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 12).frame(height: size)
+            .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+}
+
+struct SourcesView: View {
+    let sources: [Source]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("参考来源", systemImage: "globe")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
+                        if let url = URL(string: s.url) {
+                            Link(destination: url) {
+                                Text("[\(i + 1)] \(url.host() ?? s.title)")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.text)
+                                    .padding(.horizontal, 12).padding(.vertical, 7)
+                                    .background(Theme.userBubble, in: Capsule())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct MessageRow: View {
     @Environment(AppStore.self) private var store
     let message: ChatMessage
     let isLast: Bool
+    private let speaker = Speaker.shared
 
     var body: some View {
         if message.role == .user {
-            HStack {
-                Spacer(minLength: 48)
-                Text(message.text)
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            VStack(alignment: .trailing, spacing: 6) {
+                if !message.attachments.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(message.attachments) { AttachmentChip(att: $0, size: 110) }
+                    }
+                }
+                if !message.text.isEmpty {
+                    Text(message.text)
+                        .foregroundStyle(Theme.text)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 16).padding(.vertical, 11)
+                        .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, 48)
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 if message.text.isEmpty {
-                    TypingDots()
+                    if store.searching && isLast {
+                        Label("正在联网搜索…", systemImage: "globe")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.secondary)
+                            .symbolEffect(.pulse)
+                    } else {
+                        TypingDots()
+                    }
                 } else {
                     MarkdownView(text: message.text)
                 }
+                if !message.sources.isEmpty { SourcesView(sources: message.sources) }
                 if isLast && !store.isStreaming && !message.text.isEmpty {
                     HStack(spacing: 18) {
                         Button { UIPasteboard.general.string = message.text; haptic() } label: {
                             Image(systemName: "doc.on.doc")
+                        }
+                        Button { haptic(); speaker.toggle(id: message.id, text: message.text) } label: {
+                            Image(systemName: speaker.speakingID == message.id ? "stop.circle" : "speaker.wave.2")
                         }
                         Button { haptic(); store.regenerate() } label: {
                             Image(systemName: "arrow.clockwise")

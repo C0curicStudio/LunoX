@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var confirmClear = false
 
     var body: some View {
+        @Bindable var store = store
         NavigationStack {
             List {
                 Section("服务商") {
@@ -38,6 +39,21 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    Picker("搜索服务", selection: $store.searchConfig.kind) {
+                        ForEach(SearchConfig.Kind.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    if store.searchConfig.kind == .tavily {
+                        SecureField("Tavily API Key", text: $store.searchConfig.apiKey)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                    if store.searchConfig.kind == .searxng {
+                        TextField("实例地址，如 https://searx.example.com", text: $store.searchConfig.baseURL)
+                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    }
+                } header: { Text("联网搜索") } footer: {
+                    Text("在输入框点“联网”开启。DuckDuckGo 无需 Key，但部分网络可能无法访问。")
+                }
+                Section {
                     Button("清空所有对话", role: .destructive) { confirmClear = true }
                 }
             }
@@ -48,6 +64,7 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
+            .onChange(of: store.searchConfig) { _, _ in store.save() }
             .confirmationDialog("确定清空所有对话？", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("清空", role: .destructive) { store.clearAll() }
             }
