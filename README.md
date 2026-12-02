@@ -1,27 +1,20 @@
 # LunoX
 
-iOS 浏览器（SwiftUI + WKWebView，iOS 26 液态玻璃，iOS 17+ 自动降级为材质玻璃）+ 自建服务器网关。
+一个 App 里装下：**AI 对话 + 内置浏览器（agent 实时操控网页）+ 本地模型 + 手机里的 Linux 沙盒**。SwiftUI 原生，黑白简约，iOS 26 液态玻璃（iOS 17+ 自动降级），只有简体中文。
 
-- `ios/` — App（XcodeGen 工程）。GitHub Actions 在 macOS 上编译、跑单元测试、在模拟器里给每个界面截图，并产出**未签名 IPA**（Actions → iOS → Artifacts）。
-- `server/` — 网关：HTTPS CONNECT 代理 + WebSocket 隧道 + 抓取/搜索/AI/加密同步 API，零依赖 Node。详见 `server/README.md`。
-- `cloudflare/` — 有域名时的 Cloudflare 一键配置（没有域名用 `server/deploy/edge.sh` 的免费快速隧道即可）。
+## 功能
+- **对话**：OpenAI 兼容 / Claude / Gemini 原生接口；流式、Markdown、思考过程、多版本、翻译、图片/文件附件、联网搜索、语音输入与朗读、图片生成；助手（提示词+参数）、记忆、技能、世界书、指令注入、正则替换、WebDAV/S3 备份。
+- **本地模型**：llama.cpp（Metal），Hugging Face 搜索下载、导入 GGUF、每个模型单独参数/模板、跑分、OpenAI 兼容本地接口。
+- **工具调用与 MCP**：时间、搜索、抓网页、手机能力（日历、提醒事项、定位、天气、通知、剪贴板、设备信息、OCR、健康、蓝牙、NFC、HomeKit）、定时任务、MCP（HTTP）。
+- **内置浏览器**：直连网站，Safari 同款内核；标签页、无痕、书签、历史、下载、查找、阅读模式。AI 面板里 agent 可读取、点击、输入、滚动页面，页面上有操作光标和高亮。
+- **实时语音通话**：边听边说，可打断；支持共享屏幕（ReplayKit）和画中画小窗。
+- **Linux 沙盒（可选安装）**：iSH + Alpine，设置里选择安装后，模型可用 `run_shell` 执行命令。
+- **扩展**：AI 键盘、Safari 网页助手扩展（实时操控网页）、分享扩展、桌面小组件、控制中心按钮（iOS 18）、快捷指令。
 
-## 服务器（不影响其他服务）
-```
-git clone -b claude/focused-gauss-7jmxgt <本仓库> && cd LunoX
-sudo bash server/deploy/install.sh 186.244.245.83 8443      # 安装 / 升级（可重复运行，保留密钥与证书）
-sudo bash server/deploy/open-firewall.sh 8443               # 只加一条放行规则
-sudo bash server/deploy/edge.sh                             # Cloudflare 边缘（免域名、免令牌，仅出站）
-sudo bash server/deploy/diagnose.sh                         # 只读诊断，不输出密钥
-sudo bash server/deploy/tune-network.sh                     # 可选：BBR（会先询问）
-```
-`install.sh` 结束时打印 `lunox://setup?...` 配对链接，手机上点一次即可。除模型 API 密钥外，其余配置（Cloudflare 地址、搜索等）由服务器自动提供；模型 API 在 App「设置 › 智能与 AI」填写，只保存在服务器上。
+## 构建
+GitHub Actions（`LunoX IPA`）在 macOS 上构建，产出**一个未签名的 `LunoX.ipa`**（Actions → 运行记录 → Artifacts → `LunoX-ipa`）。用 AltStore / Sideloadly / 自己的证书签名安装。
 
-## 安装 IPA
-IPA 未签名，需用 AltStore / Sideloadly / TrollStore 或自己的证书签名。
-可选：在仓库 Secrets 添加 `LUNOX_KEY`，编出的 IPA 即为预先配对（该 IPA 含密钥，请勿外传）。
+工程由 XcodeGen 生成（`chat/project.yml`），本地构建需要先准备 `chat/Native/`（iSH 库与 rootfs，见工作流）和 `chat/Frameworks/llama.xcframework`。
 
-## 已知限制
-- iOS 不允许第三方内置 Chromium，内核是系统 WebKit；Chrome 的 .crx 扩展不能运行，改为支持 `.user.js` 与 JSON 扩展。
-- 代理使用 WebKit 的 `proxyConfigurations`（iOS 17+），经服务器加密隧道，而不是在 iOS 上直接跑 hysteria2。
-- Cloudflare 快速隧道地址是临时的（重启会变，App 自动重新获取），且无 SLA；有域名时可用 `cloudflare/setup.mjs` 做固定地址。
+## 授权
+沙盒部分来自 [OpenMinis](https://github.com/OpenMinis/OpenMinis)（GPL-3.0），因此整个 App 按 GPL-3.0 分发，见 `chat/LICENSE-SANDBOX.md`。图标与思考动效来自 Max-agent。
