@@ -3,7 +3,8 @@
   if (window.__lunoAgent) return;
   var A = {};
   var SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=menuitem],[role=tab],[role=checkbox],[role=switch],[role=option],[role=combobox],[onclick],[contenteditable=""],[contenteditable=true]';
-  var cursor = null, glow = null;
+  var cursor = null, glow = null, banner = null;
+  A.useBanner = true;
 
   function shown(el) {
     var r = el.getBoundingClientRect();
@@ -172,8 +173,20 @@
       st.textContent = '@keyframes lunoPulse{0%,100%{opacity:.55}50%{opacity:1}}';
       glow.appendChild(st);
       document.documentElement.appendChild(glow);
+      if (A.useBanner) {
+        banner = document.createElement('div');
+        banner.style.cssText = 'position:fixed;z-index:2147483647;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:99px;background:rgba(20,20,22,.92);color:#fff;font:600 13px -apple-system,system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35)';
+        banner.innerHTML = '<span>LunoX 正在操控此网页</span>';
+        var b = document.createElement('button');
+        b.textContent = '停止';
+        b.style.cssText = 'border:0;border-radius:99px;padding:4px 10px;font:600 12px -apple-system,system-ui;background:#fff;color:#111';
+        b.onclick = function () { window.dispatchEvent(new Event('luno-stop')); };
+        banner.appendChild(b);
+        document.documentElement.appendChild(banner);
+      }
     } else if (!on) {
       if (glow) { glow.remove(); glow = null; }
+      if (banner) { banner.remove(); banner = null; }
       if (cursor) { cursor.remove(); cursor = null; }
     }
     return on ? 'on' : 'off';

@@ -216,6 +216,15 @@ struct ChatView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
+            if store.isStreaming, store.browserLive, !store.showBrowser {
+                Button { store.showBrowser = true } label: {
+                    HStack(spacing: 8) {
+                        SparkLogo(size: 16, spinning: true)
+                        Text("正在操控网页 · 向左滑查看").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                    }
+                    .padding(.horizontal, 14).frame(height: 34).glass(Capsule())
+                }.buttonStyle(.plain).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if let err = store.errorText {
                 Text(err)
                     .font(.footnote)

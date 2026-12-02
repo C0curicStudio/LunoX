@@ -30,6 +30,7 @@ final class AppStore {
     var prefs = Prefs()
     var imageMode = false
     var voiceTick = 0
+    var browserLive: Bool { browserStore?.current?.webView != nil && browserStore?.current?.url != nil }
     var showBrowser = false
     var showVoiceCall = false
     var voiceMode = false
@@ -438,7 +439,7 @@ final class AppStore {
 
             var toolDefs: [ToolDef] = []
             if let a = activeAgent {
-                system += "\n\n你可以用 browser_open、page_read、page_click、page_type、page_scroll、page_press、page_screenshot 等工具，像人一样查看和操作用户手机里的内置浏览器。先 page_read 观察页面，再一步一步操作；每次操作后根据返回结果确认是否成功；页面变化后重新 page_read。遇到登录、支付、验证码或不可逆的操作，先停下来告诉用户，让用户自己完成或明确确认。完成后简要汇报做了什么。"
+                system += "\n\n你可以用 browser 工具（open、snapshot、extract、screenshot、click、type、select_option、press、scroll、wait、back、forward、reload、标签页管理），像人一样查看和操作用户手机里的内置浏览器。先 snapshot 观察页面，再一步一步操作；每次操作后根据返回结果确认是否成功；页面变化后重新 snapshot；需要看画面就 screenshot。遇到登录、支付、验证码或不可逆的操作，先停下来告诉用户，让用户自己完成或明确确认。完成后简要汇报做了什么。"
                 if browserOpen { system += await a.contextBlock() }
             }
             if useTools {
@@ -539,6 +540,7 @@ final class AppStore {
         isStreaming = false
         save()
         if let a = agent { Task { await a.finishActive() } }
+        if !showBrowser { browserStore?.suspendAll() }
         autoTitle(id)
     }
 

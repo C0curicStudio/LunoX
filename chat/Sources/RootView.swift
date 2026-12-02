@@ -33,10 +33,15 @@ struct RootView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { v in
-                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                    guard !store.showBrowser, abs(v.translation.width) > abs(v.translation.height) else { return }
                     drag = v.translation.width
                 }
                 .onEnded { v in
+                    guard !store.showBrowser else { return }
+                    if !open, v.translation.width < -90, abs(v.translation.width) > abs(v.translation.height) * 1.4 {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { drag = 0; store.showBrowser = true }
+                        return
+                    }
                     let end = (open ? 1 : 0) + v.predictedEndTranslation.width / width
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
                         open = end > 0.5
@@ -49,7 +54,19 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             if let a = PendingAction.take() { store.handleAction(a) }
         }
-        .fullScreenCover(isPresented: $store.showBrowser) { BrowserView() }
+        .overlay {
+            if store.showBrowser {
+                BrowserView()
+                    .transition(.move(edge: .trailing))
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 30).onEnded { v in
+                            if v.translation.width > 90, abs(v.translation.width) > abs(v.translation.height) * 1.4 {
+                                withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = false }
+                            }
+                        })
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
         .fullScreenCover(isPresented: $store.showVoiceCall) { VoiceCallView() }
         .sheet(isPresented: $store.showSettings) {
             SettingsView()

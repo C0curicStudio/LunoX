@@ -18,6 +18,7 @@ struct WebHost: UIViewRepresentable {
             container.subviews.forEach { $0.removeFromSuperview() }
             w.removeFromSuperview()
             w.frame = container.bounds
+            w.alpha = 1; w.isUserInteractionEnabled = true
             w.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             container.addSubview(w)
         }
@@ -96,7 +97,7 @@ struct BrowserView: View {
         }
         .fullScreenCover(isPresented: $showTabs) { TabSwitcher(isPresented: $showTabs) }
         .onAppear { browser.current?.ensureWebView() }
-        .onDisappear { browser.suspendAll() }
+        .onDisappear { if store.isStreaming { browser.parkOffscreen() } else { browser.suspendAll() } }
         .onChange(of: store.openAIPanel) { _, v in if v { showAI = true; store.openAIPanel = false } }
         .onChange(of: store.browserPrompt) { _, v in
             if let v { aiPrompt = v; showAI = true; store.browserPrompt = nil }

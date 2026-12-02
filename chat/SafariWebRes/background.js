@@ -1,6 +1,23 @@
 // LLM 代理：内容脚本不能直接跨域请求，所以由后台脚本调用模型。
 const api = typeof browser !== 'undefined' ? browser : chrome;
 
+api.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
+  if (msg && msg.type === 'shot') {
+    api.tabs.captureVisibleTab(null, { format: 'jpeg', quality: 60 }).then(function (d) { sendResponse({ dataUrl: d }); }, function () { sendResponse({}); });
+    return true;
+  }
+});
+
+function splitContent(c) {
+  if (!Array.isArray(c)) return { text: c || '', images: [] };
+  let text = '', images = [];
+  c.forEach(function (p) {
+    if (p.type === 'text') text += p.text;
+    else if (p.type === 'image_url') { const m = /^data:([^;]+);base64,(.*)$/.exec(p.image_url.url || ''); if (m) images.push({ mime: m[1], data: m[2] }); }
+  });
+  return { text: text, images: images };
+}
+
 api.runtime.onConnect.addListener(function (port) {
   port.onMessage.addListener(async function (msg) {
     if (msg.type !== 'chat') return;
@@ -72,7 +89,12 @@ async function claude(cfg, msg, port) {
         blocks.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input: input });
       });
       msgs.push({ role: 'assistant', content: blocks });
-    } else msgs.push({ role: 'user', content: m.content });
+    } else {
+      const sc = splitContent(m.content);
+      const blocks = sc.images.map(function (i) { return { type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } }; });
+      blocks.push({ type: 'text', text: sc.text || ' ' });
+      msgs.push({ role: 'user', content: blocks });
+    }
   });
   const body = { model: cfg.model, max_tokens: 4096, system: msg.system, messages: msgs };
   if (msg.tools && msg.tools.length) body.tools = msg.tools.map(function (t) { return { name: t.name, description: t.description, input_schema: t.parameters }; });
@@ -97,7 +119,12 @@ async function gemini(cfg, msg, port) {
       if (m.content) parts.push({ text: m.content });
       (m.tool_calls || []).forEach(function (tc) { let a = {}; try { a = JSON.parse(tc.function.arguments || '{}'); } catch (e) {} parts.push({ functionCall: { name: tc.function.name, args: a } }); });
       contents.push({ role: 'model', parts: parts });
-    } else contents.push({ role: 'user', parts: [{ text: m.content }] });
+    } else {
+      const sc = splitContent(m.content);
+      const parts = sc.images.map(function (i) { return { inline_data: { mime_type: i.mime, data: i.data } }; });
+      parts.push({ text: sc.text || ' ' });
+      contents.push({ role: 'user', parts: parts });
+    }
   });
   const clean = function (v) { if (Array.isArray(v)) return v.map(clean); if (v && typeof v === 'object') { const o = {}; Object.keys(v).forEach(function (k) { if (k !== 'additionalProperties' && k !== '$schema') o[k] = clean(v[k]); }); return o; } return v; };
   const body = { systemInstruction: { parts: [{ text: msg.system }] }, contents: contents };
