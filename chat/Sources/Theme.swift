@@ -13,12 +13,14 @@ enum Theme {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
-    static let bg = dyn(0xF5F4EE, 0x262624)
-    static let surface = dyn(0xFFFFFF, 0x30302E)
-    static let userBubble = dyn(0xE9E6DC, 0x3A3A37)
-    static let text = dyn(0x1F1E1D, 0xECEAE3)
-    static let secondary = dyn(0x73726C, 0xA09F96)
-    static let accent = Color(red: 0.788, green: 0.392, blue: 0.259)
+    static let bg = dyn(0xFFFFFF, 0x212121)
+    static let surface = dyn(0xF7F7F8, 0x2F2F2F)
+    static let userBubble = dyn(0xF4F4F4, 0x303030)
+    static let text = dyn(0x0D0D0D, 0xECECEC)
+    static let secondary = dyn(0x6B6B6B, 0x9B9B9B)
+    /// 黑白主色：浅色模式为黑，深色模式为白
+    static let accent = dyn(0x0D0D0D, 0xFFFFFF)
+    static let onAccent = dyn(0xFFFFFF, 0x0D0D0D)
     static let maxWidth: CGFloat = 760
 }
 

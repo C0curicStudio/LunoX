@@ -14,7 +14,7 @@ struct SidebarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("LunoChat")
-                .font(.system(size: 26, weight: .semibold, design: .serif))
+                .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 20).padding(.top, 14)
 
@@ -23,7 +23,7 @@ struct SidebarView: View {
             } label: {
                 Label("新对话", systemImage: "square.and.pencil")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .glass(Capsule(), interactive: true)
@@ -55,6 +55,7 @@ struct SidebarView: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
+                            ShareLink(item: store.markdown(c)) { Label("导出为 Markdown", systemImage: "square.and.arrow.up") }
                             Button(role: .destructive) { store.delete(c.id) } label: { Label("删除", systemImage: "trash") }
                         }
                     }

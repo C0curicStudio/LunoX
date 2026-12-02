@@ -52,7 +52,13 @@ enum ChatAPI {
         return parts
     }
 
-    static func stream(provider: Provider, model: String, system: String?, messages: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
+    enum Event {
+        case text(String)
+        case toolDelta(index: Int, id: String?, name: String?, args: String)
+    }
+
+    static func stream(provider: Provider, model: String, system: String?, messages: [ChatMessage],
+                       tools: [[String: Any]] = []) -> AsyncThrowingStream<Event, Error> {
         AsyncThrowingStream { cont in
             let work = Task {
                 do {
@@ -70,10 +76,22 @@ enum ChatAPI {
                     if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         msgs.append(["role": "system", "content": s])
                     }
-                    for m in messages where !(m.role == .assistant && m.text.isEmpty) {
-                        msgs.append(["role": m.role.rawValue, "content": content(m)])
+                    for m in messages where !(m.role == .assistant && m.text.isEmpty && m.toolCalls.isEmpty) {
+                        if m.role == .assistant && !m.toolCalls.isEmpty {
+                            msgs.append(["role": "assistant", "content": m.text,
+                                         "tool_calls": m.toolCalls.map { tc in
+                                             ["id": tc.id, "type": "function",
+                                              "function": ["name": tc.name, "arguments": tc.arguments.isEmpty ? "{}" : tc.arguments]] as [String: Any]
+                                         }])
+                            for tc in m.toolCalls {
+                                msgs.append(["role": "tool", "tool_call_id": tc.id, "content": tc.result ?? ""])
+                            }
+                        } else {
+                            msgs.append(["role": m.role.rawValue, "content": content(m)])
+                        }
                     }
-                    let body: [String: Any] = ["model": model, "messages": msgs, "stream": true]
+                    var body: [String: Any] = ["model": model, "messages": msgs, "stream": true]
+                    if !tools.isEmpty { body["tools"] = tools.map { ["type": "function", "function": $0] as [String: Any] } }
                     req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
                     let (bytes, resp) = try await URLSession.shared.bytes(for: req)
@@ -94,7 +112,14 @@ enum ChatAPI {
                               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                               let choices = obj["choices"] as? [[String: Any]],
                               let delta = choices.first?["delta"] as? [String: Any] else { continue }
-                        if let s = delta["content"] as? String, !s.isEmpty { cont.yield(s) }
+                        if let s = delta["content"] as? String, !s.isEmpty { cont.yield(.text(s)) }
+                        if let tcs = delta["tool_calls"] as? [[String: Any]] {
+                            for tc in tcs {
+                                let fn = tc["function"] as? [String: Any]
+                                cont.yield(.toolDelta(index: (tc["index"] as? Int) ?? 0, id: tc["id"] as? String,
+                                                      name: fn?["name"] as? String, args: (fn?["arguments"] as? String) ?? ""))
+                            }
+                        }
                     }
                     cont.finish()
                 } catch {

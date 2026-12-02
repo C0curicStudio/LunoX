@@ -26,6 +26,11 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .onChange(of: store.draftText) { _, v in
+            guard let v else { return }
+            text = v; pending = store.draftAttachments
+            store.draftText = nil; store.draftAttachments = []
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -55,12 +60,8 @@ struct ChatView: View {
 
     private var emptyState: some View {
         VStack(spacing: 14) {
-            Image(systemName: "sparkle")
-                .font(.system(size: 34, weight: .medium))
-                .foregroundStyle(Theme.accent)
-                .symbolEffect(.pulse)
-            Text("今天想聊点什么？")
-                .font(.system(size: 30, weight: .regular, design: .serif))
+            Text("有什么可以帮忙的？")
+                .font(.system(size: 28, weight: .semibold))
                 .foregroundStyle(Theme.text)
             if store.providers.isEmpty && store.localModels.isEmpty {
                 Button("添加服务商或本地模型") { store.showSettings = true }
@@ -218,9 +219,9 @@ struct ChatView: View {
                             Text("联网")
                         }
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(store.webSearch ? Theme.accent : Theme.secondary)
+                        .foregroundStyle(store.webSearch ? Theme.text : Theme.secondary)
                         .padding(.horizontal, 12).frame(height: 36)
-                        .background(store.webSearch ? Theme.accent.opacity(0.15) : Theme.userBubble.opacity(0.7), in: Capsule())
+                        .background(store.webSearch ? Theme.secondary.opacity(0.22) : Theme.userBubble.opacity(0.7), in: Capsule())
                     }
                     .buttonStyle(.plain)
                     Spacer(minLength: 0)
@@ -257,7 +258,7 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle((canSend || store.isStreaming) ? Theme.onAccent : Color.white)
                             .frame(width: 36, height: 36)
                             .background((canSend || store.isStreaming) ? Theme.accent : Theme.secondary.opacity(0.35), in: Circle())
                             .contentTransition(.symbolEffect(.replace))
@@ -319,7 +320,7 @@ struct AttachmentChip: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else {
             HStack(spacing: 6) {
-                Image(systemName: "doc.text").foregroundStyle(Theme.accent)
+                Image(systemName: "doc.text").foregroundStyle(Theme.secondary)
                 Text(att.name).font(.system(size: 13)).lineLimit(1).frame(maxWidth: 140)
             }
             .foregroundStyle(Theme.text)
@@ -380,9 +381,15 @@ struct MessageRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.leading, 48)
+            .contextMenu {
+                Button { UIPasteboard.general.string = message.text } label: { Label("复制", systemImage: "doc.on.doc") }
+                Button { store.edit(message.id) } label: { Label("编辑并重发", systemImage: "pencil") }
+                Button(role: .destructive) { store.deleteFrom(message.id) } label: { Label("删除此条及之后", systemImage: "trash") }
+            }
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                if message.text.isEmpty {
+                ForEach(message.toolCalls) { ToolCallCard(call: $0) }
+                if message.text.isEmpty && message.toolCalls.isEmpty {
                     if store.searching && isLast {
                         Label("正在联网搜索…", systemImage: "globe")
                             .font(.system(size: 15))
@@ -391,7 +398,7 @@ struct MessageRow: View {
                     } else {
                         TypingDots()
                     }
-                } else {
+                } else if !message.text.isEmpty {
                     MarkdownView(text: message.text)
                 }
                 if !message.sources.isEmpty { SourcesView(sources: message.sources) }
@@ -428,7 +435,7 @@ struct TypingDots: View {
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { i in
                     Circle()
-                        .fill(Theme.accent)
+                        .fill(Theme.text)
                         .frame(width: 7, height: 7)
                         .opacity(0.3 + 0.7 * (sin(t * 5 - Double(i) * 0.8) + 1) / 2)
                 }

@@ -20,6 +20,11 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Section {
+                    NavigationLink { ToolsView() } label: { Label("工具与 MCP", systemImage: "wrench.and.screwdriver") }
+                    NavigationLink { WorldBookView() } label: { Label("世界书", systemImage: "book.closed") }
+                    NavigationLink { BackupView() } label: { Label("备份与导入", systemImage: "externaldrive") }
+                }
                 Section("服务商") {
                     ForEach(store.providers) { p in
                         NavigationLink {
@@ -37,7 +42,7 @@ struct SettingsView: View {
                         Label("添加服务商", systemImage: "plus.circle.fill")
                     }
                 }
-                Section("提示词预设") {
+                Section("助手 / 提示词预设") {
                     ForEach(store.presets) { pr in
                         NavigationLink(pr.name.isEmpty ? "未命名" : pr.name) {
                             PresetEditView(draft: pr, isNew: false)

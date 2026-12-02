@@ -22,6 +22,11 @@ final class AppStore {
     var localParams = LocalParams()
     var hfEndpoint = "https://huggingface.co"
     var hfToken = ""
+    var mcpServers: [MCPServer] = []
+    var toolsEnabled = false
+    var worldBook: [WorldEntry] = []
+    var draftText: String?
+    var draftAttachments: [Attachment] = []
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let fileURL: URL
@@ -41,6 +46,9 @@ final class AppStore {
         var localParams: LocalParams?
         var hfEndpoint: String?
         var hfToken: String?
+        var mcpServers: [MCPServer]?
+        var toolsEnabled: Bool?
+        var worldBook: [WorldEntry]?
     }
 
     init() {
@@ -55,6 +63,7 @@ final class AppStore {
             localModels = s.localModels ?? []; localSelectedID = s.localSelectedID
             localParams = s.localParams ?? LocalParams()
             hfEndpoint = s.hfEndpoint ?? "https://huggingface.co"; hfToken = s.hfToken ?? ""
+            mcpServers = s.mcpServers ?? []; toolsEnabled = s.toolsEnabled ?? false; worldBook = s.worldBook ?? []
         }
         Downloads.shared.onFinished = { [weak self] m in self?.addLocal(m) }
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
@@ -68,7 +77,8 @@ final class AppStore {
                          currentID: currentID, providerID: providerID, model: model, presetID: presetID,
                          searchConfig: searchConfig, webSearch: webSearch,
                          localModels: localModels, localSelectedID: localSelectedID, localParams: localParams,
-                         hfEndpoint: hfEndpoint, hfToken: hfToken)
+                         hfEndpoint: hfEndpoint, hfToken: hfToken,
+                         mcpServers: mcpServers, toolsEnabled: toolsEnabled, worldBook: worldBook)
         if let data = try? JSONEncoder().encode(s) {
             try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
@@ -202,6 +212,23 @@ final class AppStore {
         run(id)
     }
 
+    private func payloadSnapshot(_ id: UUID) -> [ChatMessage] {
+        guard let c = conversations.first(where: { $0.id == id }) else { return [] }
+        return Array(c.messages.dropLast())   // 最后一条是正在生成的占位消息
+    }
+
+    private func worldBookPrompt(_ msgs: [ChatMessage]) -> String {
+        let recent = msgs.suffix(4).map { $0.text }.joined(separator: "\n").lowercased()
+        let hits = worldBook.filter { e in
+            guard e.enabled, !e.content.isEmpty else { return false }
+            let kws = e.keywords.split(whereSeparator: { ",，、\n".contains($0) })
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+            return kws.isEmpty || kws.contains { recent.contains($0) }
+        }
+        guard !hits.isEmpty else { return "" }
+        return "\n\n[背景资料]\n" + hits.map { $0.content }.joined(separator: "\n\n")
+    }
+
     private func run(_ id: UUID) {
         let local = localModel
         let remote = provider
@@ -210,10 +237,11 @@ final class AppStore {
               let conv = conversations.first(where: { $0.id == id }) else { return }
         let lparams = localParams
         errorText = nil
-        let payload = conv.messages
-        let basePrompt = preset?.prompt ?? ""
-        let query = webSearch ? payload.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let basePrompt = (preset?.prompt ?? "") + worldBookPrompt(conv.messages)
+        let query = webSearch ? conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cfg = searchConfig
+        let useTools = toolsEnabled && local == nil
+        let servers = mcpServers
         mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
         isStreaming = true
         task = Task { [weak self] in
@@ -236,26 +264,75 @@ final class AppStore {
                 self?.searching = false
             }
             if Task.isCancelled { self?.finish(id); return }
-            do {
-                let stream: AsyncThrowingStream<String, Error>
-                if let lm = local {
-                    stream = LocalLLM.shared.stream(path: lm.url.path, params: lparams, system: system, messages: payload) { stats in
-                        Task { @MainActor in
-                            self?.mutate(id) { c in
-                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = stats.summary }
+
+            var toolDefs: [ToolDef] = []
+            if useTools { toolDefs = await ToolRegistry.build(mcp: servers, search: cfg) }
+            let schemas = toolDefs.map { $0.schema }
+
+            var round = 0
+            loop: while true {
+                guard let self else { return }
+                let payload = self.payloadSnapshot(id)
+                var builders: [Int: ToolCall] = [:]
+                do {
+                    let stream: AsyncThrowingStream<ChatAPI.Event, Error>
+                    if let lm = local {
+                        let ls = LocalLLM.shared.stream(path: lm.url.path, params: lparams, system: system, messages: payload) { stats in
+                            Task { @MainActor in
+                                self.mutate(id) { c in
+                                    if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = stats.summary }
+                                }
                             }
                         }
+                        stream = AsyncThrowingStream { cont in
+                            let t = Task {
+                                do {
+                                    for try await piece in ls { cont.yield(.text(piece)) }
+                                    cont.finish()
+                                } catch { cont.finish(throwing: error) }
+                            }
+                            cont.onTermination = { _ in t.cancel() }
+                        }
+                    } else {
+                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas)
                     }
-                } else {
-                    stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload)
-                }
-                for try await delta in stream {
-                    self?.mutate(id) { c in
-                        if !c.messages.isEmpty { c.messages[c.messages.count - 1].text += delta }
+                    for try await ev in stream {
+                        switch ev {
+                        case .text(let d):
+                            self.mutate(id) { c in
+                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].text += d }
+                            }
+                        case .toolDelta(let i, let tid, let name, let args):
+                            var tc = builders[i] ?? ToolCall(id: UUID().uuidString, name: "", arguments: "")
+                            if let tid, !tid.isEmpty { tc.id = tid }
+                            if let name, !name.isEmpty, name != tc.name { tc.name += name }
+                            tc.arguments += args
+                            builders[i] = tc
+                        }
                     }
+                } catch {
+                    if !Task.isCancelled { self.errorText = error.localizedDescription }
+                    break loop
                 }
-            } catch {
-                if !Task.isCancelled { self?.errorText = error.localizedDescription }
+                if Task.isCancelled { break loop }
+                let calls = builders.sorted { $0.key < $1.key }.map { $0.value }.filter { !$0.name.isEmpty }
+                if calls.isEmpty || round >= 8 { break loop }
+
+                self.mutate(id) { c in
+                    if !c.messages.isEmpty { c.messages[c.messages.count - 1].toolCalls = calls }
+                }
+                for (i, tc) in calls.enumerated() {
+                    var out: (text: String, isError: Bool) = ("未知工具：\(tc.name)", true)
+                    if let def = toolDefs.first(where: { $0.name == tc.name }) { out = await def.run(tc.arguments) }
+                    self.mutate(id) { c in
+                        guard let last = c.messages.indices.last, c.messages[last].toolCalls.indices.contains(i) else { return }
+                        c.messages[last].toolCalls[i].result = out.text
+                        c.messages[last].toolCalls[i].isError = out.isError
+                    }
+                    if Task.isCancelled { break loop }
+                }
+                self.mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+                round += 1
             }
             self?.finish(id)
         }
@@ -263,11 +340,69 @@ final class AppStore {
 
     private func finish(_ id: UUID) {
         mutate(id) { c in
-            if c.messages.last?.role == .assistant, c.messages.last?.text.isEmpty == true { c.messages.removeLast() }
+            if let l = c.messages.last, l.role == .assistant, l.text.isEmpty, l.toolCalls.isEmpty { c.messages.removeLast() }
             c.updated = Date()
         }
         isStreaming = false
         save()
+    }
+
+    // MARK: 编辑 / 删除消息
+
+    func edit(_ mid: UUID) {
+        guard !isStreaming, let id = currentID, let c = current,
+              let i = c.messages.firstIndex(where: { $0.id == mid }) else { return }
+        let m = c.messages[i]
+        mutate(id) { $0.messages.removeSubrange(i...) }
+        draftAttachments = m.attachments
+        draftText = m.text
+        save()
+    }
+
+    func deleteFrom(_ mid: UUID) {
+        guard !isStreaming, let id = currentID, let c = current,
+              let i = c.messages.firstIndex(where: { $0.id == mid }) else { return }
+        c.messages[i...].forEach { $0.attachments.forEach(Attachments.remove) }
+        mutate(id) { $0.messages.removeSubrange(i...) }
+        save()
+    }
+
+    // MARK: 备份 / 导出
+
+    struct BackupData: Codable {
+        var conversations: [Conversation]
+        var presets: [Preset]
+        var worldBook: [WorldEntry]
+        var mcpServers: [MCPServer]?
+        var providers: [Provider]?
+    }
+
+    func exportBackup(includeKeys: Bool) -> Data {
+        let b = BackupData(conversations: conversations, presets: presets, worldBook: worldBook,
+                           mcpServers: mcpServers, providers: includeKeys ? providers : nil)
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return (try? enc.encode(b)) ?? Data()
+    }
+
+    func importBackup(_ data: Data) -> String {
+        guard let b = try? JSONDecoder().decode(BackupData.self, from: data) else { return "文件格式不对，无法导入" }
+        var added = 0
+        for c in b.conversations where !conversations.contains(where: { $0.id == c.id }) { conversations.append(c); added += 1 }
+        for p in b.presets where !presets.contains(where: { $0.id == p.id }) { presets.append(p) }
+        for w in b.worldBook where !worldBook.contains(where: { $0.id == w.id }) { worldBook.append(w) }
+        for m in b.mcpServers ?? [] where !mcpServers.contains(where: { $0.id == m.id }) { mcpServers.append(m) }
+        for p in b.providers ?? [] where !providers.contains(where: { $0.id == p.id }) { providers.append(p) }
+        save()
+        return "已导入 \(added) 个对话"
+    }
+
+    func markdown(_ c: Conversation) -> String {
+        var s = "# \(c.title)\n\n"
+        for m in c.messages {
+            if m.role == .user { s += "**我：**\n\n\(m.text)\n\n" }
+            else if m.role == .assistant, !m.text.isEmpty { s += "**助手：**\n\n\(m.text)\n\n" }
+        }
+        return s
     }
 
     func stop() {

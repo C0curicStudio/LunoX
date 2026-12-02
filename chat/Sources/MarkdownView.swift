@@ -79,7 +79,7 @@ struct MarkdownView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 case .heading(let level):
                     Text(MD.inline(b.text))
-                        .font(.system(size: level == 1 ? 24 : level == 2 ? 21 : 18, weight: .semibold, design: .serif))
+                        .font(.system(size: level == 1 ? 24 : level == 2 ? 21 : 18, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .padding(.top, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,0 +1,219 @@
+import Foundation
+
+// MARK: 模型
+
+struct ToolCall: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var arguments: String
+    var result: String?
+    var isError = false
+}
+
+struct MCPServer: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String = ""
+    var url: String = ""
+    /// 每行一个 “Header: value”
+    var headers: String = ""
+    var enabled = true
+}
+
+struct WorldEntry: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String = ""
+    /// 逗号分隔；为空表示始终生效
+    var keywords: String = ""
+    var content: String = ""
+    var enabled = true
+}
+
+// MARK: 工具定义
+
+struct ToolDef: @unchecked Sendable {
+    let name: String
+    let schema: [String: Any]            // OpenAI "function" 对象
+    let run: @Sendable (String) async -> (text: String, isError: Bool)
+}
+
+enum ToolRegistry {
+    /// 构建本轮可用的工具：内置 + 已启用的 MCP 服务。
+    static func build(mcp: [MCPServer], search: SearchConfig) async -> [ToolDef] {
+        var tools = builtin(search: search)
+        for server in mcp where server.enabled && !server.url.isEmpty {
+            let client = MCPClient(server: server)
+            guard let list = try? await client.listTools() else { continue }
+            let prefix = sanitize(server.name.isEmpty ? "mcp" : server.name)
+            for t in list {
+                let fname = String((prefix + "_" + sanitize(t.name)).prefix(64))
+                let original = t.name
+                tools.append(ToolDef(
+                    name: fname,
+                    schema: ["name": fname, "description": t.description, "parameters": t.inputSchema],
+                    run: { args in
+                        do {
+                            let obj = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any] ?? [:]
+                            return (try await client.callTool(name: original, arguments: obj), false)
+                        } catch {
+                            return ("调用失败：\(error.localizedDescription)", true)
+                        }
+                    }))
+            }
+        }
+        return tools
+    }
+
+    private static func sanitize(_ s: String) -> String {
+        let mapped = s.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") ? String($0) : "_" }.joined()
+        return mapped.isEmpty ? "tool" : mapped
+    }
+
+    // MARK: 内置工具
+
+    static func builtin(search: SearchConfig) -> [ToolDef] {
+        [
+            ToolDef(
+                name: "get_current_time",
+                schema: ["name": "get_current_time", "description": "获取当前日期、时间和时区",
+                         "parameters": ["type": "object", "properties": [String: Any]()]],
+                run: { _ in
+                    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss EEEE"
+                    f.locale = Locale(identifier: "zh_CN")
+                    return ("\(f.string(from: Date())) (\(TimeZone.current.identifier))", false)
+                }),
+            ToolDef(
+                name: "web_search",
+                schema: ["name": "web_search", "description": "联网搜索，返回若干条结果的标题、链接和摘要",
+                         "parameters": ["type": "object",
+                                        "properties": ["query": ["type": "string", "description": "搜索关键词"]],
+                                        "required": ["query"]]],
+                run: { args in
+                    let q = ((try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any])?["query"] as? String ?? ""
+                    do {
+                        let r = try await SearchService.search(q, config: search)
+                        return (r.enumerated().map { "[\($0.offset + 1)] \($0.element.title)\n\($0.element.url)\n\($0.element.snippet)" }.joined(separator: "\n\n"), false)
+                    } catch { return ("搜索失败：\(error.localizedDescription)", true) }
+                }),
+            ToolDef(
+                name: "fetch_url",
+                schema: ["name": "fetch_url", "description": "抓取网页并返回正文文字（最多约 8000 字）",
+                         "parameters": ["type": "object",
+                                        "properties": ["url": ["type": "string", "description": "网页地址"]],
+                                        "required": ["url"]]],
+                run: { args in
+                    let u = ((try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any])?["url"] as? String ?? ""
+                    guard let url = URL(string: u), url.scheme?.hasPrefix("http") == true else { return ("地址无效", true) }
+                    do {
+                        var req = URLRequest(url: url); req.timeoutInterval = 20
+                        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148", forHTTPHeaderField: "User-Agent")
+                        let (data, _) = try await URLSession.shared.data(for: req)
+                        var t = String(decoding: data, as: UTF8.self)
+                        t = t.replacingOccurrences(of: "<(script|style)[\\s\\S]*?</\\1>", with: " ", options: [.regularExpression, .caseInsensitive])
+                        t = t.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                        t = t.replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&amp;", with: "&")
+                        t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                        return (String(t.prefix(8000)), false)
+                    } catch { return ("抓取失败：\(error.localizedDescription)", true) }
+                }),
+        ]
+    }
+}
+
+// MARK: MCP（Streamable HTTP）
+
+struct MCPTool {
+    var name: String
+    var description: String
+    var inputSchema: [String: Any]
+}
+
+actor MCPClient {
+    let server: MCPServer
+    private var sessionID: String?
+    private var ready = false
+    private var nextID = 1
+
+    init(server: MCPServer) { self.server = server }
+
+    func listTools() async throws -> [MCPTool] {
+        try await ensureReady()
+        let r = try await rpc("tools/list", [:])
+        let arr = (r?["tools"] as? [[String: Any]]) ?? []
+        return arr.compactMap { d in
+            guard let n = d["name"] as? String else { return nil }
+            return MCPTool(name: n, description: (d["description"] as? String) ?? "",
+                           inputSchema: (d["inputSchema"] as? [String: Any]) ?? ["type": "object", "properties": [String: Any]()])
+        }
+    }
+
+    func callTool(name: String, arguments: [String: Any]) async throws -> String {
+        try await ensureReady()
+        let r = try await rpc("tools/call", ["name": name, "arguments": arguments])
+        let content = (r?["content"] as? [[String: Any]]) ?? []
+        let text = content.compactMap { c -> String? in
+            if let t = c["text"] as? String { return t }
+            if let type = c["type"] as? String { return "[\(type)]" }
+            return nil
+        }.joined(separator: "\n")
+        if (r?["isError"] as? Bool) == true { throw LLMError(message: text.isEmpty ? "工具返回错误" : text) }
+        return text.isEmpty ? "（无输出）" : text
+    }
+
+    private func ensureReady() async throws {
+        if ready { return }
+        _ = try await rpc("initialize", [
+            "protocolVersion": "2025-03-26",
+            "capabilities": [String: Any](),
+            "clientInfo": ["name": "LunoChat", "version": "1.0"],
+        ])
+        _ = try await rpc("notifications/initialized", nil, notify: true)
+        ready = true
+    }
+
+    private func rpc(_ method: String, _ params: [String: Any]?, notify: Bool = false) async throws -> [String: Any]? {
+        guard let url = URL(string: server.url.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw LLMError(message: "MCP 地址无效")
+        }
+        var body: [String: Any] = ["jsonrpc": "2.0", "method": method]
+        var myID = 0
+        if !notify { myID = nextID; nextID += 1; body["id"] = myID }
+        if let params { body["params"] = params }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        req.setValue("2025-03-26", forHTTPHeaderField: "MCP-Protocol-Version")
+        if let sid = sessionID { req.setValue(sid, forHTTPHeaderField: "Mcp-Session-Id") }
+        for line in server.headers.split(separator: "\n") {
+            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == 2, !parts[0].isEmpty { req.setValue(parts[1], forHTTPHeaderField: parts[0]) }
+        }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse else { throw LLMError(message: "MCP 无响应") }
+        if let sid = http.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionID = sid }
+        guard (200..<300).contains(http.statusCode) else {
+            throw LLMError(message: "MCP HTTP \(http.statusCode)：\(String(decoding: data.prefix(300), as: UTF8.self))")
+        }
+        if notify { return nil }
+
+        let ctype = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+        var objects: [[String: Any]] = []
+        if ctype.contains("text/event-stream") {
+            for line in String(decoding: data, as: UTF8.self).components(separatedBy: "\n") where line.hasPrefix("data:") {
+                let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                if let o = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] { objects.append(o) }
+            }
+        } else if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            objects = [o]
+        }
+        guard let msg = objects.first(where: { ($0["id"] as? Int) == myID }) ?? objects.last else {
+            throw LLMError(message: "MCP 返回内容无法识别")
+        }
+        if let err = msg["error"] as? [String: Any] { throw LLMError(message: (err["message"] as? String) ?? "MCP 错误") }
+        return msg["result"] as? [String: Any]
+    }
+}
