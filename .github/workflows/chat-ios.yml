@@ -18,6 +18,17 @@ jobs:
           if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; fi
           xcodebuild -version
       - run: brew install xcodegen
+      - name: Fetch llama.cpp xcframework (pinned b10251)
+        working-directory: chat
+        run: |
+          mkdir -p Frameworks/tmp && cd Frameworks/tmp
+          curl -fL -o llama.zip https://github.com/ggml-org/llama.cpp/releases/download/b10251/llama-b10251-xcframework.zip
+          unzip -q llama.zip
+          X=$(find . -name llama.xcframework -maxdepth 4 | head -1)
+          test -n "$X"
+          mv "$X" ../llama.xcframework
+          cd .. && rm -rf tmp
+          ls llama.xcframework
       - name: Generate project
         working-directory: chat
         run: xcodegen generate

@@ -62,8 +62,8 @@ struct ChatView: View {
             Text("今天想聊点什么？")
                 .font(.system(size: 30, weight: .regular, design: .serif))
                 .foregroundStyle(Theme.text)
-            if store.providers.isEmpty {
-                Button("添加服务商") { store.showSettings = true }
+            if store.providers.isEmpty && store.localModels.isEmpty {
+                Button("添加服务商或本地模型") { store.showSettings = true }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .padding(.top, 6)
@@ -99,8 +99,17 @@ struct ChatView: View {
 
     private var modelMenu: some View {
         Menu {
-            if store.providers.isEmpty {
-                Button("添加服务商…") { store.showSettings = true }
+            if store.providers.isEmpty && store.localModels.isEmpty {
+                Button("添加服务商或本地模型…") { store.showSettings = true }
+            }
+            if !store.localModels.isEmpty {
+                Section("本地模型") {
+                    ForEach(store.localModels) { lm in
+                        Button { store.selectLocal(lm.id) } label: {
+                            if store.localSelectedID == lm.id { Label(lm.name, systemImage: "checkmark") } else { Text(lm.name) }
+                        }
+                    }
+                }
             }
             ForEach(store.providers) { p in
                 Section(p.name) {
@@ -108,7 +117,7 @@ struct ChatView: View {
                         Button {
                             store.select(p, m)
                         } label: {
-                            if store.provider?.id == p.id && store.effectiveModel == m {
+                            if store.localSelectedID == nil && store.provider?.id == p.id && store.effectiveModel == m {
                                 Label(m, systemImage: "checkmark")
                             } else {
                                 Text(m)
@@ -132,7 +141,7 @@ struct ChatView: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Text(store.effectiveModel ?? "选择模型")
+                Text(store.activeModelName ?? "选择模型")
                     .font(.system(size: 15, weight: .medium))
                     .lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
@@ -386,6 +395,9 @@ struct MessageRow: View {
                     MarkdownView(text: message.text)
                 }
                 if !message.sources.isEmpty { SourcesView(sources: message.sources) }
+                if !message.info.isEmpty && !(isLast && store.isStreaming) {
+                    Text(message.info).font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                }
                 if isLast && !store.isStreaming && !message.text.isEmpty {
                     HStack(spacing: 18) {
                         Button { UIPasteboard.general.string = message.text; haptic() } label: {

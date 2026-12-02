@@ -26,6 +26,15 @@ enum ChatAPI {
         return obj["message"] as? String
     }
 
+    /// 纯文本（文件附件展开，忽略图片）——本地模型使用。
+    static func textOnly(_ m: ChatMessage) -> String {
+        var text = m.text
+        for a in m.attachments where a.kind == .file {
+            text += "\n\n[附件：\(a.name)]\n```\n\(a.text)\n```"
+        }
+        return text
+    }
+
     /// 文本 + 文件附件拼成文字；有图片时用多段内容（视觉模型格式）。
     static func content(_ m: ChatMessage) -> Any {
         var text = m.text

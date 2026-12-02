@@ -9,6 +9,17 @@ struct SettingsView: View {
         @Bindable var store = store
         NavigationStack {
             List {
+                Section {
+                    NavigationLink {
+                        LocalModelsView()
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("本地模型", systemImage: "cpu")
+                            Text(store.localModels.isEmpty ? "在手机上离线运行，下载 GGUF 即可" : "\(store.localModels.count) 个模型")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 Section("服务商") {
                     ForEach(store.providers) { p in
                         NavigationLink {

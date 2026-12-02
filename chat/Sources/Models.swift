@@ -38,8 +38,9 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     var date = Date()
     var attachments: [Attachment] = []
     var sources: [Source] = []
+    var info: String = ""
 
-    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources }
+    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info }
 }
 
 extension ChatMessage {
@@ -51,6 +52,7 @@ extension ChatMessage {
         date = try c.decodeIfPresent(Date.self, forKey: .date) ?? Date()
         attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
         sources = try c.decodeIfPresent([Source].self, forKey: .sources) ?? []
+        info = try c.decodeIfPresent(String.self, forKey: .info) ?? ""
     }
 }
 

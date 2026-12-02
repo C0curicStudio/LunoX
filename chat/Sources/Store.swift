@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 @MainActor @Observable
 final class AppStore {
@@ -16,6 +17,11 @@ final class AppStore {
     var searching = false
     var webSearch = false
     var searchConfig = SearchConfig()
+    var localModels: [LocalModel] = []
+    var localSelectedID: UUID?
+    var localParams = LocalParams()
+    var hfEndpoint = "https://huggingface.co"
+    var hfToken = ""
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let fileURL: URL
@@ -30,6 +36,11 @@ final class AppStore {
         var presetID: UUID?
         var searchConfig: SearchConfig?
         var webSearch: Bool?
+        var localModels: [LocalModel]?
+        var localSelectedID: UUID?
+        var localParams: LocalParams?
+        var hfEndpoint: String?
+        var hfToken: String?
     }
 
     init() {
@@ -41,13 +52,23 @@ final class AppStore {
             providers = s.providers; presets = s.presets; conversations = s.conversations
             currentID = s.currentID; providerID = s.providerID; model = s.model; presetID = s.presetID
             searchConfig = s.searchConfig ?? SearchConfig(); webSearch = s.webSearch ?? false
+            localModels = s.localModels ?? []; localSelectedID = s.localSelectedID
+            localParams = s.localParams ?? LocalParams()
+            hfEndpoint = s.hfEndpoint ?? "https://huggingface.co"; hfToken = s.hfToken ?? ""
         }
+        Downloads.shared.onFinished = { [weak self] m in self?.addLocal(m) }
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+            Task { await LocalLLM.shared.unload() }
+        }
+        scanLocalDocuments()
     }
 
     func save() {
         let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
                          currentID: currentID, providerID: providerID, model: model, presetID: presetID,
-                         searchConfig: searchConfig, webSearch: webSearch)
+                         searchConfig: searchConfig, webSearch: webSearch,
+                         localModels: localModels, localSelectedID: localSelectedID, localParams: localParams,
+                         hfEndpoint: hfEndpoint, hfToken: hfToken)
         if let data = try? JSONEncoder().encode(s) {
             try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
@@ -64,7 +85,36 @@ final class AppStore {
     var preset: Preset? { presets.first { $0.id == presetID } }
 
     func select(_ p: Provider, _ m: String) {
-        providerID = p.id; model = m; save()
+        providerID = p.id; model = m; localSelectedID = nil; save()
+    }
+
+    var localModel: LocalModel? { localSelectedID.flatMap { id in localModels.first { $0.id == id } } }
+    var activeModelName: String? { localModel?.name ?? effectiveModel }
+
+    func selectLocal(_ id: UUID) { localSelectedID = id; save() }
+
+    func addLocal(_ m: LocalModel) {
+        var m = m
+        if let i = localModels.firstIndex(where: { $0.fileName == m.fileName }) {
+            m.id = localModels[i].id; localModels[i] = m
+        } else {
+            localModels.append(m)
+        }
+        if localSelectedID == nil { localSelectedID = m.id }
+        save()
+    }
+
+    func deleteLocal(_ id: UUID) {
+        guard let m = localModels.first(where: { $0.id == id }) else { return }
+        try? FileManager.default.removeItem(at: m.url)
+        localModels.removeAll { $0.id == id }
+        if localSelectedID == id { localSelectedID = nil }
+        Task { await LocalLLM.shared.unload() }
+        save()
+    }
+
+    func scanLocalDocuments() {
+        for m in LocalFiles.scanDocuments() { addLocal(m) }
     }
 
     func newChat() {
@@ -125,8 +175,8 @@ final class AppStore {
     func send(_ raw: String, attachments: [Attachment] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty, !isStreaming else { return }
-        guard provider != nil, effectiveModel != nil else {
-            errorText = "请先添加服务商和模型"
+        guard localModel != nil || (provider != nil && effectiveModel != nil) else {
+            errorText = "请先添加服务商和模型，或下载一个本地模型"
             showSettings = true
             return
         }
@@ -153,8 +203,12 @@ final class AppStore {
     }
 
     private func run(_ id: UUID) {
-        guard let p = provider, let m = effectiveModel,
+        let local = localModel
+        let remote = provider
+        let remoteModel = effectiveModel
+        guard local != nil || (remote != nil && remoteModel != nil),
               let conv = conversations.first(where: { $0.id == id }) else { return }
+        let lparams = localParams
         errorText = nil
         let payload = conv.messages
         let basePrompt = preset?.prompt ?? ""
@@ -183,7 +237,19 @@ final class AppStore {
             }
             if Task.isCancelled { self?.finish(id); return }
             do {
-                for try await delta in ChatAPI.stream(provider: p, model: m, system: system, messages: payload) {
+                let stream: AsyncThrowingStream<String, Error>
+                if let lm = local {
+                    stream = LocalLLM.shared.stream(path: lm.url.path, params: lparams, system: system, messages: payload) { stats in
+                        Task { @MainActor in
+                            self?.mutate(id) { c in
+                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = stats.summary }
+                            }
+                        }
+                    }
+                } else {
+                    stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload)
+                }
+                for try await delta in stream {
                     self?.mutate(id) { c in
                         if !c.messages.isEmpty { c.messages[c.messages.count - 1].text += delta }
                     }
