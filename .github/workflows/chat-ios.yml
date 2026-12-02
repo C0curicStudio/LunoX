@@ -1,7 +1,15 @@
 name: LunoX IPA
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '填写版本号（如 v1.0.0）则编译后自动发布 Release；留空只编译'
+        required: false
+        default: ''
   push:
     branches: [claude/focused-thompson-xklcuw]
     paths: ['chat/**', '.github/workflows/chat-ios.yml']
@@ -88,3 +96,10 @@ jobs:
         with:
           name: LunoX-ipa
           path: chat/LunoX.ipa
+      - name: Publish release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release create "$TAG" chat/LunoX.ipa --title "LunoX $TAG" --notes-file RELEASE.md --target "$GITHUB_SHA"
