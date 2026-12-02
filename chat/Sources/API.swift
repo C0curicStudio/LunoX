@@ -417,4 +417,28 @@ enum ChatAPI {
         }
         return data
     }
+
+    static func transcribe(provider p: Provider, model: String, audio: Data) async throws -> String {
+        guard let url = endpoint(p.baseURL, "/audio/transcriptions") else { throw APIError(message: "服务商地址无效") }
+        let boundary = "luno-\(UUID().uuidString)"
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"; req.timeoutInterval = 90
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let k = nextKey(p); if !k.isEmpty { req.setValue("Bearer \(k)", forHTTPHeaderField: "Authorization") }
+        var body = Data()
+        func field(_ n: String, _ v: String) { body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(n)\"\r\n\r\n\(v)\r\n".utf8)) }
+        field("model", model)
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.m4a\"\r\nContent-Type: audio/m4a\r\n\r\n".utf8))
+        body.append(audio)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        req.httpBody = body
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw APIError(message: "HTTP \(http.statusCode)：\(errorMessage(data) ?? "识别失败")")
+        }
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let t = obj["text"] as? String else {
+            throw APIError(message: "返回格式无法识别")
+        }
+        return t
+    }
 }

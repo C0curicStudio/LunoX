@@ -183,6 +183,18 @@ struct SpeechSettingsView: View {
                     TextField("音色", text: $store.prefs.ttsVoice).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
             } footer: { Text("关闭时使用系统自带的中文语音。云端需要 OpenAI 兼容的 /audio/speech 接口。") }
+            Section {
+                Toggle("使用云端语音识别", isOn: $store.prefs.asrCloud)
+                if store.prefs.asrCloud {
+                    Picker("服务商", selection: $store.prefs.asrProviderID) {
+                        Text("未选择").tag(UUID?.none)
+                        ForEach(store.providers) { Text($0.name.isEmpty ? $0.baseURL : $0.name).tag(Optional($0.id)) }
+                    }
+                    TextField("模型", text: $store.prefs.asrModel).textInputAutocapitalization(.never).autocorrectionDisabled()
+                } else {
+                    Toggle("离线识别（不联网，仅部分设备支持）", isOn: $store.prefs.asrOffline)
+                }
+            } header: { Text("语音输入") } footer: { Text("云端识别需要 OpenAI 兼容的 /audio/transcriptions 接口（如 whisper-1）：点麦克风开始录音，再点一次结束并转成文字。") }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("朗读").navigationBarTitleDisplayMode(.inline)
@@ -260,6 +272,11 @@ struct PhoneToolsView: View {
                 Toggle("内置浏览器、打开链接", isOn: $store.prefs.toolBrowser)
                 Toggle("图片识别（OCR、分类）", isOn: $store.prefs.toolPhotos)
                 Toggle("文本分析", isOn: $store.prefs.toolNLP)
+                Toggle("健康数据", isOn: $store.prefs.toolHealth)
+                Toggle("蓝牙扫描", isOn: $store.prefs.toolBluetooth)
+                Toggle("NFC 读取", isOn: $store.prefs.toolNFC)
+                Toggle("HomeKit 智能家居", isOn: $store.prefs.toolHome)
+                Toggle("定时任务", isOn: $store.prefs.toolSchedule)
             } footer: { Text("这些能力在“工具与 MCP”里开启工具调用后，供在线模型调用。首次使用时系统会请求对应权限。") }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)

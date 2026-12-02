@@ -222,12 +222,22 @@ struct Prefs: Codable, Equatable {
     var toolBrowser = true
     var toolPhotos = true
     var toolNLP = true
+    var toolHealth = true
+    var toolBluetooth = true
+    var toolNFC = true
+    var toolHome = true
+    var toolSchedule = true
+    var asrCloud = false
+    var asrProviderID: UUID?
+    var asrModel = "whisper-1"
+    var asrOffline = false
 
     init() {}
     enum CodingKeys: String, CodingKey {
         case colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
+        case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -241,5 +251,9 @@ struct Prefs: Codable, Equatable {
         toolCalendar = c.get(.toolCalendar, true); toolReminders = c.get(.toolReminders, true); toolLocation = c.get(.toolLocation, true)
         toolClipboard = c.get(.toolClipboard, true); toolDevice = c.get(.toolDevice, true); toolNotify = c.get(.toolNotify, true)
         toolBrowser = c.get(.toolBrowser, true); toolPhotos = c.get(.toolPhotos, true); toolNLP = c.get(.toolNLP, true)
+        toolHealth = c.get(.toolHealth, true); toolBluetooth = c.get(.toolBluetooth, true); toolNFC = c.get(.toolNFC, true)
+        toolHome = c.get(.toolHome, true); toolSchedule = c.get(.toolSchedule, true)
+        asrCloud = c.get(.asrCloud, false); asrProviderID = try? c.decodeIfPresent(UUID.self, forKey: .asrProviderID)
+        asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
     }
 }

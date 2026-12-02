@@ -10,8 +10,44 @@ struct ChatView: View {
     @State private var showFiles = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var speech = SpeechInput()
+    @State private var recorder = CloudRecorder()
+    @State private var transcribing = false
     @State private var dictationBase = ""
     @FocusState private var focused: Bool
+
+    private var micOn: Bool { speech.isRecording || recorder.isRecording }
+
+    private func toggleMic() {
+        haptic()
+        if store.prefs.asrCloud {
+            if recorder.isRecording {
+                guard let data = recorder.stop(), let pid = store.prefs.asrProviderID,
+                      let p = store.providers.first(where: { $0.id == pid }) else {
+                    store.errorText = "请先在 设置 › 朗读与语音 里选择识别服务商"; return
+                }
+                transcribing = true
+                Task {
+                    do {
+                        let t = try await ChatAPI.transcribe(provider: p, model: store.prefs.asrModel, audio: data)
+                        text += (text.isEmpty ? "" : " ") + t
+                    } catch { store.errorText = "识别失败：\(error.localizedDescription)" }
+                    transcribing = false
+                }
+            } else {
+                Task { if let err = await recorder.start() { store.errorText = err } }
+            }
+            return
+        }
+        if speech.isRecording {
+            speech.stop()
+        } else {
+            dictationBase = text.isEmpty ? "" : text + " "
+            Task {
+                let err = await speech.start(onDevice: store.prefs.asrOffline) { t in self.text = self.dictationBase + t }
+                if let err { store.errorText = err }
+            }
+        }
+    }
 
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty }
 
@@ -26,6 +62,7 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .onChange(of: store.voiceTick) { _, _ in if !micOn { toggleMic() } }
         .onChange(of: store.draftText) { _, v in
             guard let v else { return }
             text = v; pending = store.draftAttachments
@@ -244,23 +281,14 @@ struct ChatView: View {
                     .buttonStyle(.plain)
                     Spacer(minLength: 0)
                     Button {
-                        haptic()
-                        if speech.isRecording {
-                            speech.stop()
-                        } else {
-                            dictationBase = text.isEmpty ? "" : text + " "
-                            Task {
-                                let err = await speech.start { t in self.text = self.dictationBase + t }
-                                if let err { store.errorText = err }
-                            }
-                        }
+                        toggleMic()
                     } label: {
-                        Image(systemName: speech.isRecording ? "waveform" : "mic")
+                        Image(systemName: micOn ? "waveform" : (transcribing ? "ellipsis" : "mic"))
                             .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(speech.isRecording ? Color.red : Theme.text)
-                            .symbolEffect(.variableColor.iterative, isActive: speech.isRecording)
+                            .foregroundStyle(micOn ? Color.red : Theme.text)
+                            .symbolEffect(.variableColor.iterative, isActive: micOn)
                             .frame(width: 36, height: 36)
-                            .background(speech.isRecording ? Color.red.opacity(0.15) : Theme.userBubble.opacity(0.7), in: Circle())
+                            .background(micOn ? Color.red.opacity(0.15) : Theme.userBubble.opacity(0.7), in: Circle())
                     }
                     .buttonStyle(.plain)
                     Button {

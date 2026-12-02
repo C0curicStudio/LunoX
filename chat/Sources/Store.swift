@@ -29,6 +29,7 @@ final class AppStore {
     var draftAttachments: [Attachment] = []
     var prefs = Prefs()
     var imageMode = false
+    var voiceTick = 0
     var translatingID: UUID?
 
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -76,6 +77,24 @@ final class AppStore {
             Task { await LocalLLM.shared.unload() }
         }
         scanLocalDocuments()
+        NotificationCenter.default.addObserver(forName: .lunoRunPrompt, object: nil, queue: .main) { [weak self] n in
+            guard let p = n.object as? String else { return }
+            Task { @MainActor in self?.newChat(); self?.send(p) }
+        }
+    }
+
+    func handleURL(_ url: URL) {
+        guard url.scheme == "lunochat" else { return }
+        let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func v(_ k: String) -> String? { q.first(where: { $0.name == k })?.value }
+        switch url.host {
+        case "ask":
+            newChat()
+            if let t = v("text"), !t.isEmpty { if v("send") == "1" { send(t) } else { draftText = t } }
+        case "new": newChat()
+        case "voice": newChat(); voiceTick += 1
+        default: break
+        }
     }
 
     func save() {

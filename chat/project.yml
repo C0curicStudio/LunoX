@@ -19,6 +19,15 @@ targets:
       - framework: Frameworks/llama.xcframework
         embed: true
         codeSign: false
+      - target: LunoShare
+      - target: LunoWidget
+    entitlements:
+      path: Sources/LunoChat.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        com.apple.developer.homekit: true
+        com.apple.developer.nfc.readersession.formats: [TAG]
     info:
       path: Sources/Info.plist
       properties:
@@ -34,6 +43,14 @@ targets:
         NSRemindersFullAccessUsageDescription: 让助手查看和添加提醒事项
         NSLocationWhenInUseUsageDescription: 让助手获取你的位置和当地天气
         NSLocalNetworkUsageDescription: 用于在局域网提供本地模型接口
+        NSHealthShareUsageDescription: 让助手读取你的步数等健康数据
+        NSHealthUpdateUsageDescription: 让助手读取你的健康数据
+        NSBluetoothAlwaysUsageDescription: 用于扫描附近的蓝牙设备
+        NFCReaderUsageDescription: 用于读取 NFC 标签
+        NSHomeKitUsageDescription: 用于查看和控制你的智能家居
+        CFBundleURLTypes:
+          - CFBundleURLName: app.lunox.chat
+            CFBundleURLSchemes: [lunochat]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -42,6 +59,39 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat
         INFOPLIST_FILE: Sources/Info.plist
+  LunoShare:
+    type: app-extension
+    platform: iOS
+    sources: [ShareExtension]
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: 发送到 LunoChat
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat.share
+        SKIP_INSTALL: YES
+  LunoWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: LunoChat
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat.widget
+        SKIP_INSTALL: YES
 schemes:
   LunoChat:
     build:

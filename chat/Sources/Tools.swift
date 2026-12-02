@@ -49,6 +49,7 @@ enum ToolRegistry {
         var tools = builtin(search: search)
         tools += memoryAndSkillTools(ctx)
         tools += PhoneTools.build(ctx)
+        tools += HardwareTools.build(ctx)
         if sandbox { tools.append(shellTool()) }
         for server in mcp where server.enabled && !server.url.isEmpty {
             let client = MCPClient(server: server)

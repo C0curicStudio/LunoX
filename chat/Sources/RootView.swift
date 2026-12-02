@@ -44,6 +44,7 @@ struct RootView: View {
                     }
                 }
         )
+        .onOpenURL { store.handleURL($0) }
         .sheet(isPresented: $store.showSettings) {
             SettingsView()
         }

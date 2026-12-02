@@ -13,7 +13,7 @@ final class SpeechInput {
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
 
     /// 返回 nil 表示已开始；否则是错误提示。
-    func start(onText: @escaping (String) -> Void) async -> String? {
+    func start(onDevice: Bool = false, onText: @escaping (String) -> Void) async -> String? {
         guard !isRecording else { return nil }
         let speechOK = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
@@ -21,12 +21,14 @@ final class SpeechInput {
         guard speechOK else { return "未授权语音识别，请到 系统设置 里开启" }
         guard await AVAudioApplication.requestRecordPermission() else { return "未授权麦克风，请到 系统设置 里开启" }
         guard let recognizer, recognizer.isAvailable else { return "语音识别当前不可用" }
+        if onDevice && !recognizer.supportsOnDeviceRecognition { return "此设备不支持离线中文识别，请到 设置 › 朗读与语音 关闭“离线识别”" }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.shouldReportPartialResults = true
+            if onDevice { req.requiresOnDeviceRecognition = true }
             request = req
             let input = engine.inputNode
             input.removeTap(onBus: 0)
@@ -60,6 +62,36 @@ final class SpeechInput {
         task = nil
         isRecording = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+}
+
+/// 云端语音识别：录音 → /audio/transcriptions。
+@MainActor @Observable
+final class CloudRecorder: NSObject {
+    var isRecording = false
+    @ObservationIgnored private var recorder: AVAudioRecorder?
+    @ObservationIgnored private var url: URL { FileManager.default.temporaryDirectory.appendingPathComponent("asr.m4a") }
+
+    func start() async -> String? {
+        guard await AVAudioApplication.requestRecordPermission() else { return "未授权麦克风，请到 系统设置 里开启" }
+        do {
+            let s = AVAudioSession.sharedInstance()
+            try s.setCategory(.record, mode: .default)
+            try s.setActive(true)
+            let settings: [String: Any] = [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 16000,
+                                           AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue]
+            let r = try AVAudioRecorder(url: url, settings: settings)
+            r.record()
+            recorder = r
+            isRecording = true
+            return nil
+        } catch { return "无法开始录音：\(error.localizedDescription)" }
+    }
+
+    func stop() -> Data? {
+        recorder?.stop(); recorder = nil; isRecording = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        return try? Data(contentsOf: url)
     }
 }
 
