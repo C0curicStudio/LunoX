@@ -16,6 +16,7 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - Shared
       - path: Resources/agent.js
         buildPhase: resources
     dependencies:
@@ -24,6 +25,8 @@ targets:
         codeSign: false
       - target: LunoShare
       - target: LunoWidget
+      - target: LunoKeyboard
+      - target: LunoSafari
     entitlements:
       path: Sources/LunoChat.entitlements
       properties:
@@ -31,6 +34,7 @@ targets:
         com.apple.developer.healthkit.access: []
         com.apple.developer.homekit: true
         com.apple.developer.nfc.readersession.formats: [TAG]
+        com.apple.security.application-groups: [group.app.lunox.browser]
     info:
       path: Sources/Info.plist
       properties:
@@ -82,10 +86,54 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.share
         SKIP_INSTALL: YES
+  LunoKeyboard:
+    type: app-extension
+    platform: iOS
+    sources: [KeyboardExtension, Shared]
+    info:
+      path: KeyboardExtension/Info.plist
+      properties:
+        CFBundleDisplayName: LunoX AI 键盘
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: zh-Hans
+            RequestsOpenAccess: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.keyboard
+        SKIP_INSTALL: YES
+    entitlements:
+      path: KeyboardExtension/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.lunox.browser]
+  LunoSafari:
+    type: app-extension
+    platform: iOS
+    sources:
+      - SafariExtension
+      - path: SafariWebRes
+        buildPhase: resources
+      - path: Resources/agent.js
+        buildPhase: resources
+    info:
+      path: SafariExtension/Info.plist
+      properties:
+        CFBundleDisplayName: LunoX 网页助手
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.safari
+        SKIP_INSTALL: YES
   LunoWidget:
     type: app-extension
     platform: iOS
-    sources: [Widget]
+    sources: [Widget, Shared]
     info:
       path: Widget/Info.plist
       properties:
@@ -96,6 +144,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.widget
         SKIP_INSTALL: YES
+    entitlements:
+      path: Widget/Widget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.lunox.browser]
 schemes:
   LunoChat:
     build:

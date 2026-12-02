@@ -23,6 +23,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { ToolsView() } label: { Label("工具与 MCP", systemImage: "wrench.and.screwdriver") }
                     NavigationLink { PhoneToolsView() } label: { Label("手机能力", systemImage: "iphone.gen3") }
+                    NavigationLink { ExtrasGuideView() } label: { Label("键盘、Safari 扩展与组件", systemImage: "puzzlepiece.extension") }
                     NavigationLink { BrowserSettingsView() } label: { Label("浏览器", systemImage: "safari") }
                     NavigationLink { DisplayView() } label: { Label("显示", systemImage: "textformat.size") }
                     NavigationLink { SandboxView() } label: { Label("Linux 沙盒（Agent）", systemImage: "terminal") }
@@ -312,5 +313,31 @@ struct ProviderTemplatesView: View {
         var p = Provider()
         p.name = t.name; p.kind = t.kind; p.baseURL = t.url
         return p
+    }
+}
+
+
+struct ExtrasGuideView: View {
+    var body: some View {
+        List {
+            Section("AI 键盘") {
+                Text("设置 › 通用 › 键盘 › 键盘 › 添加新键盘 › LunoX AI 键盘，然后点它并打开“允许完全访问”（需要联网调用模型）。使用时：先用系统键盘输入文字，点地球键切到 AI 键盘，选择润色、翻译、续写、回复等。")
+            }
+            Section("Safari 扩展（实时操控网页）") {
+                Text("设置 › Safari › 扩展 › LunoX 网页助手，打开并选择“允许所有网站”。在 Safari 里点地址栏左侧的“大小”按钮 › LunoX 网页助手 › 打开助手面板；第一次先点“设置”填写服务商地址、Key 和模型。面板里让 AI 读取、点击、输入、滚动当前网页，页面上会出现操作光标和高亮。")
+            }
+            Section("控制中心与操作按钮") {
+                Text("需要 iOS 18。下滑打开控制中心，长按空白处 › 添加控制 › LunoX（语音通话 / 浏览器 / 新对话）。也可以在 设置 › 操作按钮 › 快捷指令 里选“语音通话”。")
+            }
+            Section("桌面组件") {
+                Text("长按主屏幕 › 添加小组件 › LunoX：一键新对话、打开浏览器或语音通话。")
+            }
+            Section("链接入口") {
+                Text("lunox://new（新对话）· lunox://voice（语音通话）· lunox://browser（浏览器）· lunox://search?q=关键词 · lunox://ask?text=内容")
+                    .font(.footnote)
+            }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("键盘、扩展与组件").navigationBarTitleDisplayMode(.inline)
     }
 }

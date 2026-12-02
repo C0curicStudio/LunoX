@@ -45,6 +45,10 @@ struct RootView: View {
                 }
         )
         .onOpenURL { store.handleURL($0) }
+        .onAppear { if let a = PendingAction.take() { store.handleAction(a) } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            if let a = PendingAction.take() { store.handleAction(a) }
+        }
         .fullScreenCover(isPresented: $store.showBrowser) { BrowserView() }
         .fullScreenCover(isPresented: $store.showVoiceCall) { VoiceCallView() }
         .sheet(isPresented: $store.showSettings) {

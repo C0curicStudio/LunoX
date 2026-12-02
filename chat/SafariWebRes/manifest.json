@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "LunoX 网页助手",
+  "version": "1.0",
+  "description": "让 AI 看着网页、帮你操作：读取页面、点击、输入、滚动，实时可见。",
+  "permissions": ["storage", "activeTab", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "scripts": ["background.js"], "persistent": false },
+  "action": { "default_title": "LunoX", "default_popup": "popup.html" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["agent.js", "content.js"], "run_at": "document_idle", "all_frames": false }
+  ]
+}
