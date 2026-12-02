@@ -26,6 +26,7 @@ enum ChatAPI {
     nonisolated(unsafe) private static var rotateIndex = 0
 
     static func nextKey(_ p: Provider) -> String {
+        if p.isOAuth { return p.creds?.accessToken ?? "" }
         let ks = p.keys
         guard !ks.isEmpty else { return "" }
         rotation.lock(); defer { rotation.unlock() }
@@ -94,10 +95,15 @@ enum ChatAPI {
         AsyncThrowingStream { cont in
             let work = Task {
                 do {
-                    switch provider.kind {
-                    case .openai: try await openAI(provider, model, system, messages, tools, params, cont)
-                    case .anthropic: try await claude(provider, model, system, messages, tools, params, cont)
-                    case .gemini: try await gemini(provider, model, system, messages, tools, params, cont)
+                    let rp = try await OAuthService.shared.resolve(provider)
+                    if let k = rp.oauth, k.usesResponses {
+                        try await responses(rp, model, system, messages, tools, params, cont)
+                        cont.finish(); return
+                    }
+                    switch rp.kind {
+                    case .openai: try await openAI(rp, model, system, messages, tools, params, cont)
+                    case .anthropic: try await claude(rp, model, system, messages, tools, params, cont)
+                    case .gemini: try await gemini(rp, model, system, messages, tools, params, cont)
                     }
                     cont.finish()
                 } catch {
@@ -141,6 +147,7 @@ enum ChatAPI {
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         let key = nextKey(p)
         if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        p.oauthHeaders.forEach { req.setValue($1, forHTTPHeaderField: $0) }
 
         var msgs: [[String: Any]] = []
         if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -181,6 +188,82 @@ enum ChatAPI {
                     cont.yield(.toolDelta(index: (tc["index"] as? Int) ?? 0, id: tc["id"] as? String,
                                           name: fn?["name"] as? String, args: (fn?["arguments"] as? String) ?? ""))
                 }
+            }
+        }
+    }
+
+    // MARK: Responses API（ChatGPT 账号 / Grok 账号）
+
+    private static func responses(_ p: Provider, _ model: String, _ system: String?, _ messages: [ChatMessage],
+                                  _ tools: [[String: Any]], _ gp: GenParams,
+                                  _ cont: AsyncThrowingStream<Event, Error>.Continuation) async throws {
+        guard let url = URL(string: trimBase(p.baseURL) + "/responses") else { throw APIError(message: "服务商地址无效") }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"; req.timeoutInterval = 180
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        req.setValue("Bearer \(nextKey(p))", forHTTPHeaderField: "Authorization")
+        p.oauthHeaders.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        if p.oauth == .chatgpt { req.setValue("model=\(model)", forHTTPHeaderField: "x-codex-routing-hint") }
+
+        var input: [[String: Any]] = []
+        for m in messages where !(m.role == .assistant && m.text.isEmpty && m.toolCalls.isEmpty) {
+            if m.role == .user || m.role == .system {
+                var parts: [[String: Any]] = []
+                for d in images(m) { parts.append(["type": "input_image", "image_url": "data:image/jpeg;base64," + d.base64EncodedString()]) }
+                let t = textOnly(m)
+                parts.append(["type": "input_text", "text": t.isEmpty ? "请看这张图片" : t])
+                input.append(["type": "message", "role": m.role == .system ? "developer" : "user", "content": parts])
+            } else {
+                if !m.text.isEmpty { input.append(["type": "message", "role": "assistant", "content": [["type": "output_text", "text": m.text]]]) }
+                for tc in m.toolCalls {
+                    input.append(["type": "function_call", "call_id": tc.id, "name": tc.name, "arguments": tc.arguments.isEmpty ? "{}" : tc.arguments])
+                    input.append(["type": "function_call_output", "call_id": tc.id, "output": tc.result ?? ""])
+                }
+            }
+        }
+        var body: [String: Any] = ["model": model, "input": input, "stream": true, "store": false,
+                                   "instructions": (system ?? "").trimmingCharacters(in: .whitespacesAndNewlines)]
+        if p.oauth == .chatgpt { body["include"] = ["reasoning.encrypted_content"] }
+        if !tools.isEmpty {
+            body["tools"] = tools.map { t -> [String: Any] in
+                ["type": "function", "name": t["name"] ?? "", "description": t["description"] ?? "",
+                 "parameters": t["parameters"] ?? ["type": "object", "properties": [String: Any]()]]
+            }
+            body["tool_choice"] = "auto"
+        }
+        if p.oauth == .grok {
+            if let t = gp.temperature { body["temperature"] = t }
+            if let t = gp.maxTokens { body["max_output_tokens"] = t }
+        }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let bytes = try await openStream(req)
+        var callIndex: [Int: Int] = [:]     // output_index -> 工具序号
+        for try await line in bytes.lines {
+            guard let obj = json(Substring(line)), let type = obj["type"] as? String else { continue }
+            switch type {
+            case "response.output_text.delta":
+                if let d = obj["delta"] as? String { cont.yield(.text(d)) }
+            case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
+                if let d = obj["delta"] as? String { cont.yield(.reasoning(d)) }
+            case "response.output_item.added":
+                if let item = obj["item"] as? [String: Any], (item["type"] as? String) == "function_call" {
+                    let oi = (obj["output_index"] as? Int) ?? callIndex.count
+                    let idx = callIndex.count; callIndex[oi] = idx
+                    cont.yield(.toolDelta(index: idx, id: (item["call_id"] as? String) ?? (item["id"] as? String), name: item["name"] as? String, args: (item["arguments"] as? String) ?? ""))
+                }
+            case "response.function_call_arguments.delta":
+                if let d = obj["delta"] as? String, let oi = obj["output_index"] as? Int, let idx = callIndex[oi] {
+                    cont.yield(.toolDelta(index: idx, id: nil, name: nil, args: d))
+                }
+            case "response.completed":
+                if let r = obj["response"] as? [String: Any], let u = r["usage"] as? [String: Any],
+                   let i = u["input_tokens"] as? Int, let o = u["output_tokens"] as? Int { cont.yield(.usage(input: i, output: o)) }
+            case "response.failed", "error":
+                let msg = ((obj["response"] as? [String: Any])?["error"] as? [String: Any])?["message"] as? String ?? (obj["message"] as? String) ?? (obj["error"] as? [String: Any])?["message"] as? String
+                throw APIError(message: msg ?? "服务返回错误")
+            default: break
             }
         }
     }
@@ -345,8 +428,26 @@ enum ChatAPI {
 
     // MARK: 模型列表
 
-    static func fetchModels(_ p: Provider) async throws -> [String] {
+    static func fetchModels(_ p0: Provider) async throws -> [String] {
+        let p = try await OAuthService.shared.resolve(p0)
         var req: URLRequest
+        if let k = p.oauth {
+            let suffix = k == .chatgpt ? "/models?client_version=\(OAuthService.codexVersion)" : "/models"
+            guard let url = URL(string: trimBase(p.baseURL) + suffix) else { throw APIError(message: "服务商地址无效") }
+            req = URLRequest(url: url); req.timeoutInterval = 30
+            req.setValue("Bearer \(nextKey(p))", forHTTPHeaderField: "Authorization")
+            p.oauthHeaders.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw APIError(message: "HTTP \(http.statusCode)：\(errorMessage(data) ?? "获取模型失败")")
+            }
+            guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw APIError(message: "返回格式无法识别") }
+            let rows = ((obj["models"] ?? obj["data"]) as? [[String: Any]]) ?? []
+            return rows.compactMap { r -> String? in
+                if let v = (r["visibility"] as? String)?.lowercased(), v == "hide" || v == "hidden" { return nil }
+                return (r["slug"] as? String) ?? (r["id"] as? String)
+            }.sorted()
+        }
         switch p.kind {
         case .openai:
             guard let url = endpoint(p.baseURL, "/models") else { throw APIError(message: "服务商地址无效") }

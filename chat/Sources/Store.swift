@@ -80,6 +80,7 @@ final class AppStore {
             mcpServers = s.mcpServers ?? []; toolsEnabled = s.toolsEnabled ?? false; worldBook = s.worldBook ?? []
             prefs = s.prefs ?? Prefs(); HapticGate.enabled = prefs.haptics
         }
+        OAuthService.shared.onUpdate = { [weak self] np in self?.upsert(np) }
         Downloads.shared.onFinished = { [weak self] m in self?.addLocal(m) }
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             Task { await LocalLLM.shared.unload() }

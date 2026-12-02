@@ -33,14 +33,19 @@ struct Provider: Codable, Identifiable, Hashable {
     var models: [String] = []
     var imageModel: String = ""
     var showUsage: Bool = true
+    /// 账号登录（ChatGPT / Grok / Kimi）
+    var oauth: OAuthKind?
+    var creds: OAuthCreds?
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage }
+    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); name = c.get(.name, ""); kind = c.get(.kind, .openai)
         baseURL = c.get(.baseURL, ""); apiKey = c.get(.apiKey, ""); models = c.get(.models, [])
         imageModel = c.get(.imageModel, ""); showUsage = c.get(.showUsage, true)
+        oauth = try? c.decodeIfPresent(OAuthKind.self, forKey: .oauth)
+        creds = try? c.decodeIfPresent(OAuthCreds.self, forKey: .creds)
     }
 
     var keys: [String] {

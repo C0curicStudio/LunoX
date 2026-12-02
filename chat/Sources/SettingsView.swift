@@ -111,6 +111,18 @@ struct ProviderEditView: View {
 
     var body: some View {
         Form {
+            if draft.isOAuth {
+                Section("账号") {
+                    TextField("名称", text: $draft.name)
+                    LabeledContent("登录方式", value: draft.oauth?.title ?? "")
+                    if let e = draft.creds?.email { LabeledContent("账号", value: e) }
+                    if let pl = draft.creds?.plan { LabeledContent("套餐", value: pl) }
+                    if draft.creds?.requiresLogin == true { Text("登录已失效，请重新登录").foregroundStyle(.red) }
+                    if let k = draft.oauth {
+                        NavigationLink("重新登录") { OAuthLoginView(kind: k, replacing: draft) }
+                    }
+                }
+            } else {
             Section("基本信息") {
                 TextField("名称", text: $draft.name)
                 Picker("类型", selection: $draft.kind) {
@@ -125,6 +137,7 @@ struct ProviderEditView: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Toggle("显示 token 用量", isOn: $draft.showUsage)
                 }
+            }
             }
             Section {
                 ForEach(draft.models, id: \.self) { Text($0) }
@@ -147,7 +160,7 @@ struct ProviderEditView: View {
                         if fetching { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(fetching || (draft.baseURL.isEmpty && draft.kind == .openai))
+                .disabled(fetching || (draft.baseURL.isEmpty && draft.kind == .openai && !draft.isOAuth))
             } header: { Text("模型") } footer: {
                 if let message { Text(message) }
             }
@@ -166,7 +179,7 @@ struct ProviderEditView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") { store.upsert(draft); dismiss() }
-                    .disabled(draft.baseURL.trimmingCharacters(in: .whitespaces).isEmpty && draft.kind == .openai)
+                    .disabled(draft.baseURL.trimmingCharacters(in: .whitespaces).isEmpty && draft.kind == .openai && !draft.isOAuth)
             }
         }
     }
@@ -298,6 +311,16 @@ struct ProviderTemplatesView: View {
                 }
             }
             Section {
+                ForEach(OAuthKind.allCases) { k in
+                    NavigationLink { OAuthLoginView(kind: k) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(k.title)
+                            Text("用账号登录，不需要 API Key").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: { Text("账号登录") } footer: { Text("这是用官方账号的额度（需有对应订阅），属于非官方客户端用法，可能不符合服务条款，风险自担。Claude 账号登录不提供：Anthropic 只允许它自己的 Claude Code 使用订阅令牌，请用 API Key。") }
+            Section {
                 NavigationLink {
                     ProviderEditView(draft: Provider(), isNew: true)
                 } label: { Label("自定义 API", systemImage: "slider.horizontal.3") }
@@ -339,5 +362,59 @@ struct ExtrasGuideView: View {
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("键盘、扩展与组件").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+/// 账号登录（设备码）：打开网页、输入验证码，LunoX 自动完成。
+struct OAuthLoginView: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let kind: OAuthKind
+    var replacing: Provider?
+    private let svc = OAuthService.shared
+
+    var body: some View {
+        List {
+            Section {
+                if let p = svc.prompt {
+                    VStack(spacing: 14) {
+                        Text("在网页里输入这个验证码").font(.footnote).foregroundStyle(.secondary)
+                        Text(p.code).font(.system(size: 34, weight: .bold, design: .monospaced)).textSelection(.enabled)
+                        HStack(spacing: 12) {
+                            Button("复制验证码") { UIPasteboard.general.string = p.code }
+                            Button("打开登录网页") { UIApplication.shared.open(p.url) }.buttonStyle(.borderedProminent)
+                        }
+                        HStack(spacing: 8) { ProgressView(); Text(svc.status).font(.footnote).foregroundStyle(.secondary) }
+                    }.frame(maxWidth: .infinity).padding(.vertical, 8)
+                } else if svc.running {
+                    HStack { ProgressView(); Text(svc.status).foregroundStyle(.secondary) }
+                } else {
+                    Button("开始登录") { start() }.font(.system(size: 17, weight: .semibold))
+                }
+                if let e = svc.error { Text(e).font(.footnote).foregroundStyle(.red) }
+            } footer: { Text("登录后可直接使用该账号可用的模型。令牌只保存在这台手机上，快过期时自动刷新。") }
+            if svc.running { Section { Button("取消", role: .destructive) { svc.cancel() } } }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle(kind.title).navigationBarTitleDisplayMode(.inline)
+        .onDisappear { svc.cancel() }
+    }
+
+    private func start() {
+        svc.login(kind) { creds in
+            var p = replacing ?? Provider()
+            p.oauth = kind; p.creds = creds; p.kind = .openai; p.baseURL = kind.baseURL
+            if p.name.isEmpty { p.name = kind.title.replacingOccurrences(of: " 账号", with: "") }
+            store.upsert(p)
+            Task {
+                if let list = try? await ChatAPI.fetchModels(p), !list.isEmpty {
+                    var q = p
+                    for m in list where !q.models.contains(m) { q.models.append(m) }
+                    store.upsert(q)
+                }
+                dismiss()
+            }
+        }
     }
 }
