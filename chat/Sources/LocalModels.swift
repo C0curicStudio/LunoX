@@ -7,6 +7,22 @@ struct LocalModel: Codable, Identifiable, Hashable {
     var fileName: String
     var size: Int64
     var repo: String?
+    /// 为空表示使用全局推理参数
+    var params: LocalParams?
+    /// 为空表示使用模型自带的模板；可填内置模板名（chatml、llama3、gemma…）
+    var chatTemplate: String?
+
+    init(name: String, fileName: String, size: Int64, repo: String?) {
+        self.name = name; self.fileName = fileName; self.size = size; self.repo = repo
+    }
+    enum CodingKeys: String, CodingKey { case id, name, fileName, size, repo, params, chatTemplate }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = c.get(.id, UUID()); name = try c.decode(String.self, forKey: .name); fileName = try c.decode(String.self, forKey: .fileName)
+        size = c.get(.size, 0); repo = try? c.decodeIfPresent(String.self, forKey: .repo)
+        params = try? c.decodeIfPresent(LocalParams.self, forKey: .params)
+        chatTemplate = try? c.decodeIfPresent(String.self, forKey: .chatTemplate)
+    }
     var url: URL { LocalFiles.modelsDir.appendingPathComponent(fileName) }
     var quant: String { LocalFiles.quant(fileName) }
 }

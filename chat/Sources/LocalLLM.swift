@@ -7,7 +7,24 @@ struct LocalParams: Codable, Hashable {
     var temperature = 0.7
     var topP = 0.9
     var topK = 40
+    var minP = 0.05
+    var repeatPenalty = 1.0
+    var seed = -1
+    var nBatch = 512
+    var nThreads = 0          // 0 = 自动
     var gpuLayers = 99
+    var flashAttn = false
+    var kvType = 0            // 0 f16, 1 q8_0, 2 q4_0
+
+    init() {}
+    enum CodingKeys: String, CodingKey { case nCtx, maxTokens, temperature, topP, topK, minP, repeatPenalty, seed, nBatch, nThreads, gpuLayers, flashAttn, kvType }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        nCtx = c.get(.nCtx, 4096); maxTokens = c.get(.maxTokens, 1024); temperature = c.get(.temperature, 0.7)
+        topP = c.get(.topP, 0.9); topK = c.get(.topK, 40); minP = c.get(.minP, 0.05); repeatPenalty = c.get(.repeatPenalty, 1.0)
+        seed = c.get(.seed, -1); nBatch = c.get(.nBatch, 512); nThreads = c.get(.nThreads, 0); gpuLayers = c.get(.gpuLayers, 99)
+        flashAttn = c.get(.flashAttn, false); kvType = c.get(.kvType, 0)
+    }
 }
 
 struct GenStats: Sendable {
@@ -38,6 +55,7 @@ actor LocalLLM {
     private var vocab: OpaquePointer?
     private var key = ""
     private var nCtx = 0
+    private var batchSize = 512
 
     var isLoaded: Bool { ctx != nil }
 
@@ -48,7 +66,7 @@ actor LocalLLM {
     }
 
     func load(path: String, params: LocalParams) throws {
-        let k = "\(path)|\(params.nCtx)|\(params.gpuLayers)"
+        let k = "\(path)|\(params.nCtx)|\(params.gpuLayers)|\(params.nBatch)|\(params.nThreads)|\(params.flashAttn)|\(params.kvType)"
         if k == key, ctx != nil { return }
         unload()
         llama_backend_init()
@@ -63,18 +81,23 @@ actor LocalLLM {
         }
         var cp = llama_context_default_params()
         cp.n_ctx = UInt32(params.nCtx)
-        cp.n_batch = 512
-        let threads = Int32(max(1, min(6, ProcessInfo.processInfo.activeProcessorCount - 2)))
+        cp.n_batch = UInt32(max(32, min(params.nBatch, 2048)))
+        cp.n_ubatch = min(cp.n_ubatch, cp.n_batch)
+        if params.flashAttn || params.kvType > 0 { cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED }
+        if params.kvType == 1 { cp.type_k = GGML_TYPE_Q8_0; cp.type_v = GGML_TYPE_Q8_0 }
+        if params.kvType == 2 { cp.type_k = GGML_TYPE_Q4_0; cp.type_v = GGML_TYPE_Q4_0 }
+        let autoThreads = max(1, min(6, ProcessInfo.processInfo.activeProcessorCount - 2))
+        let threads = Int32(params.nThreads > 0 ? params.nThreads : autoThreads)
         cp.n_threads = threads
         cp.n_threads_batch = threads
         guard let c = llama_init_from_model(m, cp) else {
             llama_model_free(m)
             throw LLMError(message: "无法创建上下文：内存不足，请在“推理参数”里调小上下文长度")
         }
-        model = m; ctx = c; vocab = llama_model_get_vocab(m); key = k; nCtx = params.nCtx
+        model = m; ctx = c; vocab = llama_model_get_vocab(m); key = k; nCtx = params.nCtx; batchSize = Int(cp.n_batch)
     }
 
-    nonisolated func stream(path: String, params: LocalParams, system: String?, messages: [ChatMessage],
+    nonisolated func stream(path: String, params: LocalParams, template: String? = nil, system: String?, messages: [ChatMessage],
                             onStats: @escaping @Sendable (GenStats) -> Void) -> AsyncThrowingStream<String, Error> {
         var msgs: [LLMMessage] = []
         if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -88,7 +111,7 @@ actor LocalLLM {
             let work = Task {
                 do {
                     try await self.load(path: path, params: params)
-                    let stats = try await self.run(input, params: params) { piece in _ = cont.yield(piece) }
+                    let stats = try await self.run(input, params: params, template: template) { piece in _ = cont.yield(piece) }
                     onStats(stats)
                     cont.finish()
                 } catch {
@@ -101,13 +124,13 @@ actor LocalLLM {
 
     // MARK: 生成
 
-    private func run(_ messages: [LLMMessage], params: LocalParams, emit: @Sendable (String) -> Void) throws -> GenStats {
+    private func run(_ messages: [LLMMessage], params: LocalParams, template: String?, emit: @Sendable (String) -> Void) throws -> GenStats {
         guard let ctx, let vocab else { throw LLMError(message: "模型未加载") }
 
         var msgs = messages
         var tokens: [llama_token] = []
         while true {
-            tokens = tokenize(format(msgs))
+            tokens = tokenize(format(msgs, override: template))
             if tokens.count + params.maxTokens <= nCtx { break }
             let nonSystem = msgs.filter { $0.role != "system" }.count
             guard nonSystem > 1, let i = msgs.firstIndex(where: { $0.role != "system" }) else { break }
@@ -117,14 +140,14 @@ actor LocalLLM {
         let maxNew = max(1, min(params.maxTokens, nCtx - tokens.count - 1))
 
         llama_memory_clear(llama_get_memory(ctx), true)
-        var batch = llama_batch_init(512, 0, 1)
+        var batch = llama_batch_init(Int32(batchSize), 0, 1)
         defer { llama_batch_free(batch) }
 
         var i = 0
         while i < tokens.count {
             if Task.isCancelled { return GenStats(tokens: 0, seconds: 0) }
             batchClear(&batch)
-            let end = min(i + 512, tokens.count)
+            let end = min(i + batchSize, tokens.count)
             for j in i..<end { batchAdd(&batch, tokens[j], Int32(j), j == tokens.count - 1) }
             if llama_decode(ctx, batch) != 0 { throw LLMError(message: "推理失败（处理提示词时）") }
             i = end
@@ -132,11 +155,16 @@ actor LocalLLM {
 
         let smpl = llama_sampler_chain_init(llama_sampler_chain_default_params())
         defer { llama_sampler_free(smpl) }
+        if params.repeatPenalty > 1.001 {
+            llama_sampler_chain_add(smpl, llama_sampler_init_penalties(64, Float(params.repeatPenalty), 0, 0))
+        }
         if params.temperature > 0.01 {
             llama_sampler_chain_add(smpl, llama_sampler_init_top_k(Int32(params.topK)))
             llama_sampler_chain_add(smpl, llama_sampler_init_top_p(Float(params.topP), 1))
+            if params.minP > 0.001 { llama_sampler_chain_add(smpl, llama_sampler_init_min_p(Float(params.minP), 1)) }
             llama_sampler_chain_add(smpl, llama_sampler_init_temp(Float(params.temperature)))
-            llama_sampler_chain_add(smpl, llama_sampler_init_dist(UInt32.random(in: 0...UInt32.max)))
+            let seed = params.seed >= 0 ? UInt32(truncatingIfNeeded: params.seed) : UInt32.random(in: 0...UInt32.max)
+            llama_sampler_chain_add(smpl, llama_sampler_init_dist(seed))
         } else {
             llama_sampler_chain_add(smpl, llama_sampler_init_greedy())
         }
@@ -167,6 +195,37 @@ actor LocalLLM {
         return GenStats(tokens: generated, seconds: Date().timeIntervalSince(t0))
     }
 
+    // MARK: 跑分
+
+    func bench(path: String, params: LocalParams, pp: Int = 512, tg: Int = 64) throws -> (pp: Double, tg: Double) {
+        try load(path: path, params: params)
+        guard let ctx else { throw LLMError(message: "模型未加载") }
+        var batch = llama_batch_init(Int32(batchSize), 0, 1)
+        defer { llama_batch_free(batch) }
+        llama_memory_clear(llama_get_memory(ctx), true)
+        let t0 = Date()
+        var i = 0
+        while i < pp {
+            batchClear(&batch)
+            let end = min(i + batchSize, pp)
+            for j in i..<end { batchAdd(&batch, 0, Int32(j), j == pp - 1) }
+            if llama_decode(ctx, batch) != 0 { throw LLMError(message: "跑分失败") }
+            i = end
+        }
+        llama_synchronize(ctx)
+        let tPP = Date().timeIntervalSince(t0)
+        let t1 = Date()
+        for k in 0..<tg {
+            batchClear(&batch)
+            batchAdd(&batch, 0, Int32(pp + k), true)
+            if llama_decode(ctx, batch) != 0 { break }
+        }
+        llama_synchronize(ctx)
+        let tTG = Date().timeIntervalSince(t1)
+        llama_memory_clear(llama_get_memory(ctx), true)
+        return (Double(pp) / max(tPP, 0.001), Double(tg) / max(tTG, 0.001))
+    }
+
     // MARK: 工具
 
     private func batchClear(_ b: inout llama_batch) { b.n_tokens = 0 }
@@ -181,7 +240,7 @@ actor LocalLLM {
         b.n_tokens += 1
     }
 
-    private func format(_ msgs: [LLMMessage]) -> String {
+    private func format(_ msgs: [LLMMessage], override: String?) -> String {
         guard let model else { return "" }
         var owned: [UnsafeMutablePointer<CChar>] = []
         var cm: [llama_chat_message] = []
@@ -193,7 +252,8 @@ actor LocalLLM {
             total += m.content.utf8.count + m.role.utf8.count
         }
         defer { owned.forEach { free($0) } }
-        let tmpl = llama_model_chat_template(model, nil)
+        var tmpl: String? = override
+        if tmpl == nil, let c = llama_model_chat_template(model, nil) { tmpl = String(cString: c) }
         var buf = [CChar](repeating: 0, count: max(4096, total * 2 + 512))
         var n = llama_chat_apply_template(tmpl, cm, cm.count, true, &buf, Int32(buf.count))
         if n > Int32(buf.count) {

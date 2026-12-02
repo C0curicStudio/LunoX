@@ -46,7 +46,7 @@ struct SettingsView: View {
                         }
                     }
                     NavigationLink {
-                        ProviderEditView(draft: Provider(), isNew: true)
+                        ProviderTemplatesView()
                     } label: {
                         Label("添加服务商", systemImage: "plus.circle.fill")
                     }
@@ -257,5 +257,58 @@ struct OptionalStepper: View {
             }
             if let v = value { Stepper("", value: Binding(get: { v }, set: { value = $0 }), in: range, step: step).labelsHidden() }
         }
+    }
+}
+
+
+/// 主流服务商模板 + 自定义 API。
+struct ProviderTemplatesView: View {
+    private struct T: Identifiable {
+        let id = UUID()
+        let name: String
+        let kind: ProviderKind
+        let url: String
+    }
+    private let templates: [T] = [
+        T(name: "OpenAI", kind: .openai, url: "https://api.openai.com/v1"),
+        T(name: "Claude（Anthropic）", kind: .anthropic, url: "https://api.anthropic.com"),
+        T(name: "Gemini（Google）", kind: .gemini, url: "https://generativelanguage.googleapis.com"),
+        T(name: "DeepSeek", kind: .openai, url: "https://api.deepseek.com/v1"),
+        T(name: "xAI Grok", kind: .openai, url: "https://api.x.ai/v1"),
+        T(name: "通义千问", kind: .openai, url: "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+        T(name: "Kimi（月之暗面）", kind: .openai, url: "https://api.moonshot.cn/v1"),
+        T(name: "智谱 GLM", kind: .openai, url: "https://open.bigmodel.cn/api/paas/v4"),
+    ]
+
+    var body: some View {
+        List {
+            Section("主流服务商") {
+                ForEach(templates) { t in
+                    NavigationLink {
+                        ProviderEditView(draft: make(t), isNew: true)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.name)
+                            Text(t.url).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }
+            }
+            Section {
+                NavigationLink {
+                    ProviderEditView(draft: Provider(), isNew: true)
+                } label: { Label("自定义 API", systemImage: "slider.horizontal.3") }
+            } footer: { Text("任何兼容 OpenAI、Claude 或 Gemini 接口的地址都可以用“自定义 API”添加。") }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.bg)
+        .navigationTitle("添加服务商")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func make(_ t: T) -> Provider {
+        var p = Provider()
+        p.name = t.name; p.kind = t.kind; p.baseURL = t.url
+        return p
     }
 }

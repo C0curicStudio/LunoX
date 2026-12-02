@@ -336,7 +336,8 @@ final class AppStore {
         let remoteModel = effectiveModel
         guard local != nil || (remote != nil && remoteModel != nil),
               let conv = conversations.first(where: { $0.id == id }) else { return }
-        var lparams = localParams
+        var lparams = local?.params ?? localParams
+        let ltemplate = local?.chatTemplate
         if let t = preset?.temperature { lparams.temperature = t }
         if let t = preset?.topP { lparams.topP = t }
         if let t = preset?.maxTokens { lparams.maxTokens = t }
@@ -398,7 +399,7 @@ final class AppStore {
                 do {
                     let stream: AsyncThrowingStream<ChatAPI.Event, Error>
                     if let lm = local {
-                        let ls = LocalLLM.shared.stream(path: lm.url.path, params: lparams, system: system, messages: payload) { stats in
+                        let ls = LocalLLM.shared.stream(path: lm.url.path, params: lparams, template: ltemplate, system: system, messages: payload) { stats in
                             Task { @MainActor in
                                 self.mutate(id) { c in
                                     if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = stats.summary }
