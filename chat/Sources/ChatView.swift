@@ -187,6 +187,31 @@ struct ChatView: View {
         return "\(m)（\(kind)）"
     }
 
+    private var pendingRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(pending) { a in
+                    AttachmentChip(att: a, size: 56)
+                        .overlay(alignment: .topTrailing) {
+                            Button {
+                                Attachments.remove(a)
+                                withAnimation(.snappy) { pending.removeAll { $0.id == a.id } }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 18))
+                                    .symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white, Color.black.opacity(0.55))
+                            }
+                            .offset(x: 6, y: -6)
+                        }
+                        .padding(.top, 6).padding(.trailing, 6)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+
     // MARK: 输入栏
 
     private var bottomBar: some View {
