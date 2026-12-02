@@ -28,13 +28,18 @@ struct SandboxView: View {
             }
             if !sb.installed {
                 Section {
+                    if SandboxManager.bundledZip != nil {
+                        Button("安装 Linux 沙盒（内置）") { Task { await sb.installBundled() } }
+                    }
+                } footer: { Text("系统包已经在 App 里，点一下就解压安装；第一次让模型执行命令时也会自动安装。") }
+                Section {
                     Button("导入 rootfs 压缩包（.zip）") { showImporter = true }
                     TextField("或填写下载地址", text: $url)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("从地址下载并安装") { Task { await sb.install(fromURL: url) } }
                         .disabled(url.isEmpty)
-                } header: { Text("安装") } footer: {
-                    Text("rootfs 压缩包（alpine-rootfs.zip）由 GitHub Actions 的“LunoChat IPA”构建一并产出，在 Artifacts 里下载 sandbox-rootfs。")
+                } header: { Text("其他安装方式") } footer: {
+                    Text("也可以导入自己的 rootfs 压缩包。")
                 }
             } else {
                 Section("终端") {

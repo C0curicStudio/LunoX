@@ -1,4 +1,4 @@
-name: LunoChat IPA
+name: LunoX IPA
 
 on:
   workflow_dispatch:
@@ -8,57 +8,7 @@ on:
 
 jobs:
   ipa:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Select newest Xcode
-        run: |
-          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -n "$X" ]; then sudo xcode-select -s "$X/Contents/Developer"; fi
-          xcodebuild -version
-      - run: brew install xcodegen
-      - name: Fetch llama.cpp xcframework (pinned b10251)
-        working-directory: chat
-        run: |
-          mkdir -p Frameworks/tmp && cd Frameworks/tmp
-          curl -fL -o llama.zip https://github.com/ggml-org/llama.cpp/releases/download/b10251/llama-b10251-xcframework.zip
-          unzip -q llama.zip
-          X=$(find . -name llama.xcframework -maxdepth 4 | head -1)
-          test -n "$X"
-          mv "$X" ../llama.xcframework
-          cd .. && rm -rf tmp
-          ls llama.xcframework
-      - name: Generate project
-        working-directory: chat
-        run: xcodegen generate
-      - name: Build (unsigned, Release)
-        working-directory: chat
-        run: |
-          set -o pipefail
-          xcodebuild build -project LunoChat.xcodeproj -scheme LunoChat -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
-          grep -q "BUILD SUCCEEDED" build.log
-      - name: Package IPA
-        working-directory: chat
-        run: |
-          rm -rf Payload && mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/LunoX.app Payload/
-          zip -qry LunoX-unsigned.ipa Payload
-          ls -lh LunoX-unsigned.ipa
-      - name: Errors
-        if: always()
-        working-directory: chat
-        run: grep -E 'error:' build.log | sort -u | head -40 || true
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: LunoX-unsigned-ipa
-          path: chat/LunoX-unsigned.ipa
-
-  sandbox:
-    name: Sandbox edition (iSH + rootfs)
+    name: Build LunoX (one IPA)
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -94,14 +44,12 @@ jobs:
           export PATH="$(brew --prefix lld)/bin:$(brew --prefix llvm)/bin:$PATH"
           ./deps/build_ish.sh
           ./deps/prepare_alpine_rootfs.sh
-          ls -la deps/libs deps/resources
       - name: Stage native files
         run: |
           mkdir -p chat/Native
           cp -R openminis/deps/libs chat/Native/libs
           cp -R openminis/deps/include chat/Native/include
           cp openminis/deps/resources/alpine-rootfs.zip chat/Native/alpine-rootfs.zip
-          ls chat/Native/libs
       - name: Fetch llama.cpp xcframework (pinned b10251)
         working-directory: chat
         run: |
@@ -112,26 +60,9 @@ jobs:
           test -n "$X"
           mv "$X" ../llama.xcframework
           cd .. && rm -rf tmp
-      - name: Generate project (sandbox variant)
+      - name: Generate project
         working-directory: chat
-        run: |
-          python3 - <<'PY'
-          s = open('project.yml').read()
-          s = s.replace('      - Sources\n', '      - Sources\n      - Sandbox\n', 1)
-          extra = (
-              '        SWIFT_OBJC_BRIDGING_HEADER: Sandbox/LunoChat-Bridging-Header.h\n'
-              '        HEADER_SEARCH_PATHS: "$(SRCROOT)/Native/include $(SRCROOT)/Native/include/ish $(SRCROOT)/Sandbox"\n'
-              '        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/Native/libs"\n'
-              '        OTHER_LDFLAGS: "-lish_emu -lish -lfakefs -lsqlite3 -lresolv"\n'
-              '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANDBOX"\n'
-              '        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GUEST_ARM64=1 ISH_INTERNAL=1"\n')
-          key = '        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser\n'
-          assert key in s
-          s = s.replace(key, key + extra)
-          open('project-sandbox.yml', 'w').write(s)
-          PY
-          grep -n "SANDBOX\|Sandbox" project-sandbox.yml
-          xcodegen generate --spec project-sandbox.yml
+        run: xcodegen generate
       - name: Build (unsigned, Release)
         working-directory: chat
         run: |
@@ -145,8 +76,8 @@ jobs:
         run: |
           rm -rf Payload && mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/LunoX.app Payload/
-          zip -qry LunoX-sandbox-unsigned.ipa Payload
-          ls -lh LunoX-sandbox-unsigned.ipa Native/alpine-rootfs.zip
+          zip -qry LunoX.ipa Payload
+          ls -lh LunoX.ipa
       - name: Errors
         if: always()
         working-directory: chat
@@ -155,10 +86,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: LunoX-sandbox-unsigned-ipa
-          path: chat/LunoX-sandbox-unsigned.ipa
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: sandbox-rootfs
-          path: chat/Native/alpine-rootfs.zip
+          name: LunoX-ipa
+          path: chat/LunoX.ipa

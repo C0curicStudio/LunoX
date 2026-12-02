@@ -28,7 +28,16 @@ final class SandboxManager {
             && FileManager.default.fileExists(atPath: rootDir.appendingPathComponent("data").path)
     }
 
+    /// App 里自带的系统包（打包进 IPA，首次使用时自动解压安装）。
+    static var bundledZip: URL? { Bundle.main.url(forResource: "alpine-rootfs", withExtension: "zip") }
+    var available: Bool { installed || Self.bundledZip != nil }
+
     init() { status = installed ? .installed : .notInstalled }
+
+    func installBundled() async {
+        guard !installed, let z = Self.bundledZip else { return }
+        await install(from: z)
+    }
 
     // MARK: 安装 / 卸载
 
@@ -85,7 +94,8 @@ final class SandboxManager {
 
     func ensureReady() async throws {
         if status == .ready { return }
-        guard installed else { throw LLMError(message: "Linux 沙盒还没有安装（设置 › Linux 沙盒）") }
+        if !installed { await installBundled() }
+        guard installed else { throw LLMError(message: "Linux 沙盒安装失败（设置 › Linux 沙盒）") }
         status = .booting
         let path = rootDir.path
         #if SANDBOX

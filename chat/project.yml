@@ -16,7 +16,10 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - Sandbox
       - Shared
+      - path: Native/alpine-rootfs.zip
+        buildPhase: resources
       - path: Resources/Assets.xcassets
       - path: Resources/agent.js
         buildPhase: resources
@@ -73,6 +76,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser
         PRODUCT_NAME: LunoX
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: Sandbox/LunoChat-Bridging-Header.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Native/include $(SRCROOT)/Native/include/ish $(SRCROOT)/Sandbox"
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/Native/libs"
+        OTHER_LDFLAGS: "-lish_emu -lish -lfakefs -lsqlite3 -lresolv"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANDBOX"
+        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GUEST_ARM64=1 ISH_INTERNAL=1"
         INFOPLIST_FILE: Sources/Info.plist
   LunoShare:
     type: app-extension

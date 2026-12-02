@@ -405,7 +405,7 @@ final class AppStore {
         let cfg = searchConfig
         let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
-        let useSandbox = useTools && SandboxManager.shared.installed
+        let useSandbox = useTools && SandboxManager.shared.available
         let carried = pendingVersions
         pendingVersions = nil
         mutate(id) { c in
@@ -440,9 +440,8 @@ final class AppStore {
                 system += "\n\n你可以用 browser_open、page_read、page_click、page_type、page_scroll、page_press、page_screenshot 等工具，像人一样查看和操作用户手机里的内置浏览器。先 page_read 观察页面，再一步一步操作；每次操作后根据返回结果确认是否成功；页面变化后重新 page_read。遇到登录、支付、验证码或不可逆的操作，先停下来告诉用户，让用户自己完成或明确确认。完成后简要汇报做了什么。"
                 if browserOpen { system += await a.contextBlock() }
             }
-            if useSandbox { try? await SandboxManager.shared.ensureReady() }
             if useTools {
-                let ready = useSandbox && SandboxManager.shared.status == .ready
+                let ready = useSandbox
                 toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
                 if ready {
                     system += (system.isEmpty ? "" : "\n\n") + "你可以用 run_shell 工具在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行命令；需要软件时先用 apk add 安装。命令输出可能被截断，必要时重定向到文件再分段查看。"
