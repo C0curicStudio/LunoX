@@ -26,6 +26,7 @@ struct AIPanelSheet: View {
             } else {
                 VStack(spacing: 12) {
                     Spacer(minLength: 0)
+                    SparkLogo(size: 40, spinning: store.isStreaming)
                     Text("要我帮你看什么、做什么？").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text)
                     FlowChips(items: chips) { send(prompt(for: $0)) }
                     Spacer(minLength: 0)

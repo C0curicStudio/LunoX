@@ -97,9 +97,7 @@ struct ChatView: View {
 
     private var emptyState: some View {
         VStack(spacing: 14) {
-            Text("有什么可以帮忙的？")
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(Theme.text)
+            CoilHeader()
             if store.providers.isEmpty && store.localModels.isEmpty {
                 Button("添加服务商或本地模型") { store.showSettings = true }
                     .buttonStyle(.borderedProminent)
@@ -356,19 +354,7 @@ struct MessageList: View {
     }
 }
 
+/// 思考中的小标志（Hugluno 弹簧线圈）。
 struct TypingDots: View {
-    var body: some View {
-        TimelineView(.animation) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { i in
-                    Circle()
-                        .fill(Theme.text)
-                        .frame(width: 7, height: 7)
-                        .opacity(0.3 + 0.7 * (sin(t * 5 - Double(i) * 0.8) + 1) / 2)
-                }
-            }
-            .frame(height: 22)
-        }
-    }
+    var body: some View { ThinkingMark() }
 }

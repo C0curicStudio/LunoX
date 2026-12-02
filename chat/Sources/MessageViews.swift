@@ -64,7 +64,7 @@ struct ReasoningView: View {
                 .padding(.top, 4)
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "brain")
+                SparkLogo(size: 18, spinning: streaming, color: Theme.secondary)
                 Text(streaming ? "正在思考…" : "思考过程")
             }
             .font(.system(size: 14, weight: .medium))

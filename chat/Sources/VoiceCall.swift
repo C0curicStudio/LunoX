@@ -49,7 +49,7 @@ final class VoiceCall: NSObject, AVSpeechSynthesizerDelegate {
         synth.delegate = self
         do {
             let s = AVAudioSession.sharedInstance()
-            try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
+            try s.setCategory(.playAndRecord, mode: .videoChat, options: [.defaultToSpeaker, .allowBluetooth])
             try s.setActive(true)
             let input = engine.inputNode
             input.removeTap(onBus: 0)
@@ -75,6 +75,7 @@ final class VoiceCall: NSObject, AVSpeechSynthesizerDelegate {
         synth.stopSpeaking(at: .immediate)
         store?.stop()
         store?.voiceMode = false
+        store?.screenSharing = false
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -153,7 +154,9 @@ final class VoiceCall: NSObject, AVSpeechSynthesizerDelegate {
         phase = .thinking
         assistantCaption = ""
         let before = store.current?.messages.count ?? 0
-        store.send(text)
+        var atts: [Attachment] = []
+        if let d = ScreenFrame.latest(), let a = Attachments.makeImage(d, name: "屏幕") { atts = [a]; store.screenSharing = true } else { store.screenSharing = false }
+        store.send(text, attachments: atts)
         if (store.current?.messages.count ?? 0) <= before { phase = .listening; startRecognition(); return }
         spoken = 0; queued = 0
         pump?.invalidate()
@@ -209,9 +212,13 @@ struct VoiceCallView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var call = VoiceCall()
+    @State private var pip = CallPiP()
+    @State private var shareTrigger = 0
+    @State private var sharing = false
 
     private var status: String {
         if let e = call.error { return e }
+        if sharing && call.phase == .listening && !call.muted { return "我在听（正在共享屏幕）" }
         switch call.phase {
         case .idle: return "正在连接…"
         case .listening: return call.muted ? "已静音" : "我在听"
@@ -237,6 +244,7 @@ struct VoiceCallView: View {
                         Circle().fill(Theme.accent.opacity(0.10)).frame(width: 260, height: 260).scaleEffect(base * 1.12)
                         Circle().fill(Theme.accent.opacity(0.22)).frame(width: 210, height: 210).scaleEffect(base * 1.04)
                         Circle().fill(Theme.accent).frame(width: 160, height: 160).scaleEffect(base)
+                        SparkLogo(size: 84, spinning: call.phase != .idle, color: Theme.onAccent)
                     }
                 }
                 .frame(height: 280)
@@ -247,20 +255,36 @@ struct VoiceCallView: View {
                 }
                 .multilineTextAlignment(.center).padding(.horizontal, 28).frame(minHeight: 110, alignment: .top)
                 Spacer(minLength: 0)
-                HStack(spacing: 40) {
+                HStack(spacing: 22) {
+                    Button { shareTrigger += 1 } label: {
+                        Image(systemName: sharing ? "rectangle.on.rectangle.circle.fill" : "rectangle.on.rectangle").font(.system(size: 20)).foregroundStyle(Theme.text)
+                            .frame(width: 58, height: 58).glass(Circle(), interactive: true)
+                    }
+                    Button { pip.start() } label: {
+                        Image(systemName: "pip.enter").font(.system(size: 20)).foregroundStyle(Theme.text)
+                            .frame(width: 58, height: 58).glass(Circle(), interactive: true)
+                    }
                     Button { call.toggleMute() } label: {
                         Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill").font(.system(size: 22)).foregroundStyle(Theme.text)
-                            .frame(width: 64, height: 64).glass(Circle(), interactive: true)
+                            .frame(width: 58, height: 58).glass(Circle(), interactive: true)
                     }
                     Button { call.end(); dismiss() } label: {
                         Image(systemName: "xmark").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.onAccent)
-                            .frame(width: 64, height: 64).background(Theme.accent, in: Circle())
+                            .frame(width: 58, height: 58).background(Theme.accent, in: Circle())
                     }
                 }.buttonStyle(.plain)
                 .padding(.bottom, 24)
             }
         }
+        .background(PiPAnchor(call: call, pip: pip))
+        .background(BroadcastLauncher(trigger: shareTrigger))
         .task { await call.start(store: store) }
+        .task {
+            while !Task.isCancelled {
+                sharing = ScreenFrame.isLive
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
         .onDisappear { call.end() }
     }
 }

@@ -17,7 +17,11 @@ targets:
     sources:
       - Sources
       - Shared
+      - path: Resources/Assets.xcassets
       - path: Resources/agent.js
+        buildPhase: resources
+      - path: Resources/AppIcon.icon
+        type: file
         buildPhase: resources
     dependencies:
       - framework: Frameworks/llama.xcframework
@@ -27,6 +31,7 @@ targets:
       - target: LunoWidget
       - target: LunoKeyboard
       - target: LunoSafari
+      - target: LunoBroadcast
     entitlements:
       path: Sources/LunoChat.entitlements
       properties:
@@ -42,6 +47,7 @@ targets:
         UILaunchScreen: {}
         UIRequiresFullScreen: false
         UIFileSharingEnabled: true
+        UIBackgroundModes: [audio]
         LSSupportsOpeningDocumentsInPlace: true
         NSMicrophoneUsageDescription: 用于语音输入
         NSSpeechRecognitionUsageDescription: 用于把语音转成文字
@@ -66,6 +72,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser
         PRODUCT_NAME: LunoX
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Sources/Info.plist
   LunoShare:
     type: app-extension
@@ -108,6 +115,26 @@ targets:
         SKIP_INSTALL: YES
     entitlements:
       path: KeyboardExtension/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.lunox.browser]
+  LunoBroadcast:
+    type: app-extension
+    platform: iOS
+    sources: [BroadcastExtension, Shared]
+    info:
+      path: BroadcastExtension/Info.plist
+      properties:
+        CFBundleDisplayName: LunoX 屏幕共享
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.broadcast
+        SKIP_INSTALL: YES
+    entitlements:
+      path: BroadcastExtension/Broadcast.entitlements
       properties:
         com.apple.security.application-groups: [group.app.lunox.browser]
   LunoSafari:

@@ -33,6 +33,7 @@ final class AppStore {
     var showBrowser = false
     var showVoiceCall = false
     var voiceMode = false
+    var screenSharing = false
     var browserPrompt: String?
     var openAIPanel = false
     @ObservationIgnored weak var browserStore: BrowserStore?
@@ -358,6 +359,10 @@ final class AppStore {
     private func payloadSnapshot(_ id: UUID) -> [ChatMessage] {
         guard let c = conversations.first(where: { $0.id == id }) else { return [] }
         var msgs = Array(c.messages.dropLast())   // 最后一条是正在生成的占位消息
+        // 旧的屏幕/页面截图不再重复发送（省 token）
+        for i in msgs.indices where i < msgs.count - 2 {
+            msgs[i].attachments.removeAll { $0.name == "屏幕" || $0.name == "页面截图" }
+        }
         if let n = preset?.contextCount, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
         return msgs
     }
@@ -556,6 +561,7 @@ final class AppStore {
         if !inj.isEmpty { s += "\n\n" + inj.joined(separator: "\n\n") }
         if !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
+        if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
         let sk = prefs.skills.filter { $0.enabled }
         if tools, !sk.isEmpty {
             s += "\n\n[可用技能]（需要时调用 load_skill 读取详细说明）\n" + sk.map { "- \($0.name)：\($0.summary)" }.joined(separator: "\n")

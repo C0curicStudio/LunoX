@@ -141,7 +141,7 @@ struct BrowserBar: View {
                 Spacer()
                 if browser.prefs.showAIButton {
                     Button { haptic(); showAI = true } label: {
-                        Image(systemName: "sparkles").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.onAccent)
+                        SparkLogo(size: 22, spinning: store.isStreaming, color: Theme.onAccent)
                             .frame(width: 46, height: 36).background(Theme.accent, in: Capsule())
                     }.buttonStyle(.plain)
                     Spacer()
@@ -326,7 +326,7 @@ struct StartPageView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 26) {
-                Text("LunoX").font(.system(size: 30, weight: .semibold)).foregroundStyle(Theme.text).padding(.top, 60)
+                CoilHeader().padding(.top, 40)
                 Button(action: openSearch) {
                     HStack { Image(systemName: "magnifyingglass"); Text("搜索或输入网址"); Spacer() }
                         .foregroundStyle(Theme.secondary).padding(.horizontal, 18).frame(height: 50)
@@ -334,7 +334,7 @@ struct StartPageView: View {
                 }.buttonStyle(.plain).padding(.horizontal, 20)
 
                 HStack(spacing: 12) {
-                    action("sparkles", "问 AI", askAI)
+                    action("bubble.left", "问 AI", askAI)
                     action("bubble.left.and.bubble.right", "对话") { store.showBrowser = false }
                     action("waveform", "语音通话") { store.showVoiceCall = true }
                 }.padding(.horizontal, 20)
