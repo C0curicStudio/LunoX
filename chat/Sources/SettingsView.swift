@@ -22,6 +22,7 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { ToolsView() } label: { Label("工具与 MCP", systemImage: "wrench.and.screwdriver") }
+                    NavigationLink { PhoneToolsView() } label: { Label("手机能力", systemImage: "iphone.gen3") }
                     NavigationLink { DisplayView() } label: { Label("显示", systemImage: "textformat.size") }
                     NavigationLink { SandboxView() } label: { Label("Linux 沙盒（Agent）", systemImage: "terminal") }
                     NavigationLink { WorldBookView() } label: { Label("世界书", systemImage: "book.closed") }

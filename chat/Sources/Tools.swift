@@ -34,6 +34,7 @@ struct ToolContext: @unchecked Sendable {
     var prefs: Prefs
     var skills: [Skill]
     var remember: @Sendable (String) async -> Void
+    var lastImage: Data? = nil
 }
 
 struct ToolDef: @unchecked Sendable {
@@ -47,6 +48,7 @@ enum ToolRegistry {
     static func build(mcp: [MCPServer], search: SearchConfig, sandbox: Bool = false, ctx: ToolContext) async -> [ToolDef] {
         var tools = builtin(search: search)
         tools += memoryAndSkillTools(ctx)
+        tools += PhoneTools.build(ctx)
         if sandbox { tools.append(shellTool()) }
         for server in mcp where server.enabled && !server.url.isEmpty {
             let client = MCPClient(server: server)

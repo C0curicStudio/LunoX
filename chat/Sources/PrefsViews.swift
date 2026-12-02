@@ -241,3 +241,29 @@ struct CloudBackupView: View {
         }
     }
 }
+
+// MARK: 手机能力开关
+
+struct PhoneToolsView: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section {
+                Toggle("日历（查看、添加日程）", isOn: $store.prefs.toolCalendar)
+                Toggle("提醒事项", isOn: $store.prefs.toolReminders)
+                Toggle("定位、地址、天气", isOn: $store.prefs.toolLocation)
+                Toggle("剪贴板", isOn: $store.prefs.toolClipboard)
+                Toggle("设备信息", isOn: $store.prefs.toolDevice)
+                Toggle("本地通知（定时提醒）", isOn: $store.prefs.toolNotify)
+                Toggle("内置浏览器、打开链接", isOn: $store.prefs.toolBrowser)
+                Toggle("图片识别（OCR、分类）", isOn: $store.prefs.toolPhotos)
+                Toggle("文本分析", isOn: $store.prefs.toolNLP)
+            } footer: { Text("这些能力在“工具与 MCP”里开启工具调用后，供在线模型调用。首次使用时系统会请求对应权限。") }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("手机能力").navigationBarTitleDisplayMode(.inline)
+        .onChange(of: store.prefs) { _, _ in store.save() }
+    }
+}

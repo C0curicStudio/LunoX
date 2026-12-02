@@ -30,6 +30,10 @@ targets:
         NSMicrophoneUsageDescription: 用于语音输入
         NSSpeechRecognitionUsageDescription: 用于把语音转成文字
         NSPhotoLibraryUsageDescription: 用于选择图片发送给模型
+        NSCalendarsFullAccessUsageDescription: 让助手查看和添加日程
+        NSRemindersFullAccessUsageDescription: 让助手查看和添加提醒事项
+        NSLocationWhenInUseUsageDescription: 让助手获取你的位置和当地天气
+        NSLocalNetworkUsageDescription: 用于在局域网提供本地模型接口
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
