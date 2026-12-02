@@ -42,7 +42,7 @@ final class BrowserAgent {
     private func call(_ expr: String, waitAfter: Bool = false) async -> (String, Bool) {
         let tab = await prepare()
         await tab.waitForLoad()
-        guard await inject(tab) else { return ("当前没有打开的网页，请先用 browser_open 打开一个地址。", true) }
+        guard await inject(tab) else { return ("当前没有打开的网页，请先用 browser 工具的 open 打开一个地址。", true) }
         _ = await tab.js("window.__lunoAgent.setActive(true)")
         let r = await tab.js("window.__lunoAgent.\(expr)")
         if waitAfter {
@@ -54,7 +54,7 @@ final class BrowserAgent {
     }
 
     func contextBlock() async -> String {
-        guard let tab = browser.current, tab.url != nil else { return "\n\n[内置浏览器] 目前没有打开网页。需要时可以用 browser_open 打开。" }
+        guard let tab = browser.current, tab.url != nil else { return "\n\n[内置浏览器] 目前没有打开网页。需要时可以用 browser 工具的 open 打开。" }
         var s = "\n\n[内置浏览器] 用户正在看：\(tab.title)（\(tab.url?.absoluteString ?? "")）。"
         if await inject(tab), let t = await tab.js("window.__lunoAgent.text(2500)") as? String, !t.isEmpty { s += "\n页面开头的文字：\n" + t }
         return s
@@ -141,7 +141,7 @@ final class BrowserAgent {
         try? await Task.sleep(nanoseconds: 400_000_000)
         let t = browser.current
         await t?.waitForLoad(timeout: 15)
-        return ("已打开：\(t?.title ?? "")（\(t?.url?.absoluteString ?? "")）。需要内容请调用 page_read。", false)
+        return ("已打开：\(t?.title ?? "")（\(t?.url?.absoluteString ?? "")）。需要内容请用 browser 工具的 snapshot 或 extract。", false)
     }
 
     private func nav(_ f: @MainActor (BrowserTab) -> Void) async -> (String, Bool) {
