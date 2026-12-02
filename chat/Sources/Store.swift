@@ -405,7 +405,7 @@ final class AppStore {
         let cfg = searchConfig
         let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
-        let useSandbox = useTools && SandboxManager.shared.available
+        let useSandbox = useTools && SandboxManager.shared.installed
         let carried = pendingVersions
         pendingVersions = nil
         mutate(id) { c in

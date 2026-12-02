@@ -29,9 +29,9 @@ struct SandboxView: View {
             if !sb.installed {
                 Section {
                     if SandboxManager.bundledZip != nil {
-                        Button("安装 Linux 沙盒（内置）") { Task { await sb.installBundled() } }
+                        Button("安装 Linux 沙盒") { Task { await sb.installBundled() } }
                     }
-                } footer: { Text("系统包已经在 App 里，点一下就解压安装；第一次让模型执行命令时也会自动安装。") }
+                } footer: { Text("系统包已经在 App 里（约 4MB，安装后约 10MB），按需安装；不需要时不会占用空间或内存。安装后在“工具与 MCP”里开启工具调用，模型就能用 run_shell 在里面执行命令。") }
                 Section {
                     Button("导入 rootfs 压缩包（.zip）") { showImporter = true }
                     TextField("或填写下载地址", text: $url)

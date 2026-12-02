@@ -94,8 +94,7 @@ final class SandboxManager {
 
     func ensureReady() async throws {
         if status == .ready { return }
-        if !installed { await installBundled() }
-        guard installed else { throw LLMError(message: "Linux 沙盒安装失败（设置 › Linux 沙盒）") }
+        guard installed else { throw LLMError(message: "Linux 沙盒还没有安装（设置 › Linux 沙盒 › 安装）") }
         status = .booting
         let path = rootDir.path
         #if SANDBOX
