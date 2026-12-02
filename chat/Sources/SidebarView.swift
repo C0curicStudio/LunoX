@@ -42,7 +42,7 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("LunoChat")
+            Text("LunoX")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 20).padding(.top, 14)

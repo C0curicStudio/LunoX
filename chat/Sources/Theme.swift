@@ -13,40 +13,31 @@ enum Theme {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
-    static let bg = dyn(0xFFFFFF, 0x212121)
-    static let surface = dyn(0xF7F7F8, 0x2F2F2F)
-    static let userBubble = dyn(0xF4F4F4, 0x303030)
-    static let text = dyn(0x0D0D0D, 0xECECEC)
-    static let secondary = dyn(0x6B6B6B, 0x9B9B9B)
-    /// 黑白主色：浅色模式为黑，深色模式为白
-    static let accent = dyn(0x0D0D0D, 0xFFFFFF)
-    static let onAccent = dyn(0xFFFFFF, 0x0D0D0D)
+    static let bg = dyn(0xF7F7FA, 0x121212)
+    static let surface = dyn(0xFFFFFF, 0x222222)
+    static let userBubble = dyn(0xECECF2, 0x2A2A2E)
+    static let text = dyn(0x111114, 0xF2F2F5)
+    static let secondary = dyn(0x6E6E78, 0x9A9AA3)
+    /// 主色：浅色靛蓝，深色淡紫（与 Kelivo 一致的色调）
+    static let accent = dyn(0x4B57C9, 0xA9B2FF)
+    static let onAccent = dyn(0xFFFFFF, 0x15173A)
+    static let hairline = dyn(0xE2E2EA, 0x333338)
     static let maxWidth: CGFloat = 760
 }
 
 private struct GlassModifier<S: Shape>: ViewModifier {
     let shape: S
-    let interactive: Bool
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            if interactive {
-                content.glassEffect(.regular.interactive(), in: shape)
-            } else {
-                content.glassEffect(.regular, in: shape)
-            }
-        } else {
-            content
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(Color.primary.opacity(0.07), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
-        }
+        content
+            .background(Theme.surface, in: shape)
+            .overlay(shape.stroke(Theme.hairline, lineWidth: 0.5))
     }
 }
 
 extension View {
-    /// iOS 26 液态玻璃；旧系统自动降级为材质玻璃。
+    /// 统一的原生卡片底（扁平，不再使用玻璃效果）。
     func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
-        modifier(GlassModifier(shape: shape, interactive: interactive))
+        modifier(GlassModifier(shape: shape))
     }
 }
 

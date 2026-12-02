@@ -97,12 +97,11 @@ struct ChatView: View {
 
     private var emptyState: some View {
         VStack(spacing: 14) {
-            CoilHeader()
             if store.providers.isEmpty && store.localModels.isEmpty {
+                Text("还没有模型").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text)
                 Button("添加服务商或本地模型") { store.showSettings = true }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .padding(.top, 6)
             }
         }
         .padding(.bottom, 80)
@@ -112,26 +111,22 @@ struct ChatView: View {
     // MARK: 顶栏
 
     private var topBar: some View {
-        HStack(spacing: 10) {
-            circleButton("line.3.horizontal", action: openSidebar)
-            Spacer(minLength: 0)
+        HStack(spacing: 14) {
+            Button(action: openSidebar) {
+                Image(systemName: "line.2.horizontal.decrease").font(.system(size: 20, weight: .regular)).foregroundStyle(Theme.text)
+                    .frame(width: 34, height: 40)
+            }.buttonStyle(.plain)
             modelMenu
             Spacer(minLength: 0)
-            circleButton("safari") { haptic(); store.showBrowser = true }
-            circleButton("square.and.pencil") { haptic(); store.newChat() }
+            Button { haptic(); store.showBrowser = true } label: {
+                Image(systemName: "safari").font(.system(size: 20)).foregroundStyle(Theme.text).frame(width: 36, height: 40)
+            }.buttonStyle(.plain)
+            Button { haptic(); store.newChat() } label: {
+                Image(systemName: "square.and.pencil").font(.system(size: 20)).foregroundStyle(Theme.text).frame(width: 36, height: 40)
+            }.buttonStyle(.plain)
         }
-        .padding(.horizontal, 14).padding(.vertical, 6)
-    }
-
-    private func circleButton(_ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Theme.text)
-                .frame(width: 42, height: 42)
-                .glass(Circle(), interactive: true)
-        }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16).padding(.vertical, 2)
+        .background(Theme.bg)
     }
 
     private var modelMenu: some View {
@@ -177,41 +172,19 @@ struct ChatView: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
-                Text(store.activeModelName ?? "选择模型")
-                    .font(.system(size: 15, weight: .medium))
-                    .lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(store.current?.title ?? "新对话").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
             }
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 14).frame(height: 42)
-            .glass(Capsule(), interactive: true)
+            .frame(maxWidth: 220, alignment: .leading)
         }
     }
 
-    private var pendingRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(pending) { a in
-                    AttachmentChip(att: a, size: 56)
-                        .overlay(alignment: .topTrailing) {
-                            Button {
-                                Attachments.remove(a)
-                                withAnimation(.snappy) { pending.removeAll { $0.id == a.id } }
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 18))
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, Color.black.opacity(0.55))
-                            }
-                            .offset(x: 6, y: -6)
-                        }
-                        .padding(.top, 6).padding(.trailing, 6)
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
-            .padding(.horizontal, 8)
-        }
+    private var subtitle: String {
+        guard let m = store.activeModelName else { return "选择模型" }
+        if store.localModel != nil { return "\(m)（本地）" }
+        let kind = store.provider?.kind == .openai ? "OpenAI" : (store.provider?.kind == .anthropic ? "Claude" : "Gemini")
+        return "\(m)（\(kind)）"
     }
 
     // MARK: 输入栏
@@ -229,12 +202,50 @@ struct ChatView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 if !pending.isEmpty { pendingRow }
-                TextField("给 LunoChat 发消息", text: $text, axis: .vertical)
+                TextField("输入消息与AI聊天", text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
-                HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Button {
+                        haptic()
+                        withAnimation(.snappy) { store.webSearch.toggle() }
+                        store.save()
+                    } label: {
+                        Image(systemName: "globe").font(.system(size: 19))
+                            .foregroundStyle(store.webSearch ? Theme.accent : Theme.secondary).frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        haptic()
+                        withAnimation(.snappy) { store.toolsEnabled.toggle() }
+                        store.save()
+                    } label: {
+                        Image(systemName: "wrench.and.screwdriver").font(.system(size: 18))
+                            .foregroundStyle(store.toolsEnabled ? Theme.accent : Theme.secondary).frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        haptic()
+                        withAnimation(.snappy) { store.imageMode.toggle() }
+                    } label: {
+                        Image(systemName: "paintbrush.pointed").font(.system(size: 18))
+                            .foregroundStyle(store.imageMode ? Theme.accent : Theme.secondary).frame(width: 36, height: 36)
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 0)
+                    Button {
+                        toggleMic()
+                    } label: {
+                        Image(systemName: micOn ? "waveform" : (transcribing ? "ellipsis" : "mic"))
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(micOn ? Color.red : Theme.text)
+                            .symbolEffect(.variableColor.iterative, isActive: micOn)
+                            .frame(width: 36, height: 36)
+                            
+                    }
+                    .buttonStyle(.plain)
                     Menu {
                         Button { showPhotos = true } label: { Label("相册图片", systemImage: "photo") }
                         Button { showFiles = true } label: { Label("文件", systemImage: "doc") }
@@ -247,49 +258,10 @@ struct ChatView: View {
                         }
                     } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(Theme.text)
+                            .font(.system(size: 22, weight: .regular))
+                            .foregroundStyle(Theme.secondary)
                             .frame(width: 36, height: 36)
-                            .background(Theme.userBubble.opacity(0.7), in: Circle())
                     }
-                    Button {
-                        haptic()
-                        withAnimation(.snappy) { store.webSearch.toggle() }
-                        store.save()
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "globe")
-                            Text("联网")
-                        }
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(store.webSearch ? Theme.text : Theme.secondary)
-                        .padding(.horizontal, 12).frame(height: 36)
-                        .background(store.webSearch ? Theme.secondary.opacity(0.22) : Theme.userBubble.opacity(0.7), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    Button {
-                        haptic()
-                        withAnimation(.snappy) { store.imageMode.toggle() }
-                    } label: {
-                        Image(systemName: "paintbrush.pointed")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(store.imageMode ? Theme.text : Theme.secondary)
-                            .frame(width: 36, height: 36)
-                            .background(store.imageMode ? Theme.secondary.opacity(0.22) : Theme.userBubble.opacity(0.7), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    Spacer(minLength: 0)
-                    Button {
-                        toggleMic()
-                    } label: {
-                        Image(systemName: micOn ? "waveform" : (transcribing ? "ellipsis" : "mic"))
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(micOn ? Color.red : Theme.text)
-                            .symbolEffect(.variableColor.iterative, isActive: micOn)
-                            .frame(width: 36, height: 36)
-                            .background(micOn ? Color.red.opacity(0.15) : Theme.userBubble.opacity(0.7), in: Circle())
-                    }
-                    .buttonStyle(.plain)
                     Button {
                         if store.isStreaming {
                             haptic(); store.stop()
@@ -305,16 +277,16 @@ struct ChatView: View {
                     } label: {
                         Image(systemName: store.isStreaming ? "stop.fill" : (canSend ? "arrow.up" : "waveform"))
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Theme.onAccent)
+                            .foregroundStyle((canSend || store.isStreaming) ? Theme.onAccent : Theme.secondary)
                             .frame(width: 36, height: 36)
-                            .background(Theme.accent, in: Circle())
+                            .background((canSend || store.isStreaming) ? Theme.accent : Theme.userBubble, in: Circle())
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 8).padding(.vertical, 8)
-            .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
         .frame(maxWidth: Theme.maxWidth)
         .padding(.horizontal, 14).padding(.bottom, 6)
