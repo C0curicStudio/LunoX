@@ -131,7 +131,7 @@ final class BrowserAgent {
         return ("已打开：\(t?.title ?? "")（\(t?.url?.absoluteString ?? "")）。需要内容请调用 page_read。", false)
     }
 
-    private func nav(_ f: (BrowserTab) -> Void) async -> (String, Bool) {
+    private func nav(_ f: @MainActor (BrowserTab) -> Void) async -> (String, Bool) {
         let t = await prepare()
         f(t)
         try? await Task.sleep(nanoseconds: 500_000_000)

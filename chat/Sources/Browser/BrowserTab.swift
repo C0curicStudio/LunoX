@@ -111,7 +111,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func find(_ text: String, backwards: Bool = false) async -> Bool {
         guard let w = webView, !text.isEmpty else { return false }
         let c = WKFindConfiguration(); c.backwards = backwards; c.wraps = true; c.caseSensitive = false
-        return await w.find(text, configuration: c).matchFound
+        return (try? await w.find(text, configuration: c))?.matchFound ?? false
     }
 
     func js(_ code: String) async -> Any? {
