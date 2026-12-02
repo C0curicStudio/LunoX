@@ -123,7 +123,8 @@ jobs:
               '        HEADER_SEARCH_PATHS: "$(SRCROOT)/Native/include $(SRCROOT)/Native/include/ish $(SRCROOT)/Sandbox"\n'
               '        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/Native/libs"\n'
               '        OTHER_LDFLAGS: "-lish_emu -lish -lfakefs -lsqlite3 -lresolv"\n'
-              '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANDBOX"\n')
+              '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANDBOX"\n'
+              '        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GUEST_ARM64=1 ISH_INTERNAL=1"\n')
           key = '        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat\n'
           assert key in s
           s = s.replace(key, key + extra)
