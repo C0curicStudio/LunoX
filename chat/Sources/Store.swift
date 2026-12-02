@@ -27,7 +27,7 @@ final class AppStore {
     var worldBook: [WorldEntry] = []
     var draftText: String?
     var draftAttachments: [Attachment] = []
-    var prefs = Prefs() { didSet { HapticGate.enabled = prefs.haptics } }
+    var prefs = Prefs()
     var imageMode = false
     var translatingID: UUID?
 
@@ -79,6 +79,7 @@ final class AppStore {
     }
 
     func save() {
+        HapticGate.enabled = prefs.haptics
         let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
                          currentID: currentID, providerID: providerID, model: model, presetID: presetID,
                          searchConfig: searchConfig, webSearch: webSearch,
@@ -341,6 +342,7 @@ final class AppStore {
         if let t = preset?.temperature { lparams.temperature = t }
         if let t = preset?.topP { lparams.topP = t }
         if let t = preset?.maxTokens { lparams.maxTokens = t }
+        let lparamsFinal = lparams
         let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens)
         errorText = nil
         let useToolsEarly = toolsEnabled && local == nil
@@ -400,7 +402,7 @@ final class AppStore {
                 do {
                     let stream: AsyncThrowingStream<ChatAPI.Event, Error>
                     if let lm = local {
-                        let ls = LocalLLM.shared.stream(path: lm.url.path, params: lparams, template: ltemplate, system: system, messages: payload) { stats in
+                        let ls = LocalLLM.shared.stream(path: lm.url.path, params: lparamsFinal, template: ltemplate, system: system, messages: payload) { stats in
                             Task { @MainActor in
                                 self.mutate(id) { c in
                                     if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = stats.summary }

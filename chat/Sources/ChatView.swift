@@ -326,55 +326,6 @@ struct MessageList: View {
     }
 }
 
-struct AttachmentChip: View {
-    let att: Attachment
-    let size: CGFloat
-
-    var body: some View {
-        if att.kind == .image, let img = Attachments.uiImage(att) {
-            Image(uiImage: img)
-                .resizable().scaledToFill()
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        } else {
-            HStack(spacing: 6) {
-                Image(systemName: "doc.text").foregroundStyle(Theme.secondary)
-                Text(att.name).font(.system(size: 13)).lineLimit(1).frame(maxWidth: 140)
-            }
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 12).frame(height: size)
-            .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-    }
-}
-
-struct SourcesView: View {
-    let sources: [Source]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("参考来源", systemImage: "globe")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
-                        if let url = URL(string: s.url) {
-                            Link(destination: url) {
-                                Text("[\(i + 1)] \(url.host() ?? s.title)")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Theme.text)
-                                    .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(Theme.userBubble, in: Capsule())
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 struct TypingDots: View {
     var body: some View {
         TimelineView(.animation) { ctx in
