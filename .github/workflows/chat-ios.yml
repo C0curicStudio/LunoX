@@ -115,14 +115,20 @@ jobs:
       - name: Generate project (sandbox variant)
         working-directory: chat
         run: |
-          cp project.yml project-sandbox.yml
-          sed -i 's|sources: \[Sources\]|sources: [Sources, Sandbox]|' project-sandbox.yml
-          sed -i '/PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat/a\
-                  SWIFT_OBJC_BRIDGING_HEADER: Sandbox/LunoChat-Bridging-Header.h\
-                  HEADER_SEARCH_PATHS: "$(SRCROOT)/Native/include $(SRCROOT)/Native/include/ish $(SRCROOT)/Sandbox"\
-                  LIBRARY_SEARCH_PATHS: "$(SRCROOT)/Native/libs"\
-                  OTHER_LDFLAGS: "-lish_emu -lish -lfakefs -lsqlite3 -lresolv"\
-                  SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANDBOX"' project-sandbox.yml
+          python3 - <<'PY'
+          s = open('project.yml').read()
+          s = s.replace('sources: [Sources]', 'sources: [Sources, Sandbox]')
+          extra = (
+              '        SWIFT_OBJC_BRIDGING_HEADER: Sandbox/LunoChat-Bridging-Header.h\n'
+              '        HEADER_SEARCH_PATHS: "$(SRCROOT)/Native/include $(SRCROOT)/Native/include/ish $(SRCROOT)/Sandbox"\n'
+              '        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/Native/libs"\n'
+              '        OTHER_LDFLAGS: "-lish_emu -lish -lfakefs -lsqlite3 -lresolv"\n'
+              '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANDBOX"\n')
+          key = '        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat\n'
+          assert key in s
+          s = s.replace(key, key + extra)
+          open('project-sandbox.yml', 'w').write(s)
+          PY
           grep -n "SANDBOX\|Sandbox" project-sandbox.yml
           xcodegen generate --spec project-sandbox.yml
       - name: Build (unsigned, Release)
