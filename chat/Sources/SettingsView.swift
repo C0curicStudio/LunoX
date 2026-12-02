@@ -22,6 +22,7 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { ToolsView() } label: { Label("工具与 MCP", systemImage: "wrench.and.screwdriver") }
+                    NavigationLink { SandboxView() } label: { Label("Linux 沙盒（Agent）", systemImage: "terminal") }
                     NavigationLink { WorldBookView() } label: { Label("世界书", systemImage: "book.closed") }
                     NavigationLink { BackupView() } label: { Label("备份与导入", systemImage: "externaldrive") }
                 }

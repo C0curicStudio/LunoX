@@ -38,8 +38,9 @@ struct ToolDef: @unchecked Sendable {
 
 enum ToolRegistry {
     /// 构建本轮可用的工具：内置 + 已启用的 MCP 服务。
-    static func build(mcp: [MCPServer], search: SearchConfig) async -> [ToolDef] {
+    static func build(mcp: [MCPServer], search: SearchConfig, sandbox: Bool = false) async -> [ToolDef] {
         var tools = builtin(search: search)
+        if sandbox { tools.append(shellTool()) }
         for server in mcp where server.enabled && !server.url.isEmpty {
             let client = MCPClient(server: server)
             guard let list = try? await client.listTools() else { continue }
@@ -69,6 +70,24 @@ enum ToolRegistry {
     }
 
     // MARK: 内置工具
+
+    static func shellTool() -> ToolDef {
+        ToolDef(
+            name: "run_shell",
+            schema: ["name": "run_shell",
+                     "description": "在手机内的 Alpine Linux 沙盒（ARM64）里执行 shell 命令，返回输出和退出码。可用 apk add 安装软件。",
+                     "parameters": ["type": "object",
+                                    "properties": ["command": ["type": "string", "description": "要执行的 shell 命令"],
+                                                   "timeout": ["type": "integer", "description": "超时秒数，默认 60，最大 180"]],
+                                    "required": ["command"]]],
+            run: { args in
+                let o = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any] ?? [:]
+                let cmd = (o["command"] as? String) ?? ""
+                if cmd.isEmpty { return ("缺少 command 参数", true) }
+                let t = (o["timeout"] as? Double) ?? 60
+                return await SandboxManager.shared.runTool(cmd, timeout: t)
+            })
+    }
 
     static func builtin(search: SearchConfig) -> [ToolDef] {
         [

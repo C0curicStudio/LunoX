@@ -242,6 +242,7 @@ final class AppStore {
         let cfg = searchConfig
         let useTools = toolsEnabled && local == nil
         let servers = mcpServers
+        let useSandbox = useTools && SandboxManager.shared.installed
         mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
         isStreaming = true
         task = Task { [weak self] in
@@ -266,7 +267,14 @@ final class AppStore {
             if Task.isCancelled { self?.finish(id); return }
 
             var toolDefs: [ToolDef] = []
-            if useTools { toolDefs = await ToolRegistry.build(mcp: servers, search: cfg) }
+            if useSandbox { try? await SandboxManager.shared.ensureReady() }
+            if useTools {
+                let ready = useSandbox && SandboxManager.shared.status == .ready
+                toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready)
+                if ready {
+                    system += (system.isEmpty ? "" : "\n\n") + "你可以用 run_shell 工具在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行命令；需要软件时先用 apk add 安装。命令输出可能被截断，必要时重定向到文件再分段查看。"
+                }
+            }
             let schemas = toolDefs.map { $0.schema }
 
             var round = 0
