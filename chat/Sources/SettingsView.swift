@@ -341,14 +341,18 @@ struct ProviderTemplatesView: View {
 
 
 struct ExtrasGuideView: View {
+    @Environment(AppStore.self) private var store
     var body: some View {
         List {
             Section("AI 键盘") {
                 Text("设置 › 通用 › 键盘 › 键盘 › 添加新键盘 › LunoX AI 键盘，然后点它并打开“允许完全访问”（需要联网调用模型）。使用时：先用系统键盘输入文字，点地球键切到 AI 键盘，选择润色、翻译、续写、回复等。")
             }
-            Section("Safari 扩展（实时操控网页）") {
-                Text("设置 › Safari › 扩展 › LunoX 网页助手，打开并选择“允许所有网站”。在 Safari 里点地址栏左侧的“大小”按钮 › LunoX 网页助手 › 打开助手面板；第一次先点“设置”填写服务商地址、Key 和模型。面板里让 AI 读取、点击、输入、滚动当前网页，页面上会出现操作光标和高亮。")
-            }
+            Section {
+                LabeledContent("使用的模型", value: store.activeModelName ?? "未选择")
+                Button("打开系统设置启用扩展") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                Text("扩展与 LunoX 绑定，直接使用上面选中的服务商和模型，不需要单独设置。启用：设置 › Safari › 扩展 › LunoX 网页助手，打开并允许所有网站。之后在 Safari 点地址栏左侧的“大小”按钮 › LunoX 网页助手 › 打开助手面板，让 AI 读取、点击、输入、滚动当前网页（页面上有操作光标和高亮）。需要使用 API Key 的服务商；账号登录的服务商暂不支持。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } header: { Text("Safari 扩展（实时操控网页）") }
             Section("控制中心与操作按钮") {
                 Text("需要 iOS 18。下滑打开控制中心，长按空白处 › 添加控制 › LunoX（语音通话 / 浏览器 / 新对话）。也可以在 设置 › 操作按钮 › 快捷指令 里选“语音通话”。")
             }

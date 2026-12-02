@@ -38,7 +38,7 @@
     '.tool{font-size:12px;opacity:.6;margin:4px 0}.row{display:flex;gap:8px;padding:8px 10px 12px}' +
     '.in{flex:1;border:0;border-radius:18px;padding:11px 14px;font-size:16px;background:#ececec;color:#0d0d0d;outline:0}' +
     '.btn{border:0;border-radius:50%;width:40px;height:40px;background:#0d0d0d;color:#fff;font-size:18px}.pill{position:fixed}' +
-    '</style><div class="panel" part="panel"><div class="hd"><span>LunoX 网页助手</span><a id="cfg">设置</a><a id="x">关闭</a></div><div class="list" id="list"></div>' +
+    '</style><div class="panel" part="panel"><div class="hd"><span>LunoX 网页助手</span><a id="x">关闭</a></div><div class="list" id="list"></div>' +
     '<div class="row"><input class="in" id="in" placeholder="让 AI 看着网页帮你做…"><button class="btn" id="go">↑</button></div></div>';
   const $ = function (id) { return root.getElementById(id); };
   const list = $('list');
@@ -59,7 +59,6 @@
     save();
   }
   $('x').onclick = function () { stop = true; show(false); };
-  $('cfg').onclick = function () { api.runtime.sendMessage({ type: 'options' }); try { api.runtime.openOptionsPage(); } catch (e) {} };
   $('go').onclick = send;
   $('in').addEventListener('keydown', function (e) { if (e.key === 'Enter') send(); });
   api.runtime.onMessage.addListener(function (m) { if (m && m.type === 'toggle') show(!host.isConnected); });

@@ -4,9 +4,9 @@ const api = typeof browser !== 'undefined' ? browser : chrome;
 api.runtime.onConnect.addListener(function (port) {
   port.onMessage.addListener(async function (msg) {
     if (msg.type !== 'chat') return;
-    const cfg = ((await api.storage.local.get('cfg')).cfg) || {};
     try {
-      if (!cfg.model || !cfg.baseURL && cfg.kind === 'openai') throw new Error('请先在扩展设置里填写服务商地址、Key 和模型');
+      const cfg = await appConfig();
+      if (!cfg.model || !cfg.baseURL && cfg.kind === 'openai') throw new Error('请先在 LunoX 里选择服务商和模型');
       if (cfg.kind === 'anthropic') await claude(cfg, msg, port);
       else if (cfg.kind === 'gemini') await gemini(cfg, msg, port);
       else await openai(cfg, msg, port);
@@ -14,6 +14,16 @@ api.runtime.onConnect.addListener(function (port) {
     port.postMessage({ type: 'done' });
   });
 });
+
+// 模型配置来自 LunoX App（原生消息 → App Group），扩展本身不需要设置。
+let cached = null, cachedAt = 0;
+async function appConfig() {
+  if (cached && Date.now() - cachedAt < 30000) return cached;
+  const r = await api.runtime.sendNativeMessage('app.lunox.browser', { type: 'getConfig' });
+  if (!r || !r.cfg) throw new Error((r && r.error) || '无法读取 LunoX 的模型配置，请先打开 LunoX 选择模型');
+  cached = r.cfg; cachedAt = Date.now();
+  return cached;
+}
 
 function pickKey(cfg) { return (cfg.apiKey || '').split(/[,\n;]/).map(function (s) { return s.trim(); }).filter(Boolean)[0] || ''; }
 function trim(u) { return (u || '').replace(/\/+$/, ''); }

@@ -124,7 +124,7 @@ final class AppStore {
 
     func save() {
         HapticGate.enabled = prefs.haptics
-        if let p = provider, let m = effectiveModel { SharedConfig.write(.init(kind: p.kind.rawValue, baseURL: p.baseURL, key: p.apiKey, model: m)) } else { SharedConfig.write(nil) }
+        if let p = provider, !p.isOAuth, let m = effectiveModel { SharedConfig.write(.init(kind: p.kind.rawValue, baseURL: p.baseURL, key: p.apiKey, model: m)) } else { SharedConfig.write(nil) }
         let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
                          currentID: currentID, providerID: providerID, model: model, presetID: presetID,
                          searchConfig: searchConfig, webSearch: webSearch,

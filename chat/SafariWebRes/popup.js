@@ -4,4 +4,3 @@ document.getElementById('open').onclick = async function () {
   if (tabs[0]) api.tabs.sendMessage(tabs[0].id, { type: 'toggle' });
   window.close();
 };
-document.getElementById('opt').onclick = function () { api.runtime.openOptionsPage(); window.close(); };
