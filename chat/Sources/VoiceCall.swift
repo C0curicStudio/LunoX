@@ -18,7 +18,12 @@ final class VoiceCall: NSObject, AVSpeechSynthesizerDelegate {
     var level: Float = 0
     var userCaption = ""
     var assistantCaption = ""
-    var muted = false { didSet { if muted { stopRecognition() } else if phase == .listening || phase == .speaking { startRecognition() } } }
+    var muted = false
+
+    func toggleMute() {
+        muted.toggle()
+        if muted { stopRecognition() } else if phase == .listening || phase == .speaking { startRecognition() }
+    }
     var error: String?
 
     @ObservationIgnored private weak var store: AppStore?
@@ -243,7 +248,7 @@ struct VoiceCallView: View {
                 .multilineTextAlignment(.center).padding(.horizontal, 28).frame(minHeight: 110, alignment: .top)
                 Spacer(minLength: 0)
                 HStack(spacing: 40) {
-                    Button { call.muted.toggle() } label: {
+                    Button { call.toggleMute() } label: {
                         Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill").font(.system(size: 22)).foregroundStyle(Theme.text)
                             .frame(width: 64, height: 64).glass(Circle(), interactive: true)
                     }

@@ -62,7 +62,7 @@ final class BrowserStore {
     var currentID: UUID?
     var bookmarks: [Bookmark] = []
     var history: [HistoryItem] = []
-    var prefs = BrowserPrefs() { didSet { if prefs != oldValue { save() } } }
+    var prefs = BrowserPrefs()
     let blocker = ContentBlocker()
     let downloads = WebDownloads()
 

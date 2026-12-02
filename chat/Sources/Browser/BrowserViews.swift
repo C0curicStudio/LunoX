@@ -208,13 +208,15 @@ struct SearchSheet: View {
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    private var matches: [(title: String, url: String)] {
+    private struct Match: Identifiable { var id: String { url }; let title: String; let url: String }
+
+    private var matches: [Match] {
         let q = text.trimmingCharacters(in: .whitespaces).lowercased()
         guard !q.isEmpty else { return [] }
-        var out: [(String, String)] = []
-        for b in browser.bookmarks where b.title.lowercased().contains(q) || b.url.lowercased().contains(q) { out.append((b.title, b.url)) }
+        var out: [Match] = []
+        for b in browser.bookmarks where b.title.lowercased().contains(q) || b.url.lowercased().contains(q) { out.append(Match(title: b.title, url: b.url)) }
         for h in browser.history where h.title.lowercased().contains(q) || h.url.lowercased().contains(q) {
-            if !out.contains(where: { $0.1 == h.url }) { out.append((h.title, h.url)) }
+            if !out.contains(where: { $0.url == h.url }) { out.append(Match(title: h.title, url: h.url)) }
         }
         return Array(out.prefix(6))
     }
@@ -235,11 +237,11 @@ struct SearchSheet: View {
                 if !text.trimmingCharacters(in: .whitespaces).isEmpty {
                     Button(action: go) { Label(URLResolver.looksLikeHost(text.trimmingCharacters(in: .whitespaces)) ? "前往 \(text)" : "搜索 “\(text)”", systemImage: "arrow.up.right") }
                     Button { askAI(text) } label: { Label("问 AI：\(text)", systemImage: "sparkles") }
-                    ForEach(matches, id: \.1) { m in
-                        Button { browser.open(m.1); dismiss() } label: {
+                    ForEach(matches) { m in
+                        Button { browser.open(m.url); dismiss() } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(m.0.isEmpty ? m.1 : m.0).lineLimit(1)
-                                Text(m.1).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                                Text(m.title.isEmpty ? m.url : m.title).lineLimit(1)
+                                Text(m.url).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
                     }
@@ -538,6 +540,7 @@ struct BrowserSettingsView: View {
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("浏览器").navigationBarTitleDisplayMode(.inline)
+        .onChange(of: browser.prefs) { _, _ in browser.save() }
         .confirmationDialog("清除历史、Cookie 和网站数据？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) { Task { await browser.clearData() } }
         }
