@@ -14,7 +14,10 @@ targets:
   LunoChat:
     type: application
     platform: iOS
-    sources: [Sources]
+    sources:
+      - Sources
+      - path: Resources/agent.js
+        buildPhase: resources
     dependencies:
       - framework: Frameworks/llama.xcframework
         embed: true
@@ -31,7 +34,7 @@ targets:
     info:
       path: Sources/Info.plist
       properties:
-        CFBundleDisplayName: LunoChat
+        CFBundleDisplayName: LunoX
         UILaunchScreen: {}
         UIRequiresFullScreen: false
         UIFileSharingEnabled: true
@@ -49,15 +52,16 @@ targets:
         NFCReaderUsageDescription: 用于读取 NFC 标签
         NSHomeKitUsageDescription: 用于查看和控制你的智能家居
         CFBundleURLTypes:
-          - CFBundleURLName: app.lunox.chat
-            CFBundleURLSchemes: [lunochat]
+          - CFBundleURLName: app.lunox.browser
+            CFBundleURLSchemes: [lunox, lunochat]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser
+        PRODUCT_NAME: LunoX
         INFOPLIST_FILE: Sources/Info.plist
   LunoShare:
     type: app-extension
@@ -76,7 +80,7 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat.share
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.share
         SKIP_INSTALL: YES
   LunoWidget:
     type: app-extension
@@ -90,7 +94,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat.widget
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.widget
         SKIP_INSTALL: YES
 schemes:
   LunoChat:

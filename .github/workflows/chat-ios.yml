@@ -44,9 +44,9 @@ jobs:
         working-directory: chat
         run: |
           rm -rf Payload && mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/LunoChat.app Payload/
-          zip -qry LunoChat-unsigned.ipa Payload
-          ls -lh LunoChat-unsigned.ipa
+          cp -R build/Build/Products/Release-iphoneos/LunoX.app Payload/
+          zip -qry LunoX-unsigned.ipa Payload
+          ls -lh LunoX-unsigned.ipa
       - name: Errors
         if: always()
         working-directory: chat
@@ -54,8 +54,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: LunoChat-unsigned-ipa
-          path: chat/LunoChat-unsigned.ipa
+          name: LunoX-unsigned-ipa
+          path: chat/LunoX-unsigned.ipa
 
   sandbox:
     name: Sandbox edition (iSH + rootfs)
@@ -117,7 +117,7 @@ jobs:
         run: |
           python3 - <<'PY'
           s = open('project.yml').read()
-          s = s.replace('sources: [Sources]', 'sources: [Sources, Sandbox]')
+          s = s.replace('      - Sources\n', '      - Sources\n      - Sandbox\n', 1)
           extra = (
               '        SWIFT_OBJC_BRIDGING_HEADER: Sandbox/LunoChat-Bridging-Header.h\n'
               '        HEADER_SEARCH_PATHS: "$(SRCROOT)/Native/include $(SRCROOT)/Native/include/ish $(SRCROOT)/Sandbox"\n'
@@ -125,7 +125,7 @@ jobs:
               '        OTHER_LDFLAGS: "-lish_emu -lish -lfakefs -lsqlite3 -lresolv"\n'
               '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) SANDBOX"\n'
               '        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GUEST_ARM64=1 ISH_INTERNAL=1"\n')
-          key = '        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.chat\n'
+          key = '        PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser\n'
           assert key in s
           s = s.replace(key, key + extra)
           open('project-sandbox.yml', 'w').write(s)
@@ -144,9 +144,9 @@ jobs:
         working-directory: chat
         run: |
           rm -rf Payload && mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/LunoChat.app Payload/
-          zip -qry LunoChat-sandbox-unsigned.ipa Payload
-          ls -lh LunoChat-sandbox-unsigned.ipa Native/alpine-rootfs.zip
+          cp -R build/Build/Products/Release-iphoneos/LunoX.app Payload/
+          zip -qry LunoX-sandbox-unsigned.ipa Payload
+          ls -lh LunoX-sandbox-unsigned.ipa Native/alpine-rootfs.zip
       - name: Errors
         if: always()
         working-directory: chat
@@ -155,8 +155,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: LunoChat-sandbox-unsigned-ipa
-          path: chat/LunoChat-sandbox-unsigned.ipa
+          name: LunoX-sandbox-unsigned-ipa
+          path: chat/LunoX-sandbox-unsigned.ipa
       - uses: actions/upload-artifact@v4
         if: success()
         with:

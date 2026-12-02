@@ -45,6 +45,8 @@ struct RootView: View {
                 }
         )
         .onOpenURL { store.handleURL($0) }
+        .fullScreenCover(isPresented: $store.showBrowser) { BrowserView() }
+        .fullScreenCover(isPresented: $store.showVoiceCall) { VoiceCallView() }
         .sheet(isPresented: $store.showSettings) {
             SettingsView()
         }

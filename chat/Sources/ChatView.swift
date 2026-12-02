@@ -119,6 +119,7 @@ struct ChatView: View {
             Spacer(minLength: 0)
             modelMenu
             Spacer(minLength: 0)
+            circleButton("safari") { haptic(); store.showBrowser = true }
             circleButton("square.and.pencil") { haptic(); store.newChat() }
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
@@ -294,7 +295,9 @@ struct ChatView: View {
                     Button {
                         if store.isStreaming {
                             haptic(); store.stop()
-                        } else if canSend {
+                        } else if !canSend {
+                            haptic(.medium); store.showVoiceCall = true
+                        } else {
                             haptic(.medium)
                             speech.stop()
                             let t = text, att = pending
@@ -302,15 +305,14 @@ struct ChatView: View {
                             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { store.send(t, attachments: att) }
                         }
                     } label: {
-                        Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up")
+                        Image(systemName: store.isStreaming ? "stop.fill" : (canSend ? "arrow.up" : "waveform"))
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle((canSend || store.isStreaming) ? Theme.onAccent : Color.white)
+                            .foregroundStyle(Theme.onAccent)
                             .frame(width: 36, height: 36)
-                            .background((canSend || store.isStreaming) ? Theme.accent : Theme.secondary.opacity(0.35), in: Circle())
+                            .background(Theme.accent, in: Circle())
                             .contentTransition(.symbolEffect(.replace))
                     }
                     .buttonStyle(.plain)
-                    .disabled(!canSend && !store.isStreaming)
                 }
             }
             .padding(.horizontal, 8).padding(.vertical, 8)
@@ -331,8 +333,8 @@ struct MessageList: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
-                    ForEach(conv.messages) { m in
-                        MessageRow(message: m, isLast: m.id == conv.messages.last?.id)
+                    ForEach(conv.messages.filter { !$0.hidden }) { m in
+                        MessageRow(message: m, isLast: m.id == conv.messages.last(where: { !$0.hidden })?.id)
                             .id(m.id)
                             .transition(.opacity.combined(with: .offset(y: 14)))
                     }

@@ -105,12 +105,13 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     /// 重新生成前的旧回答（当前回答是最新一个）
     var versions: [String] = []
     var translation: String = ""
+    var hidden = false
 
     init(role: Role, text: String, attachments: [Attachment] = []) {
         self.role = role; self.text = text; self.attachments = attachments
     }
 
-    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation }
+    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -118,7 +119,7 @@ struct ChatMessage: Codable, Identifiable, Hashable {
         text = try c.decode(String.self, forKey: .text)
         date = c.get(.date, Date()); attachments = c.get(.attachments, []); sources = c.get(.sources, [])
         info = c.get(.info, ""); toolCalls = c.get(.toolCalls, []); reasoning = c.get(.reasoning, "")
-        versions = c.get(.versions, []); translation = c.get(.translation, "")
+        versions = c.get(.versions, []); translation = c.get(.translation, ""); hidden = c.get(.hidden, false)
     }
 }
 

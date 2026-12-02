@@ -30,6 +30,13 @@ final class AppStore {
     var prefs = Prefs()
     var imageMode = false
     var voiceTick = 0
+    var showBrowser = false
+    var showVoiceCall = false
+    var voiceMode = false
+    var browserPrompt: String?
+    var openAIPanel = false
+    @ObservationIgnored weak var browserStore: BrowserStore?
+    @ObservationIgnored private var agent: BrowserAgent?
     var translatingID: UUID?
 
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -77,6 +84,9 @@ final class AppStore {
             Task { await LocalLLM.shared.unload() }
         }
         scanLocalDocuments()
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in if self?.isStreaming != true { await LocalLLM.shared.unload() } }
+        }
         NotificationCenter.default.addObserver(forName: .lunoRunPrompt, object: nil, queue: .main) { [weak self] n in
             guard let p = n.object as? String else { return }
             Task { @MainActor in self?.newChat(); self?.send(p) }
@@ -84,7 +94,7 @@ final class AppStore {
     }
 
     func handleURL(_ url: URL) {
-        guard url.scheme == "lunochat" else { return }
+        guard url.scheme == "lunox" || url.scheme == "lunochat" else { return }
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func v(_ k: String) -> String? { q.first(where: { $0.name == k })?.value }
         switch url.host {
@@ -92,7 +102,11 @@ final class AppStore {
             newChat()
             if let t = v("text"), !t.isEmpty { if v("send") == "1" { send(t) } else { draftText = t } }
         case "new": newChat()
-        case "voice": newChat(); voiceTick += 1
+        case "voice", "call": newChat(); showVoiceCall = true
+        case "browser": showBrowser = true
+        case "search":
+            showBrowser = true
+            if let t = v("q"), !t.isEmpty { browserStore?.open(t, newTab: true) }
         default: break
         }
     }
@@ -364,13 +378,17 @@ final class AppStore {
         let lparamsFinal = lparams
         let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens)
         errorText = nil
-        let useToolsEarly = toolsEnabled && local == nil
+        let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
+        if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }
+        let activeAgent: BrowserAgent? = agentOn ? agent : nil
+        let browserOpen = showBrowser
+        let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
         let basePrompt = (preset?.prompt ?? "") + worldBookPrompt(conv.messages) + extraSystem(tools: useToolsEarly)
         let lastImg = conv.messages.last(where: { $0.role == .user })?.attachments.first(where: { $0.kind == .image }).flatMap { Attachments.imageData($0) }
-        let ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg)
+        let ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
         let query = webSearch ? conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cfg = searchConfig
-        let useTools = toolsEnabled && local == nil
+        let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
         let carried = pendingVersions
@@ -403,6 +421,10 @@ final class AppStore {
             if Task.isCancelled { self?.finish(id); return }
 
             var toolDefs: [ToolDef] = []
+            if let a = activeAgent {
+                system += "\n\n你可以用 browser_open、page_read、page_click、page_type、page_scroll、page_press、page_screenshot 等工具，像人一样查看和操作用户手机里的内置浏览器。先 page_read 观察页面，再一步一步操作；每次操作后根据返回结果确认是否成功；页面变化后重新 page_read。遇到登录、支付、验证码或不可逆的操作，先停下来告诉用户，让用户自己完成或明确确认。完成后简要汇报做了什么。"
+                if browserOpen { system += await a.contextBlock() }
+            }
             if useSandbox { try? await SandboxManager.shared.ensureReady() }
             if useTools {
                 let ready = useSandbox && SandboxManager.shared.status == .ready
@@ -483,6 +505,10 @@ final class AppStore {
                     }
                     if Task.isCancelled { break loop }
                 }
+                if let d = activeAgent?.takePendingImage(), let att = Attachments.makeImage(d, name: "页面截图") {
+                    var m = ChatMessage(role: .user, text: "[当前网页截图]", attachments: [att]); m.hidden = true
+                    self.mutate(id) { $0.messages.append(m) }
+                }
                 self.mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
                 round += 1
             }
@@ -497,6 +523,7 @@ final class AppStore {
         }
         isStreaming = false
         save()
+        if let a = agent { Task { await a.finishActive() } }
         autoTitle(id)
     }
 
@@ -518,6 +545,7 @@ final class AppStore {
         let inj = prefs.injections.filter { $0.enabled && !$0.text.isEmpty }.map { $0.text }
         if !inj.isEmpty { s += "\n\n" + inj.joined(separator: "\n\n") }
         if !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
+        if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
         let sk = prefs.skills.filter { $0.enabled }
         if tools, !sk.isEmpty {
             s += "\n\n[可用技能]（需要时调用 load_skill 读取详细说明）\n" + sk.map { "- \($0.name)：\($0.summary)" }.joined(separator: "\n")

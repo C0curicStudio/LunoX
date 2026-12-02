@@ -35,6 +35,7 @@ struct ToolContext: @unchecked Sendable {
     var skills: [Skill]
     var remember: @Sendable (String) async -> Void
     var lastImage: Data? = nil
+    var agent: BrowserAgent? = nil
 }
 
 struct ToolDef: @unchecked Sendable {
@@ -50,6 +51,7 @@ enum ToolRegistry {
         tools += memoryAndSkillTools(ctx)
         tools += PhoneTools.build(ctx)
         tools += HardwareTools.build(ctx)
+        if let a = ctx.agent { tools += await MainActor.run { a.tools() } }
         if sandbox { tools.append(shellTool()) }
         for server in mcp where server.enabled && !server.url.isEmpty {
             let client = MCPClient(server: server)
