@@ -4,12 +4,41 @@ struct SidebarView: View {
     @Environment(AppStore.self) private var store
     let close: () -> Void
     @State private var query = ""
+    @State private var tagFilter = ""
+    @State private var tagTarget: UUID?
+    @State private var tagText = ""
 
-    private var items: [Conversation] {
-        let all = store.conversations.sorted { $0.updated > $1.updated }
+    private var filtered: [Conversation] {
+        var all = store.conversations.sorted { $0.updated > $1.updated }
+        if !tagFilter.isEmpty { all = all.filter { $0.tag == tagFilter } }
         let q = query.trimmingCharacters(in: .whitespaces)
-        return q.isEmpty ? all : all.filter { $0.title.localizedCaseInsensitiveContains(q) }
+        if q.isEmpty { return all }
+        return all.filter { c in
+            c.title.localizedCaseInsensitiveContains(q) || c.messages.contains { $0.text.localizedCaseInsensitiveContains(q) }
+        }
     }
+
+    private var groups: [(String, [Conversation])] {
+        let items = filtered
+        var out: [(String, [Conversation])] = []
+        let pinned = items.filter { $0.pinned }
+        if !pinned.isEmpty { out.append(("置顶", pinned)) }
+        let rest = items.filter { !$0.pinned }
+        let cal = Calendar.current
+        func bucket(_ d: Date) -> String {
+            if cal.isDateInToday(d) { return "今天" }
+            if cal.isDateInYesterday(d) { return "昨天" }
+            if let days = cal.dateComponents([.day], from: d, to: Date()).day, days <= 7 { return "最近 7 天" }
+            return "更早"
+        }
+        for name in ["今天", "昨天", "最近 7 天", "更早"] {
+            let g = rest.filter { bucket($0.updated) == name }
+            if !g.isEmpty { out.append((name, g)) }
+        }
+        return out
+    }
+
+    private var tags: [String] { Array(Set(store.conversations.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -33,35 +62,31 @@ struct SidebarView: View {
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary)
-                TextField("搜索对话", text: $query)
+                TextField("搜索标题和内容", text: $query)
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Theme.userBubble.opacity(0.6), in: Capsule())
             .padding(.horizontal, 16)
 
+            if !tags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        chip("全部", tagFilter.isEmpty) { tagFilter = "" }
+                        ForEach(tags, id: \.self) { t in chip(t, tagFilter == t) { tagFilter = t } }
+                    }.padding(.horizontal, 16)
+                }
+            }
+
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(items) { c in
-                        Button {
-                            store.open(c.id); close()
-                        } label: {
-                            Text(c.title)
-                                .lineLimit(1)
-                                .foregroundStyle(Theme.text)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 14).padding(.vertical, 11)
-                                .background(c.id == store.currentID ? Theme.userBubble : .clear,
-                                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            ShareLink(item: store.markdown(c)) { Label("导出为 Markdown", systemImage: "square.and.arrow.up") }
-                            Button(role: .destructive) { store.delete(c.id) } label: { Label("删除", systemImage: "trash") }
-                        }
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(groups, id: \.0) { name, list in
+                        Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondary)
+                            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
+                        ForEach(list) { c in row(c) }
                     }
                 }
                 .padding(.horizontal, 10)
-                .animation(.snappy, value: items.map(\.id))
+                .animation(.snappy, value: filtered.map(\.id))
             }
 
             Button {
@@ -77,5 +102,43 @@ struct SidebarView: View {
             .padding(.horizontal, 16).padding(.bottom, 8)
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .alert("设置标签", isPresented: Binding(get: { tagTarget != nil }, set: { if !$0 { tagTarget = nil } })) {
+            TextField("标签（留空清除）", text: $tagText)
+            Button("好") { if let id = tagTarget { store.setTag(id, tagText.trimmingCharacters(in: .whitespaces)) }; tagTarget = nil }
+            Button("取消", role: .cancel) { tagTarget = nil }
+        }
+    }
+
+    private func chip(_ t: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(t).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(on ? Theme.onAccent : Theme.text)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(on ? Theme.accent : Theme.userBubble, in: Capsule())
+        }.buttonStyle(.plain)
+    }
+
+    private func row(_ c: Conversation) -> some View {
+        Button {
+            store.open(c.id); close()
+        } label: {
+            HStack(spacing: 6) {
+                if c.pinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
+                Text(c.title).lineLimit(1).foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                if !c.tag.isEmpty { Text(c.tag).font(.system(size: 11)).foregroundStyle(Theme.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(c.id == store.currentID ? Theme.userBubble : .clear,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button { store.togglePin(c.id) } label: { Label(c.pinned ? "取消置顶" : "置顶", systemImage: "pin") }
+            Button { tagText = c.tag; tagTarget = c.id } label: { Label("设置标签", systemImage: "tag") }
+            ShareLink(item: store.markdown(c)) { Label("导出为 Markdown", systemImage: "square.and.arrow.up") }
+            Button(role: .destructive) { store.delete(c.id) } label: { Label("删除", systemImage: "trash") }
+        }
     }
 }

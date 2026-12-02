@@ -9,6 +9,7 @@ struct LunoChatApp: App {
             RootView()
                 .environment(store)
                 .tint(Theme.accent)
+                .preferredColorScheme(store.prefs.colorScheme == 1 ? .light : (store.prefs.colorScheme == 2 ? .dark : nil))
         }
     }
 }

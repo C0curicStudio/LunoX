@@ -27,8 +27,12 @@ final class AppStore {
     var worldBook: [WorldEntry] = []
     var draftText: String?
     var draftAttachments: [Attachment] = []
+    var prefs = Prefs() { didSet { HapticGate.enabled = prefs.haptics } }
+    var imageMode = false
+    var translatingID: UUID?
 
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var pendingVersions: [String]?
     @ObservationIgnored private let fileURL: URL
 
     private struct Snapshot: Codable {
@@ -49,6 +53,7 @@ final class AppStore {
         var mcpServers: [MCPServer]?
         var toolsEnabled: Bool?
         var worldBook: [WorldEntry]?
+        var prefs: Prefs?
     }
 
     init() {
@@ -64,6 +69,7 @@ final class AppStore {
             localParams = s.localParams ?? LocalParams()
             hfEndpoint = s.hfEndpoint ?? "https://huggingface.co"; hfToken = s.hfToken ?? ""
             mcpServers = s.mcpServers ?? []; toolsEnabled = s.toolsEnabled ?? false; worldBook = s.worldBook ?? []
+            prefs = s.prefs ?? Prefs(); HapticGate.enabled = prefs.haptics
         }
         Downloads.shared.onFinished = { [weak self] m in self?.addLocal(m) }
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
@@ -78,7 +84,7 @@ final class AppStore {
                          searchConfig: searchConfig, webSearch: webSearch,
                          localModels: localModels, localSelectedID: localSelectedID, localParams: localParams,
                          hfEndpoint: hfEndpoint, hfToken: hfToken,
-                         mcpServers: mcpServers, toolsEnabled: toolsEnabled, worldBook: worldBook)
+                         mcpServers: mcpServers, toolsEnabled: toolsEnabled, worldBook: worldBook, prefs: prefs)
         if let data = try? JSONEncoder().encode(s) {
             try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
@@ -183,7 +189,7 @@ final class AppStore {
     }
 
     func send(_ raw: String, attachments: [Attachment] = []) {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = applyRegex(raw.trimmingCharacters(in: .whitespacesAndNewlines), user: true)
         guard !text.isEmpty || !attachments.isEmpty, !isStreaming else { return }
         guard localModel != nil || (provider != nil && effectiveModel != nil) else {
             errorText = "请先添加服务商和模型，或下载一个本地模型"
@@ -201,20 +207,115 @@ final class AppStore {
             if c.messages.count == 1 { c.title = text.isEmpty ? (attachments.first?.name ?? "新对话") : String(text.prefix(24)) }
             c.updated = Date()
         }
-        run(id)
+        if imageMode { runImage(id, prompt: text) } else { run(id) }
     }
 
     func regenerate() {
         guard !isStreaming, let id = currentID else { return }
+        var kept: [String] = []
         mutate(id) { c in
-            if c.messages.last?.role == .assistant { c.messages.removeLast() }
+            if let l = c.messages.last, l.role == .assistant {
+                kept = l.versions + (l.text.isEmpty ? [] : [l.text])
+                c.messages.removeLast()
+            }
         }
+        pendingVersions = kept
         run(id)
+    }
+
+    /// 在多个版本之间切换（循环）。
+    func rotateVersion(_ mid: UUID, forward: Bool) {
+        guard !isStreaming, let id = currentID else { return }
+        mutate(id) { c in
+            guard let i = c.messages.firstIndex(where: { $0.id == mid }), !c.messages[i].versions.isEmpty else { return }
+            if forward {
+                let next = c.messages[i].versions.removeFirst()
+                c.messages[i].versions.append(c.messages[i].text)
+                c.messages[i].text = next
+            } else {
+                let prev = c.messages[i].versions.removeLast()
+                c.messages[i].versions.insert(c.messages[i].text, at: 0)
+                c.messages[i].text = prev
+            }
+        }
+        save()
+    }
+
+    func applyRegex(_ s: String, user: Bool) -> String {
+        var t = s
+        for r in prefs.regexes where r.enabled && r.onUser == user && !r.pattern.isEmpty {
+            if let re = try? NSRegularExpression(pattern: r.pattern) {
+                t = re.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: r.replacement)
+            }
+        }
+        return t
+    }
+
+    var cloudTTS: (provider: Provider, model: String, voice: String)? {
+        guard prefs.ttsCloud, let pid = prefs.ttsProviderID, let p = providers.first(where: { $0.id == pid }) else { return nil }
+        return (p, prefs.ttsModel, prefs.ttsVoice)
+    }
+
+    func togglePin(_ id: UUID) { mutate(id) { $0.pinned.toggle() }; save() }
+    func setTag(_ id: UUID, _ tag: String) { mutate(id) { $0.tag = tag }; save() }
+    func addMemory(_ s: String) {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty, !prefs.memories.contains(t) { prefs.memories.append(t); save() }
+    }
+
+    func selectPreset(_ id: UUID?) {
+        presetID = id
+        if let pr = preset, let pid = pr.providerID, let pv = providers.first(where: { $0.id == pid }) {
+            providerID = pid; localSelectedID = nil
+            if let m = pr.model, pv.models.contains(m) { model = m }
+        }
+        save()
+    }
+
+    func translate(_ mid: UUID) {
+        guard let id = currentID, let c = current, let m = c.messages.first(where: { $0.id == mid }),
+              let p = provider, let md = effectiveModel else { errorText = "翻译需要先选一个在线模型"; return }
+        translatingID = mid
+        Task {
+            let out = try? await ChatAPI.complete(provider: p, model: md, system: nil,
+                prompt: "把下面的内容翻译成中文（如果已经是中文，就翻译成英文）。只输出译文，不要解释。\n\n\(m.text)")
+            self.mutate(id) { cc in
+                if let i = cc.messages.firstIndex(where: { $0.id == mid }) { cc.messages[i].translation = out ?? "翻译失败" }
+            }
+            self.translatingID = nil
+            self.save()
+        }
+    }
+
+    private func runImage(_ id: UUID, prompt: String) {
+        guard let p = provider, !p.imageModel.isEmpty else {
+            errorText = "当前服务商没有设置“绘图模型”（设置 › 服务商）"
+            return
+        }
+        errorText = nil
+        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+        isStreaming = true
+        searching = false
+        task = Task { [weak self] in
+            do {
+                let data = try await ChatAPI.generateImage(provider: p, prompt: prompt)
+                if let a = Attachments.makeImage(data, name: "生成的图片") {
+                    self?.mutate(id) { c in
+                        if !c.messages.isEmpty { c.messages[c.messages.count - 1].attachments = [a] }
+                    }
+                } else { self?.errorText = "图片数据无法解析" }
+            } catch {
+                if !Task.isCancelled { self?.errorText = error.localizedDescription }
+            }
+            self?.finish(id)
+        }
     }
 
     private func payloadSnapshot(_ id: UUID) -> [ChatMessage] {
         guard let c = conversations.first(where: { $0.id == id }) else { return [] }
-        return Array(c.messages.dropLast())   // 最后一条是正在生成的占位消息
+        var msgs = Array(c.messages.dropLast())   // 最后一条是正在生成的占位消息
+        if let n = preset?.contextCount, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
+        return msgs
     }
 
     private func worldBookPrompt(_ msgs: [ChatMessage]) -> String {
@@ -235,15 +336,27 @@ final class AppStore {
         let remoteModel = effectiveModel
         guard local != nil || (remote != nil && remoteModel != nil),
               let conv = conversations.first(where: { $0.id == id }) else { return }
-        let lparams = localParams
+        var lparams = localParams
+        if let t = preset?.temperature { lparams.temperature = t }
+        if let t = preset?.topP { lparams.topP = t }
+        if let t = preset?.maxTokens { lparams.maxTokens = t }
+        let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens)
         errorText = nil
-        let basePrompt = (preset?.prompt ?? "") + worldBookPrompt(conv.messages)
+        let useToolsEarly = toolsEnabled && local == nil
+        let basePrompt = (preset?.prompt ?? "") + worldBookPrompt(conv.messages) + extraSystem(tools: useToolsEarly)
+        let ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } })
         let query = webSearch ? conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cfg = searchConfig
         let useTools = toolsEnabled && local == nil
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
-        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+        let carried = pendingVersions
+        pendingVersions = nil
+        mutate(id) { c in
+            var m = ChatMessage(role: .assistant, text: "")
+            if let carried { m.versions = carried }
+            c.messages.append(m)
+        }
         isStreaming = true
         task = Task { [weak self] in
             var system = basePrompt
@@ -270,7 +383,7 @@ final class AppStore {
             if useSandbox { try? await SandboxManager.shared.ensureReady() }
             if useTools {
                 let ready = useSandbox && SandboxManager.shared.status == .ready
-                toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready)
+                toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
                 if ready {
                     system += (system.isEmpty ? "" : "\n\n") + "你可以用 run_shell 工具在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行命令；需要软件时先用 apk add 安装。命令输出可能被截断，必要时重定向到文件再分段查看。"
                 }
@@ -302,13 +415,21 @@ final class AppStore {
                             cont.onTermination = { _ in t.cancel() }
                         }
                     } else {
-                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas)
+                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gp)
                     }
                     for try await ev in stream {
                         switch ev {
                         case .text(let d):
                             self.mutate(id) { c in
                                 if !c.messages.isEmpty { c.messages[c.messages.count - 1].text += d }
+                            }
+                        case .reasoning(let r):
+                            self.mutate(id) { c in
+                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].reasoning += r }
+                            }
+                        case .usage(let i, let o):
+                            self.mutate(id) { c in
+                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = "↑\(i) ↓\(o) tokens" }
                             }
                         case .toolDelta(let i, let tid, let name, let args):
                             var tc = builders[i] ?? ToolCall(id: UUID().uuidString, name: "", arguments: "")
@@ -348,11 +469,37 @@ final class AppStore {
 
     private func finish(_ id: UUID) {
         mutate(id) { c in
-            if let l = c.messages.last, l.role == .assistant, l.text.isEmpty, l.toolCalls.isEmpty { c.messages.removeLast() }
+            if let l = c.messages.last, l.role == .assistant, l.text.isEmpty, l.toolCalls.isEmpty, l.attachments.isEmpty { c.messages.removeLast() }
             c.updated = Date()
         }
         isStreaming = false
         save()
+        autoTitle(id)
+    }
+
+    private func autoTitle(_ id: UUID) {
+        guard prefs.autoTitle, localModel == nil, let p = provider, let m = effectiveModel,
+              let c = conversations.first(where: { $0.id == id }),
+              c.messages.filter({ $0.role == .assistant && !$0.text.isEmpty }).count == 1,
+              let u = c.messages.first(where: { $0.role == .user }),
+              let a = c.messages.last(where: { $0.role == .assistant && !$0.text.isEmpty }) else { return }
+        Task {
+            let t = try? await ChatAPI.complete(provider: p, model: m, system: "用不超过 12 个字概括对话主题。只输出标题本身，不要标点和引号。",
+                                                prompt: "用户：\(u.text.prefix(300))\n助手：\(a.text.prefix(300))")
+            if let t, !t.isEmpty { self.mutate(id) { $0.title = String(t.prefix(30)) }; self.save() }
+        }
+    }
+
+    private func extraSystem(tools: Bool) -> String {
+        var s = ""
+        let inj = prefs.injections.filter { $0.enabled && !$0.text.isEmpty }.map { $0.text }
+        if !inj.isEmpty { s += "\n\n" + inj.joined(separator: "\n\n") }
+        if !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
+        let sk = prefs.skills.filter { $0.enabled }
+        if tools, !sk.isEmpty {
+            s += "\n\n[可用技能]（需要时调用 load_skill 读取详细说明）\n" + sk.map { "- \($0.name)：\($0.summary)" }.joined(separator: "\n")
+        }
+        return s
     }
 
     // MARK: 编辑 / 删除消息

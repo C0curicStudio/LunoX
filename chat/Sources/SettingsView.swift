@@ -22,8 +22,16 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { ToolsView() } label: { Label("工具与 MCP", systemImage: "wrench.and.screwdriver") }
+                    NavigationLink { DisplayView() } label: { Label("显示", systemImage: "textformat.size") }
                     NavigationLink { SandboxView() } label: { Label("Linux 沙盒（Agent）", systemImage: "terminal") }
                     NavigationLink { WorldBookView() } label: { Label("世界书", systemImage: "book.closed") }
+                    NavigationLink { StringListView(title: "快捷短语", footer: "在输入栏的“＋”菜单里一键插入。", placeholder: "例如：请用简洁的语言回答", keyPath: \.quickPhrases) } label: { Label("快捷短语", systemImage: "text.badge.plus") }
+                    NavigationLink { StringListView(title: "记忆", footer: "模型会在每次对话里参考这些内容。开启工具调用后，模型也会自己添加。", placeholder: "例如：我是初三学生，在学法语", keyPath: \.memories) } label: { Label("记忆", systemImage: "brain") }
+                    NavigationLink { InjectionsView() } label: { Label("指令注入", systemImage: "text.append") }
+                    NavigationLink { RegexView() } label: { Label("正则替换", systemImage: "textformat.abc") }
+                    NavigationLink { SkillsView() } label: { Label("技能", systemImage: "sparkles") }
+                    NavigationLink { SpeechSettingsView() } label: { Label("朗读", systemImage: "speaker.wave.2") }
+                    NavigationLink { CloudBackupView() } label: { Label("云备份", systemImage: "icloud.and.arrow.up") }
                     NavigationLink { BackupView() } label: { Label("备份与导入", systemImage: "externaldrive") }
                 }
                 Section("服务商") {
@@ -102,10 +110,18 @@ struct ProviderEditView: View {
         Form {
             Section("基本信息") {
                 TextField("名称", text: $draft.name)
-                TextField("接口地址，如 https://example.com/v1", text: $draft.baseURL)
+                Picker("类型", selection: $draft.kind) {
+                    ForEach(ProviderKind.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                TextField("接口地址，如 \(draft.kind.urlHint)", text: $draft.baseURL)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("API Key", text: $draft.apiKey)
+                TextField("API Key（多个用逗号或换行分隔，轮流使用）", text: $draft.apiKey, axis: .vertical)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+                if draft.kind == .openai {
+                    TextField("绘图模型（可选，如 dall-e-3）", text: $draft.imageModel)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Toggle("显示 token 用量", isOn: $draft.showUsage)
+                }
             }
             Section {
                 ForEach(draft.models, id: \.self) { Text($0) }
@@ -128,7 +144,7 @@ struct ProviderEditView: View {
                         if fetching { Spacer(); ProgressView() }
                     }
                 }
-                .disabled(fetching || draft.baseURL.isEmpty)
+                .disabled(fetching || (draft.baseURL.isEmpty && draft.kind == .openai))
             } header: { Text("模型") } footer: {
                 if let message { Text(message) }
             }
@@ -147,7 +163,7 @@ struct ProviderEditView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") { store.upsert(draft); dismiss() }
-                    .disabled(draft.baseURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(draft.baseURL.trimmingCharacters(in: .whitespaces).isEmpty && draft.kind == .openai)
             }
         }
     }
@@ -173,23 +189,73 @@ struct PresetEditView: View {
 
     var body: some View {
         Form {
-            Section("名称") { TextField("例如：写作助手", text: $draft.name) }
-            Section("系统提示词") {
-                TextEditor(text: $draft.prompt).frame(minHeight: 220)
+            Section("名称") {
+                HStack {
+                    TextField("😀", text: $draft.emoji).frame(width: 44).multilineTextAlignment(.center)
+                    TextField("例如：写作助手", text: $draft.name)
+                }
             }
+            Section("系统提示词") { TextEditor(text: $draft.prompt).frame(minHeight: 200) }
+            Section {
+                Picker("默认服务商", selection: $draft.providerID) {
+                    Text("不指定").tag(UUID?.none)
+                    ForEach(store.providers) { Text($0.name.isEmpty ? $0.baseURL : $0.name).tag(Optional($0.id)) }
+                }
+                if let pid = draft.providerID, let pv = store.providers.first(where: { $0.id == pid }) {
+                    Picker("默认模型", selection: $draft.model) {
+                        Text("不指定").tag(String?.none)
+                        ForEach(pv.models, id: \.self) { Text($0).tag(Optional($0)) }
+                    }
+                }
+            } header: { Text("默认模型") }
+            Section {
+                OptionalSlider(title: "温度", value: $draft.temperature, range: 0...2)
+                OptionalSlider(title: "Top P", value: $draft.topP, range: 0.05...1)
+                OptionalStepper(title: "最大回复 token", value: $draft.maxTokens, range: 64...32768, step: 256)
+                OptionalStepper(title: "携带的历史消息条数", value: $draft.contextCount, range: 1...200, step: 1)
+            } header: { Text("生成参数（不勾选则用默认）") }
             if !isNew {
-                Section { Button("删除此预设", role: .destructive) { store.deletePreset(draft.id); dismiss() } }
+                Section { Button("删除此助手", role: .destructive) { store.deletePreset(draft.id); dismiss() } }
             }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bg)
-        .navigationTitle(isNew ? "添加预设" : "编辑预设")
+        .navigationTitle(isNew ? "添加助手" : "编辑助手")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") { store.upsert(draft); dismiss() }
                     .disabled(draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+        }
+    }
+}
+
+struct OptionalSlider: View {
+    let title: String
+    @Binding var value: Double?
+    let range: ClosedRange<Double>
+    var body: some View {
+        VStack(alignment: .leading) {
+            Toggle(isOn: Binding(get: { value != nil }, set: { value = $0 ? (value ?? (range.lowerBound + range.upperBound) / 2) : nil })) {
+                Text(value.map { "\(title) \(String(format: "%.2f", $0))" } ?? title)
+            }
+            if let v = value { Slider(value: Binding(get: { v }, set: { value = $0 }), in: range) }
+        }
+    }
+}
+
+struct OptionalStepper: View {
+    let title: String
+    @Binding var value: Int?
+    let range: ClosedRange<Int>
+    let step: Int
+    var body: some View {
+        VStack(alignment: .leading) {
+            Toggle(isOn: Binding(get: { value != nil }, set: { value = $0 ? (value ?? range.lowerBound) : nil })) {
+                Text(value.map { "\(title) \($0)" } ?? title)
+            }
+            if let v = value { Stepper("", value: Binding(get: { v }, set: { value = $0 }), in: range, step: step).labelsHidden() }
         }
     }
 }

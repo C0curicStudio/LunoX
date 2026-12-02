@@ -64,15 +64,23 @@ enum MD {
 }
 
 struct MarkdownView: View {
+    @Environment(AppStore.self) private var store
     let text: String
 
     var body: some View {
+        if !store.prefs.renderMarkdown {
+            Text(text).font(.system(size: store.prefs.fontSize)).foregroundStyle(Theme.text)
+                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        } else { rendered }
+    }
+
+    private var rendered: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(MD.parse(text)) { b in
                 switch b.kind {
                 case .text:
                     Text(MD.inline(b.text))
-                        .font(.system(size: 17))
+                        .font(.system(size: store.prefs.fontSize))
                         .lineSpacing(5)
                         .foregroundStyle(Theme.text)
                         .textSelection(.enabled)

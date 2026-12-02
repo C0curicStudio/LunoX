@@ -30,6 +30,12 @@ struct WorldEntry: Codable, Identifiable, Hashable {
 
 // MARK: 工具定义
 
+struct ToolContext: @unchecked Sendable {
+    var prefs: Prefs
+    var skills: [Skill]
+    var remember: @Sendable (String) async -> Void
+}
+
 struct ToolDef: @unchecked Sendable {
     let name: String
     let schema: [String: Any]            // OpenAI "function" 对象
@@ -38,8 +44,9 @@ struct ToolDef: @unchecked Sendable {
 
 enum ToolRegistry {
     /// 构建本轮可用的工具：内置 + 已启用的 MCP 服务。
-    static func build(mcp: [MCPServer], search: SearchConfig, sandbox: Bool = false) async -> [ToolDef] {
+    static func build(mcp: [MCPServer], search: SearchConfig, sandbox: Bool = false, ctx: ToolContext) async -> [ToolDef] {
         var tools = builtin(search: search)
+        tools += memoryAndSkillTools(ctx)
         if sandbox { tools.append(shellTool()) }
         for server in mcp where server.enabled && !server.url.isEmpty {
             let client = MCPClient(server: server)
@@ -67,6 +74,40 @@ enum ToolRegistry {
     private static func sanitize(_ s: String) -> String {
         let mapped = s.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") ? String($0) : "_" }.joined()
         return mapped.isEmpty ? "tool" : mapped
+    }
+
+    // MARK: 记忆 / 技能
+
+    static func memoryAndSkillTools(_ ctx: ToolContext) -> [ToolDef] {
+        var out: [ToolDef] = [
+            ToolDef(
+                name: "remember",
+                schema: ["name": "remember", "description": "把关于用户的长期信息（偏好、身份、约定）存入记忆，以后每次对话都会带上。只在用户明确要求记住，或信息明显长期有用时调用。",
+                         "parameters": ["type": "object",
+                                        "properties": ["fact": ["type": "string", "description": "要记住的一句话"]],
+                                        "required": ["fact"]]],
+                run: { args in
+                    let f = ((try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any])?["fact"] as? String ?? ""
+                    if f.isEmpty { return ("缺少 fact", true) }
+                    await ctx.remember(f)
+                    return ("已记住：\(f)", false)
+                })
+        ]
+        if !ctx.skills.isEmpty {
+            let skills = ctx.skills
+            out.append(ToolDef(
+                name: "load_skill",
+                schema: ["name": "load_skill", "description": "读取某个技能的完整说明",
+                         "parameters": ["type": "object",
+                                        "properties": ["name": ["type": "string", "description": "技能名称"]],
+                                        "required": ["name"]]],
+                run: { args in
+                    let n = ((try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any])?["name"] as? String ?? ""
+                    if let s = skills.first(where: { $0.name == n }) { return (s.content, false) }
+                    return ("没有这个技能：\(n)", true)
+                }))
+        }
+        return out
     }
 
     // MARK: 内置工具

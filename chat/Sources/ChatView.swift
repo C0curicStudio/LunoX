@@ -129,13 +129,13 @@ struct ChatView: View {
             }
             if !store.presets.isEmpty {
                 Divider()
-                Menu("提示词预设") {
-                    Button { store.presetID = nil; store.save() } label: {
-                        if store.presetID == nil { Label("无", systemImage: "checkmark") } else { Text("无") }
+                Menu("助手") {
+                    Button { store.selectPreset(nil) } label: {
+                        if store.presetID == nil { Label("默认", systemImage: "checkmark") } else { Text("默认") }
                     }
                     ForEach(store.presets) { pr in
-                        Button { store.presetID = pr.id; store.save() } label: {
-                            if store.presetID == pr.id { Label(pr.name, systemImage: "checkmark") } else { Text(pr.name) }
+                        Button { store.selectPreset(pr.id) } label: {
+                            if store.presetID == pr.id { Label("\(pr.emoji) \(pr.name)", systemImage: "checkmark") } else { Text("\(pr.emoji) \(pr.name)") }
                         }
                     }
                 }
@@ -202,6 +202,13 @@ struct ChatView: View {
                     Menu {
                         Button { showPhotos = true } label: { Label("相册图片", systemImage: "photo") }
                         Button { showFiles = true } label: { Label("文件", systemImage: "doc") }
+                        if !store.prefs.quickPhrases.isEmpty {
+                            Menu {
+                                ForEach(store.prefs.quickPhrases, id: \.self) { ph in
+                                    Button(ph) { text += (text.isEmpty ? "" : " ") + ph }
+                                }
+                            } label: { Label("快捷短语", systemImage: "text.badge.plus") }
+                        }
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .medium))
@@ -222,6 +229,17 @@ struct ChatView: View {
                         .foregroundStyle(store.webSearch ? Theme.text : Theme.secondary)
                         .padding(.horizontal, 12).frame(height: 36)
                         .background(store.webSearch ? Theme.secondary.opacity(0.22) : Theme.userBubble.opacity(0.7), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        haptic()
+                        withAnimation(.snappy) { store.imageMode.toggle() }
+                    } label: {
+                        Image(systemName: "paintbrush.pointed")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(store.imageMode ? Theme.text : Theme.secondary)
+                            .frame(width: 36, height: 36)
+                            .background(store.imageMode ? Theme.secondary.opacity(0.22) : Theme.userBubble.opacity(0.7), in: Circle())
                     }
                     .buttonStyle(.plain)
                     Spacer(minLength: 0)
@@ -353,77 +371,6 @@ struct SourcesView: View {
                     }
                 }
             }
-        }
-    }
-}
-
-struct MessageRow: View {
-    @Environment(AppStore.self) private var store
-    let message: ChatMessage
-    let isLast: Bool
-    private let speaker = Speaker.shared
-
-    var body: some View {
-        if message.role == .user {
-            VStack(alignment: .trailing, spacing: 6) {
-                if !message.attachments.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(message.attachments) { AttachmentChip(att: $0, size: 110) }
-                    }
-                }
-                if !message.text.isEmpty {
-                    Text(message.text)
-                        .foregroundStyle(Theme.text)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.leading, 48)
-            .contextMenu {
-                Button { UIPasteboard.general.string = message.text } label: { Label("复制", systemImage: "doc.on.doc") }
-                Button { store.edit(message.id) } label: { Label("编辑并重发", systemImage: "pencil") }
-                Button(role: .destructive) { store.deleteFrom(message.id) } label: { Label("删除此条及之后", systemImage: "trash") }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(message.toolCalls) { ToolCallCard(call: $0) }
-                if message.text.isEmpty && message.toolCalls.isEmpty {
-                    if store.searching && isLast {
-                        Label("正在联网搜索…", systemImage: "globe")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Theme.secondary)
-                            .symbolEffect(.pulse)
-                    } else {
-                        TypingDots()
-                    }
-                } else if !message.text.isEmpty {
-                    MarkdownView(text: message.text)
-                }
-                if !message.sources.isEmpty { SourcesView(sources: message.sources) }
-                if !message.info.isEmpty && !(isLast && store.isStreaming) {
-                    Text(message.info).font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                }
-                if isLast && !store.isStreaming && !message.text.isEmpty {
-                    HStack(spacing: 18) {
-                        Button { UIPasteboard.general.string = message.text; haptic() } label: {
-                            Image(systemName: "doc.on.doc")
-                        }
-                        Button { haptic(); speaker.toggle(id: message.id, text: message.text) } label: {
-                            Image(systemName: speaker.speakingID == message.id ? "stop.circle" : "speaker.wave.2")
-                        }
-                        Button { haptic(); store.regenerate() } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.secondary)
-                    .buttonStyle(.plain)
-                    .transition(.opacity)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

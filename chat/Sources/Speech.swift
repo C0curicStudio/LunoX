@@ -63,30 +63,49 @@ final class SpeechInput {
     }
 }
 
-/// 朗读回复。
+/// 朗读回复（系统语音或云端 TTS）。
 @MainActor @Observable
-final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
+final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     static let shared = Speaker()
     var speakingID: UUID?
     @ObservationIgnored private let synth = AVSpeechSynthesizer()
+    @ObservationIgnored private var player: AVAudioPlayer?
 
     override init() {
         super.init()
         synth.delegate = self
     }
 
-    func toggle(id: UUID, text: String) {
-        if speakingID == id {
-            synth.stopSpeaking(at: .immediate)
-            speakingID = nil
-            return
-        }
+    func stop() {
         synth.stopSpeaking(at: .immediate)
+        player?.stop(); player = nil
+        speakingID = nil
+    }
+
+    func toggle(id: UUID, text: String, cloud: (provider: Provider, model: String, voice: String)? = nil) {
+        if speakingID == id { stop(); return }
+        stop()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
-        let u = AVSpeechUtterance(string: Self.plain(text))
-        u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
         speakingID = id
+        let plain = Self.plain(text)
+        if let cloud {
+            Task {
+                do {
+                    let data = try await ChatAPI.speech(provider: cloud.provider, model: cloud.model, voice: cloud.voice, text: plain)
+                    guard self.speakingID == id else { return }
+                    let p = try AVAudioPlayer(data: data)
+                    p.delegate = self
+                    self.player = p
+                    p.play()
+                } catch {
+                    if self.speakingID == id { self.speakingID = nil }
+                }
+            }
+            return
+        }
+        let u = AVSpeechUtterance(string: plain)
+        u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
         synth.speak(u)
     }
 
@@ -101,6 +120,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         Task { @MainActor in self.speakingID = nil }
     }
     nonisolated func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) {
+        Task { @MainActor in self.speakingID = nil }
+    }
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in self.speakingID = nil }
     }
 }

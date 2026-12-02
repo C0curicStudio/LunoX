@@ -1,17 +1,78 @@
 import Foundation
 
+/// 解码辅助：缺字段时用默认值，保证旧数据能读取。
+extension KeyedDecodingContainer {
+    func get<T: Decodable>(_ key: Key, _ def: T) -> T { (try? decodeIfPresent(T.self, forKey: key)) ?? def }
+}
+
+enum ProviderKind: String, Codable, CaseIterable {
+    case openai, anthropic, gemini
+    var title: String {
+        switch self {
+        case .openai: return "OpenAI 兼容"
+        case .anthropic: return "Claude（Anthropic）"
+        case .gemini: return "Gemini（Google）"
+        }
+    }
+    var urlHint: String {
+        switch self {
+        case .openai: return "https://example.com/v1"
+        case .anthropic: return "https://api.anthropic.com"
+        case .gemini: return "https://generativelanguage.googleapis.com"
+        }
+    }
+}
+
 struct Provider: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String = ""
+    var kind: ProviderKind = .openai
     var baseURL: String = ""
+    /// 多个 Key 用换行或逗号分隔，请求时轮流使用
     var apiKey: String = ""
     var models: [String] = []
+    var imageModel: String = ""
+    var showUsage: Bool = true
+
+    init() {}
+    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = c.get(.id, UUID()); name = c.get(.name, ""); kind = c.get(.kind, .openai)
+        baseURL = c.get(.baseURL, ""); apiKey = c.get(.apiKey, ""); models = c.get(.models, [])
+        imageModel = c.get(.imageModel, ""); showUsage = c.get(.showUsage, true)
+    }
+
+    var keys: [String] {
+        apiKey.split(whereSeparator: { ",\n;".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
 }
 
+/// 助手（原“提示词预设”）：提示词 + 生成参数 + 默认模型
 struct Preset: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String = ""
+    var emoji: String = "💬"
     var prompt: String = ""
+    var temperature: Double?
+    var topP: Double?
+    var maxTokens: Int?
+    var contextCount: Int?
+    var providerID: UUID?
+    var model: String?
+
+    init() {}
+    enum CodingKeys: String, CodingKey { case id, name, emoji, prompt, temperature, topP, maxTokens, contextCount, providerID, model }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = c.get(.id, UUID()); name = c.get(.name, ""); emoji = c.get(.emoji, "💬"); prompt = c.get(.prompt, "")
+        temperature = try? c.decodeIfPresent(Double.self, forKey: .temperature)
+        topP = try? c.decodeIfPresent(Double.self, forKey: .topP)
+        maxTokens = try? c.decodeIfPresent(Int.self, forKey: .maxTokens)
+        contextCount = try? c.decodeIfPresent(Int.self, forKey: .contextCount)
+        providerID = try? c.decodeIfPresent(UUID.self, forKey: .providerID)
+        model = try? c.decodeIfPresent(String.self, forKey: .model)
+    }
 }
 
 struct Attachment: Codable, Identifiable, Hashable {
@@ -40,21 +101,24 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     var sources: [Source] = []
     var info: String = ""
     var toolCalls: [ToolCall] = []
+    var reasoning: String = ""
+    /// 重新生成前的旧回答（当前回答是最新一个）
+    var versions: [String] = []
+    var translation: String = ""
 
-    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls }
-}
+    init(role: Role, text: String, attachments: [Attachment] = []) {
+        self.role = role; self.text = text; self.attachments = attachments
+    }
 
-extension ChatMessage {
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
+    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         role = try c.decode(Role.self, forKey: .role)
         text = try c.decode(String.self, forKey: .text)
-        date = try c.decodeIfPresent(Date.self, forKey: .date) ?? Date()
-        attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
-        sources = try c.decodeIfPresent([Source].self, forKey: .sources) ?? []
-        info = try c.decodeIfPresent(String.self, forKey: .info) ?? ""
-        toolCalls = try c.decodeIfPresent([ToolCall].self, forKey: .toolCalls) ?? []
+        date = c.get(.date, Date()); attachments = c.get(.attachments, []); sources = c.get(.sources, [])
+        info = c.get(.info, ""); toolCalls = c.get(.toolCalls, []); reasoning = c.get(.reasoning, "")
+        versions = c.get(.versions, []); translation = c.get(.translation, "")
     }
 }
 
@@ -63,6 +127,16 @@ struct Conversation: Codable, Identifiable, Hashable {
     var title = "新对话"
     var messages: [ChatMessage] = []
     var updated = Date()
+    var pinned = false
+    var tag = ""
+
+    init() {}
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
+        updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, "")
+    }
 }
 
 struct SearchConfig: Codable, Hashable {
@@ -79,4 +153,93 @@ struct SearchConfig: Codable, Hashable {
     var kind: Kind = .duckduckgo
     var apiKey: String = ""
     var baseURL: String = ""
+}
+
+// MARK: 偏好设置
+
+struct Injection: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String = ""
+    var text: String = ""
+    var enabled = true
+}
+
+struct RegexRule: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String = ""
+    var pattern: String = ""
+    var replacement: String = ""
+    /// true：替换用户发送的内容；false：替换显示的助手回复
+    var onUser = true
+    var enabled = true
+}
+
+struct Skill: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String = ""
+    var summary: String = ""
+    var content: String = ""
+    var enabled = true
+}
+
+struct CloudConfig: Codable, Hashable {
+    var webdavURL = ""
+    var webdavUser = ""
+    var webdavPass = ""
+    var s3Endpoint = ""      // 如 https://s3.us-east-1.amazonaws.com 或 https://xxx.r2.cloudflarestorage.com
+    var s3Region = "us-east-1"
+    var s3Bucket = ""
+    var s3Key = ""
+    var s3Secret = ""
+    var s3PathStyle = true
+}
+
+struct Prefs: Codable, Equatable {
+    var colorScheme = 0          // 0 跟随系统 1 浅色 2 深色
+    var fontSize = 17.0
+    var haptics = true
+    var showInfo = true
+    var autoTitle = true
+    var renderMarkdown = true
+    var quickPhrases: [String] = []
+    var injections: [Injection] = []
+    var regexes: [RegexRule] = []
+    var memories: [String] = []
+    var skills: [Skill] = []
+    var ttsCloud = false
+    var ttsProviderID: UUID?
+    var ttsModel = "tts-1"
+    var ttsVoice = "alloy"
+    var cloud = CloudConfig()
+    var apiServerPort = 8080
+    // 手机能力工具开关
+    var toolCalendar = true
+    var toolReminders = true
+    var toolLocation = true
+    var toolClipboard = true
+    var toolDevice = true
+    var toolNotify = true
+    var toolBrowser = true
+    var toolPhotos = true
+    var toolNLP = true
+
+    init() {}
+    enum CodingKeys: String, CodingKey {
+        case colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
+        case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
+        case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
+    }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        colorScheme = c.get(.colorScheme, 0); fontSize = c.get(.fontSize, 17.0); haptics = c.get(.haptics, true)
+        showInfo = c.get(.showInfo, true); autoTitle = c.get(.autoTitle, true); renderMarkdown = c.get(.renderMarkdown, true)
+        quickPhrases = c.get(.quickPhrases, []); injections = c.get(.injections, []); regexes = c.get(.regexes, [])
+        memories = c.get(.memories, []); skills = c.get(.skills, [])
+        ttsCloud = c.get(.ttsCloud, false); ttsProviderID = try? c.decodeIfPresent(UUID.self, forKey: .ttsProviderID)
+        ttsModel = c.get(.ttsModel, "tts-1"); ttsVoice = c.get(.ttsVoice, "alloy"); cloud = c.get(.cloud, CloudConfig())
+        apiServerPort = c.get(.apiServerPort, 8080)
+        toolCalendar = c.get(.toolCalendar, true); toolReminders = c.get(.toolReminders, true); toolLocation = c.get(.toolLocation, true)
+        toolClipboard = c.get(.toolClipboard, true); toolDevice = c.get(.toolDevice, true); toolNotify = c.get(.toolNotify, true)
+        toolBrowser = c.get(.toolBrowser, true); toolPhotos = c.get(.toolPhotos, true); toolNLP = c.get(.toolNLP, true)
+    }
 }
