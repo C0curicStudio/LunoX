@@ -36,6 +36,7 @@ struct BrowserView: View {
     @State private var showLibrary = false
     @State private var showFind = false
     @State private var showAI = false
+    @State private var showBrowserSettings = false
     @State private var aiPrompt: String?
 
     var body: some View {
@@ -73,6 +74,9 @@ struct BrowserView: View {
             }
         }
         .animation(.snappy, value: store.isStreaming)
+        .overlay {
+            if browser.prefs.floatBall && !showAI && !showSearch && !showTabs { FloatingAssistant() }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if showFind, let tab = browser.current { FindBar(tab: tab) { showFind = false } }
@@ -84,10 +88,17 @@ struct BrowserView: View {
                 .presentationDetents([.large]).presentationDragIndicator(.hidden)
         }
         .sheet(isPresented: $showMenu) {
-            BrowserMenu(showLibrary: $showLibrary, showFind: $showFind, showTabs: $showTabs, close: { showMenu = false })
+            BrowserMenu(showLibrary: $showLibrary, showFind: $showFind, showTabs: $showTabs, showSettings: $showBrowserSettings, close: { showMenu = false })
                 .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showLibrary) { LibraryView().presentationDetents([.large]) }
+        .sheet(isPresented: $showBrowserSettings) {
+            NavigationStack {
+                BrowserSettingsView()
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { showBrowserSettings = false } } }
+            }
+            .presentationDetents([.large])
+        }
         .sheet(isPresented: $showAI) {
             AIPanelSheet(initialPrompt: aiPrompt)
                 .presentationDetents([.fraction(0.42), .large])
@@ -406,6 +417,7 @@ struct BrowserMenu: View {
     @Binding var showLibrary: Bool
     @Binding var showFind: Bool
     @Binding var showTabs: Bool
+    @Binding var showSettings: Bool
     let close: () -> Void
 
     var body: some View {
@@ -433,7 +445,8 @@ struct BrowserMenu: View {
                     row("books.vertical", "书签、历史与下载") { close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showLibrary = true } }
                     row("bubble.left.and.bubble.right", "对话") { close(); store.showBrowser = false }
                     row("waveform", "语音通话") { close(); store.showVoiceCall = true }
-                    row("gearshape", "设置") { close(); store.showSettings = true }
+                    row("gearshape", "浏览器设置") { close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showSettings = true } }
+                    row("slider.horizontal.3", "应用设置") { close(); store.showSettings = true }
                 }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
@@ -533,6 +546,7 @@ struct BrowserSettingsView: View {
                 Toggle("拦截弹窗", isOn: $browser.prefs.blockPopups)
                 Toggle("启动时恢复标签页", isOn: $browser.prefs.restoreTabs)
                 Toggle("记录浏览历史", isOn: $browser.prefs.saveHistory)
+                Toggle("悬浮球（点开小窗，和 AI 快速对话）", isOn: $browser.prefs.floatBall)
                 Toggle("底栏显示 AI 按钮", isOn: $browser.prefs.showAIButton)
             } footer: { Text("页面完全由手机直连网站，不经过任何中转；拦截选项需要重新打开标签页后生效。") }
             Section {

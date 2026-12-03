@@ -30,14 +30,15 @@ struct BrowserPrefs: Codable, Equatable {
     var restoreTabs = true
     var saveHistory = true
     var showAIButton = true
+    var floatBall = true
 
     init() {}
-    enum CodingKeys: String, CodingKey { case engineID, homepage, desktopDefault, blockTrackers, blockPopups, restoreTabs, saveHistory, showAIButton }
+    enum CodingKeys: String, CodingKey { case engineID, homepage, desktopDefault, blockTrackers, blockPopups, restoreTabs, saveHistory, showAIButton, floatBall }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         engineID = c.get(.engineID, "google"); homepage = c.get(.homepage, ""); desktopDefault = c.get(.desktopDefault, false)
         blockTrackers = c.get(.blockTrackers, false); blockPopups = c.get(.blockPopups, true); restoreTabs = c.get(.restoreTabs, true)
-        saveHistory = c.get(.saveHistory, true); showAIButton = c.get(.showAIButton, true)
+        saveHistory = c.get(.saveHistory, true); showAIButton = c.get(.showAIButton, true); floatBall = c.get(.floatBall, true)
     }
 }
 
