@@ -6,6 +6,7 @@ import Speech
 @MainActor @Observable
 final class SpeechInput {
     var isRecording = false
+    var level: Float = 0
 
     @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN"))
     @ObservationIgnored private let engine = AVAudioEngine()
@@ -32,8 +33,14 @@ final class SpeechInput {
             request = req
             let input = engine.inputNode
             input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
                 req.append(buffer)
+                guard let ch = buffer.floatChannelData?[0] else { return }
+                var sum: Float = 0
+                let n = Int(buffer.frameLength)
+                for i in 0..<n { sum += ch[i] * ch[i] }
+                let rms = min(1, sqrt(sum / Float(max(n, 1))) * 9)
+                Task { @MainActor in if let me = self { me.level = me.level * 0.6 + rms * 0.4 } }
             }
             engine.prepare()
             try engine.start()
@@ -61,6 +68,7 @@ final class SpeechInput {
         request = nil
         task = nil
         isRecording = false
+        level = 0
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

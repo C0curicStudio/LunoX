@@ -34,23 +34,35 @@ struct RootView: View {
             DragGesture(minimumDistance: 24)
                 .onChanged { v in
                     guard !store.showBrowser, abs(v.translation.width) > abs(v.translation.height) else { return }
+                    if v.translation.width < -20 { WebPrewarm.warm() }
                     drag = v.translation.width
                 }
                 .onEnded { v in
                     guard !store.showBrowser else { return }
                     if !open, v.translation.width < -90, abs(v.translation.width) > abs(v.translation.height) * 1.4 {
+                        Haptic.confirm()
                         withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { drag = 0; store.showBrowser = true }
                         return
                     }
                     let end = (open ? 1 : 0) + v.predictedEndTranslation.width / width
+                    let willOpen = end > 0.5
+                    if willOpen != open { Haptic.snap() }
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                        open = end > 0.5
+                        open = willOpen
                         drag = 0
                     }
                 }
         )
         .onOpenURL { store.handleURL($0) }
-        .onAppear { if let a = PendingAction.take() { store.handleAction(a) } }
+        .onAppear {
+            if let a = PendingAction.take() { store.handleAction(a) }
+            // 首屏出来之后再做的事：预热触感引擎和网页进程
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                Haptic.prepare()
+                if store.prefs.launchBrowserWarm { WebPrewarm.warm() }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             if let a = PendingAction.take() { store.handleAction(a) }
         }
@@ -61,13 +73,13 @@ struct RootView: View {
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 30).onEnded { v in
                             if v.translation.width > 90, abs(v.translation.width) > abs(v.translation.height) * 1.4 {
+                                Haptic.confirm()
                                 withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = false }
                             }
                         })
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
-        .fullScreenCover(isPresented: $store.showVoiceCall) { VoiceCallView() }
         .sheet(isPresented: $store.showSettings) {
             SettingsView()
         }

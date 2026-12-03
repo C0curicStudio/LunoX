@@ -111,12 +111,14 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     var versions: [String] = []
     var translation: String = ""
     var hidden = false
+    /// 本条回复的思考用时（秒）
+    var thinkSecs: Double = 0
 
     init(role: Role, text: String, attachments: [Attachment] = []) {
         self.role = role; self.text = text; self.attachments = attachments
     }
 
-    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden }
+    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden, thinkSecs }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -125,6 +127,7 @@ struct ChatMessage: Codable, Identifiable, Hashable {
         date = c.get(.date, Date()); attachments = c.get(.attachments, []); sources = c.get(.sources, [])
         info = c.get(.info, ""); toolCalls = c.get(.toolCalls, []); reasoning = c.get(.reasoning, "")
         versions = c.get(.versions, []); translation = c.get(.translation, ""); hidden = c.get(.hidden, false)
+        thinkSecs = c.get(.thinkSecs, 0)
     }
 }
 
@@ -237,6 +240,12 @@ struct Prefs: Codable, Equatable {
     var asrProviderID: UUID?
     var asrModel = "whisper-1"
     var asrOffline = false
+    /// 思考强度：0 自动 1 关闭 2 低 3 中 4 高
+    var reasoning = 0
+    var disabledTools: [String] = []
+    var launchBrowserWarm = true
+    /// 敏感工具（命令、写日历等）执行前先询问
+    var askBeforeRun = true
 
     init() {}
     enum CodingKeys: String, CodingKey {
@@ -244,6 +253,7 @@ struct Prefs: Codable, Equatable {
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
+        case reasoning, disabledTools, launchBrowserWarm, askBeforeRun
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -261,5 +271,6 @@ struct Prefs: Codable, Equatable {
         toolHome = c.get(.toolHome, true); toolSchedule = c.get(.toolSchedule, true)
         asrCloud = c.get(.asrCloud, false); asrProviderID = try? c.decodeIfPresent(UUID.self, forKey: .asrProviderID)
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
+        reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true)
     }
 }

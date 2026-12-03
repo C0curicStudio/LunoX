@@ -44,6 +44,9 @@ extension View {
 enum HapticGate { nonisolated(unsafe) static var enabled = true }
 
 func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
-    guard HapticGate.enabled else { return }
-    UIImpactFeedbackGenerator(style: style).impactOccurred()
+    switch style {
+    case .light, .soft: Haptic.tap()
+    case .medium: Haptic.confirm()
+    default: Haptic.press()
+    }
 }

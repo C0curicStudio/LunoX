@@ -22,6 +22,8 @@ struct DisplayView: View {
                 Toggle("显示用量与速度", isOn: $store.prefs.showInfo)
                 Toggle("自动生成对话标题", isOn: $store.prefs.autoTitle)
                 Toggle("触感反馈", isOn: $store.prefs.haptics)
+                Toggle("预热网页进程（打开网页更快）", isOn: $store.prefs.launchBrowserWarm)
+                Toggle("敏感工具执行前先询问", isOn: $store.prefs.askBeforeRun)
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)

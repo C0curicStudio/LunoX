@@ -1,12 +1,16 @@
 import SwiftUI
 import WebKit
 
+/// 一次浏览器操作之后的页面信息（用于聊天里的“浏览网页”步骤卡片）。
+struct AgentPageMeta { var title: String; var url: String; var thumb: String? }
+
 /// 让模型像人一样“看”和“操作”内置浏览器里的网页。
 @MainActor
 final class BrowserAgent {
     weak var store: AppStore?
     let browser: BrowserStore
     var pendingImage: Data?
+    private var meta: AgentPageMeta?
 
     private static let script: String = {
         guard let u = Bundle.main.url(forResource: "agent", withExtension: "js"), let s = try? String(contentsOf: u, encoding: .utf8) else { return "" }
@@ -63,6 +67,19 @@ final class BrowserAgent {
     func finishActive() async { _ = await browser.current?.js("window.__lunoAgent&&window.__lunoAgent.setActive(false)") }
 
     func takePendingImage() -> Data? { defer { pendingImage = nil }; return pendingImage }
+    func takeMeta() -> AgentPageMeta? { defer { meta = nil }; return meta }
+
+    private func captureMeta(_ act: String) async {
+        guard let t = browser.current, let u = t.url else { return }
+        var thumb: String?
+        if ["open", "new_tab", "click", "screenshot", "back", "forward", "reload", "press", "type"].contains(act),
+           let img = await t.snapshotImage(width: 260), let d = img.jpegData(compressionQuality: 0.6) {
+            let id = UUID().uuidString
+            try? d.write(to: Attachments.thumbURL(id))
+            thumb = id
+        }
+        meta = AgentPageMeta(title: t.title, url: u.absoluteString, thumb: thumb)
+    }
 
     // MARK: 工具
 
@@ -95,6 +112,12 @@ final class BrowserAgent {
     private func intArg(_ a: [String: Any], _ k: String) -> Int { (a[k] as? Int) ?? Int((a[k] as? Double) ?? Double(Int((a[k] as? String) ?? "") ?? 0)) }
 
     func run(_ a: [String: Any]) async -> (text: String, isError: Bool) {
+        let r = await perform(a)
+        await captureMeta((a["action"] as? String) ?? "")
+        return r
+    }
+
+    private func perform(_ a: [String: Any]) async -> (text: String, isError: Bool) {
         let act = (a["action"] as? String) ?? ""
         switch act {
         case "open": return await open((a["url"] as? String) ?? "")

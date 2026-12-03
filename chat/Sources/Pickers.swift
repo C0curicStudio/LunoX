@@ -1,0 +1,452 @@
+import SwiftUI
+
+// MARK: 模型选择
+
+enum ModelTags {
+    static func vision(_ n: String) -> Bool {
+        let s = n.lowercased()
+        return ["vision", "-vl", "vl-", "4o", "gpt-4.1", "gpt-5", "claude", "gemini", "4v", "omni", "kimi-k2.5", "kimi-k3", "qwen3-vl", "pixtral", "llava"].contains { s.contains($0) }
+    }
+    static func reasoning(_ n: String) -> Bool {
+        let s = n.lowercased()
+        return ["o1", "o3", "o4", "r1", "reasoner", "thinking", "gpt-5", "claude-3-7", "claude-4", "claude-opus", "claude-sonnet", "gemini-2.5", "gemini-3", "qwq", "kimi-k", "grok-3", "grok-4", "glm-4.5", "glm-5"].contains { s.contains($0) }
+    }
+}
+
+struct ModelPickerSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private func match(_ s: String) -> Bool { query.isEmpty || s.localizedCaseInsensitiveContains(query) }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 18) {
+                    if query.isEmpty { presets }
+                    let locals = store.localModels.filter { match($0.name) }
+                    if !locals.isEmpty {
+                        group("本地模型", icon: "iphone") {
+                            ForEach(locals) { lm in
+                                row(lm.name, selected: store.localSelectedID == lm.id, tags: false) {
+                                    store.selectLocal(lm.id); done()
+                                }
+                            }
+                        }
+                    }
+                    ForEach(store.providers) { p in
+                        let ms = p.models.filter { match($0) || match(p.name) }
+                        if !ms.isEmpty {
+                            group(p.name, icon: p.kind == .anthropic ? "sparkle" : (p.kind == .gemini ? "diamond" : "cpu")) {
+                                ForEach(ms, id: \.self) { m in
+                                    row(m, selected: store.localSelectedID == nil && store.provider?.id == p.id && store.effectiveModel == m, tags: true) {
+                                        store.select(p, m); done()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if store.providers.isEmpty && store.localModels.isEmpty {
+                        Text("还没有模型").font(.system(size: 15)).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                    }
+                    Button {
+                        Haptic.tap(); dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { store.showSettings = true }
+                    } label: {
+                        Label("管理服务商与模型", systemImage: "slider.horizontal.3")
+                            .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.accent)
+                            .frame(maxWidth: .infinity).frame(height: 46)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }.buttonStyle(PressStyle(scale: 0.97))
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+            .background(Theme.bg)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索模型")
+            .navigationTitle("选择模型")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func done() {
+        Haptic.select()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { dismiss() }
+    }
+
+    private var presets: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("💬 默认", on: store.presetID == nil) { store.selectPreset(nil) }
+                ForEach(store.presets) { pr in
+                    chip("\(pr.emoji) \(pr.name)", on: store.presetID == pr.id) { store.selectPreset(pr.id) }
+                }
+            }
+        }
+    }
+
+    private func chip(_ t: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button { Haptic.select(); action() } label: {
+            Text(t).font(.system(size: 14, weight: .medium))
+                .foregroundStyle(on ? Theme.onAccent : Theme.text)
+                .padding(.horizontal, 14).frame(height: 34)
+                .background(on ? Theme.accent : Theme.surface, in: Capsule())
+                .overlay(Capsule().stroke(Theme.hairline, lineWidth: on ? 0 : 0.5))
+        }.buttonStyle(PressStyle(scale: 0.94)).animation(.snappy, value: on)
+    }
+
+    private func group<C: View>(_ title: String, icon: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: icon).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.secondary).padding(.leading, 4)
+            VStack(spacing: 0) { content() }
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func row(_ name: String, selected: Bool, tags: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(name).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1)
+                if tags {
+                    if ModelTags.vision(name) { Image(systemName: "eye").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
+                    if ModelTags.reasoning(name) { Image(systemName: "lightbulb").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
+                }
+                Spacer(minLength: 8)
+                if selected { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accent).transition(.scale) }
+            }
+            .padding(.horizontal, 14).frame(minHeight: 46)
+            .background(selected ? Theme.accent.opacity(0.08) : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 14) }
+    }
+}
+
+// MARK: 思考强度
+
+struct ReasoningSheet: View {
+    @Environment(AppStore.self) private var store
+
+    private let levels: [(name: String, sub: String)] = [
+        ("自动", "由模型自行决定是否思考"),
+        ("关闭", "不做额外推理，回答最快"),
+        ("低", "使用少量推理来回答问题"),
+        ("中", "在速度和推理深度之间平衡"),
+        ("高", "深入推理，适合复杂问题"),
+    ]
+
+    private var level: Int { min(max(store.prefs.reasoning, 0), levels.count - 1) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: level == 1 ? "lightbulb.slash" : "lightbulb").font(.system(size: 18))
+                    .contentTransition(.symbolEffect(.replace))
+                Text(levels[level].name).font(.system(size: 21, weight: .semibold)).contentTransition(.numericText())
+            }
+            .foregroundStyle(Theme.accent)
+            Text(levels[level].sub).font(.system(size: 14)).foregroundStyle(Theme.secondary).contentTransition(.opacity)
+            slider.padding(.horizontal, 24).padding(.top, 14)
+        }
+        .padding(.top, 14).padding(.bottom, 30)
+        .frame(maxWidth: .infinity)
+        .animation(.snappy(duration: 0.25), value: level)
+        .presentationDetents([.height(250)])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var slider: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h: CGFloat = 60, pad: CGFloat = 28
+            let step = (w - 2 * pad) / CGFloat(levels.count - 1)
+            let x = pad + CGFloat(level) * step
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.gray.opacity(0.18)).frame(height: h)
+                Capsule()
+                    .fill(LinearGradient(colors: [Theme.accent.opacity(0.35), Theme.accent.opacity(0.85)], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: x + 30, height: h)
+                ForEach(0..<levels.count, id: \.self) { i in
+                    Circle().fill(i <= level ? Color.white.opacity(0.9) : Color.gray.opacity(0.55)).frame(width: 9, height: 9)
+                        .position(x: pad + CGFloat(i) * step, y: h / 2)
+                }
+                Circle().fill(Color.white).frame(width: 48, height: 48)
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                    .position(x: x, y: h / 2)
+            }
+            .frame(height: h)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0).onChanged { v in
+                    let i = min(max(Int(((v.location.x - pad) / step).rounded()), 0), levels.count - 1)
+                    if i != store.prefs.reasoning {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { store.prefs.reasoning = i }
+                        Haptic.select()
+                    }
+                }.onEnded { _ in store.save() }
+            )
+        }
+        .frame(height: 60)
+    }
+}
+
+// MARK: 工具面板
+
+struct ToolsSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var localOpen = true
+    @State private var mcpOpen = true
+    @State private var wsOpen = true
+    @State private var sandbox = false
+
+    private var catalog: [String] { ToolMeta.catalog }
+    private func enabled(_ n: String) -> Bool { !store.prefs.disabledTools.contains(n) }
+
+    private func binding(_ n: String) -> Binding<Bool> {
+        Binding(get: { enabled(n) }, set: { on in
+            Haptic.select()
+            if on { store.prefs.disabledTools.removeAll { $0 == n } }
+            else if !store.prefs.disabledTools.contains(n) { store.prefs.disabledTools.append(n) }
+            store.save()
+        })
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("工具").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text).frame(maxWidth: .infinity).padding(.top, 14).padding(.bottom, 8)
+                toggleRow("wrench.and.screwdriver", "启用工具调用", "允许模型调用下面的工具、MCP 与沙盒", $store.toolsEnabled)
+
+                header("本地工具", "\(catalog.filter(enabled).count)/\(catalog.count)", $localOpen)
+                if localOpen {
+                    toggleRow("paintpalette", "图像生成", "选择默认生图模型", $store.imageMode)
+                    ForEach(catalog, id: \.self) { n in
+                        let i = ToolMeta.info(n)
+                        toggleRow(i.icon, i.title, nil, binding(n))
+                    }
+                }
+
+                if !store.mcpServers.isEmpty {
+                    header("MCP服务器", "\(store.mcpServers.filter { $0.enabled }.count)/\(store.mcpServers.count)", $mcpOpen)
+                    if mcpOpen {
+                        ForEach(store.mcpServers.indices, id: \.self) { i in
+                            toggleRow("paperclip", store.mcpServers[i].name.isEmpty ? "MCP" : store.mcpServers[i].name,
+                                      URL(string: store.mcpServers[i].url)?.host(), Binding(
+                                        get: { store.mcpServers[i].enabled },
+                                        set: { store.mcpServers[i].enabled = $0; Haptic.select(); store.save() }))
+                        }
+                    }
+                }
+
+                header("工作区", nil, $wsOpen)
+                if wsOpen {
+                    infoRow("shippingbox", "Linux 沙盒", SandboxManager.shared.installed ? "Alpine ARM64" : "未安装", chevron: true) { sandbox = true }
+                    infoRow("folder", "工作目录", "/root", chevron: false) {}
+                    infoRow("externaldrive", "环境", SandboxManager.shared.installed ? "就绪" : "去安装", chevron: true) { sandbox = true }
+                    permissionRow
+                }
+                Spacer(minLength: 30)
+            }
+            .padding(.horizontal, 16)
+        }
+        .background(Theme.bg)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .sheet(isPresented: $sandbox) { NavigationStack { SandboxView() } }
+    }
+
+    private func header(_ t: String, _ count: String?, _ open: Binding<Bool>) -> some View {
+        Button {
+            Haptic.select()
+            withAnimation(.snappy(duration: 0.3)) { open.wrappedValue.toggle() }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold))
+                    .rotationEffect(.degrees(open.wrappedValue ? 0 : -90)).frame(width: 24)
+                Text(t).font(.system(size: 16, weight: .medium))
+                Spacer()
+                if let count { Text(count).font(.system(size: 15)) }
+            }
+            .foregroundStyle(Theme.secondary)
+            .frame(height: 44).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private func toggleRow(_ icon: String, _ title: String, _ sub: String?, _ on: Binding<Bool>) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.system(size: 18)).foregroundStyle(on.wrappedValue ? Theme.accent : Theme.text).frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 16)).foregroundStyle(Theme.text)
+                if let sub { Text(sub).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: on).labelsHidden().tint(Theme.accent)
+        }
+        .frame(minHeight: 54)
+    }
+
+    private func infoRow(_ icon: String, _ title: String, _ value: String, chevron: Bool, _ action: @escaping () -> Void) -> some View {
+        Button { Haptic.tap(); action() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(Theme.text).frame(width: 26)
+                Text(title).font(.system(size: 16)).foregroundStyle(Theme.text)
+                Spacer()
+                Text(value).font(.system(size: 15)).foregroundStyle(Theme.secondary)
+                if chevron { Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.secondary) }
+            }
+            .frame(minHeight: 54).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private var permissionRow: some View {
+        Menu {
+            Button { store.prefs.askBeforeRun = true; Haptic.select(); store.save() } label: {
+                Label("请求批准", systemImage: store.prefs.askBeforeRun ? "checkmark" : "hand.raised")
+            }
+            Button { store.prefs.askBeforeRun = false; Haptic.select(); store.save() } label: {
+                Label("自动执行", systemImage: store.prefs.askBeforeRun ? "bolt" : "checkmark")
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "shield").font(.system(size: 18)).foregroundStyle(Theme.text).frame(width: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("权限").font(.system(size: 16)).foregroundStyle(Theme.text)
+                    Text("命令、写日历、写剪切板等敏感工具会在执行前询问").font(.system(size: 12.5)).foregroundStyle(Theme.secondary).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                Text(store.prefs.askBeforeRun ? "请求批准" : "自动执行").font(.system(size: 15)).foregroundStyle(Theme.secondary)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.secondary)
+            }
+            .frame(minHeight: 58)
+        }
+    }
+}
+
+// MARK: 对话导航 / 查找
+
+struct MiniMapSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private struct Item: Identifiable { let id: UUID; let target: UUID; let user: Bool; let text: String; let n: Int }
+
+    private var items: [Item] {
+        guard let c = store.current else { return [] }
+        var out: [Item] = []
+        var n = 0
+        var head: UUID?
+        var prevAssistant = false
+        for m in c.messages where !m.hidden && m.role != .system {
+            if m.role == .assistant {
+                if !prevAssistant { head = m.id }
+                prevAssistant = true
+            } else { prevAssistant = false }
+            let text = (m.role == .assistant ? ThinkSplit.split(m.text).body : m.text).trimmingCharacters(in: .whitespacesAndNewlines)
+            if m.role == .user { n += 1 }
+            if text.isEmpty { continue }
+            if query.isEmpty { if m.role == .user { out.append(Item(id: m.id, target: m.id, user: true, text: text, n: n)) } }
+            else if text.localizedCaseInsensitiveContains(query) {
+                out.append(Item(id: m.id, target: m.role == .user ? m.id : (head ?? m.id), user: m.role == .user, text: text, n: n))
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        NavigationStack {
+            let list = items
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if list.isEmpty {
+                        Text(query.isEmpty ? "还没有消息" : "没有找到相关内容").font(.system(size: 15)).foregroundStyle(Theme.secondary).padding(.top, 50)
+                    }
+                    ForEach(list) { it in
+                        Button {
+                            Haptic.tap(); dismiss(); store.jump(to: it.target)
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                if query.isEmpty {
+                                    Text("\(it.n)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
+                                        .frame(width: 24, height: 24).background(Theme.accent.opacity(0.12), in: Circle())
+                                } else {
+                                    Image(systemName: it.user ? "person.fill" : "sparkle").font(.system(size: 12)).foregroundStyle(Theme.secondary).frame(width: 24, height: 24)
+                                }
+                                Text(snippet(it.text)).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 11).padding(.horizontal, 16).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 52)
+                    }
+                }
+            }
+            .background(Theme.bg)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "在对话中查找")
+            .navigationTitle(query.isEmpty ? "消息导航" : "查找结果 \(list.count)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { dismiss(); store.clearContext() } label: { Label("清除上下文", systemImage: "scissors") }
+                        if let c = store.current {
+                            ShareLink(item: store.markdown(c)) { Label("导出为 Markdown", systemImage: "square.and.arrow.up") }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    /// 查找时截取命中词附近的片段。
+    private func snippet(_ t: String) -> String {
+        guard !query.isEmpty, let r = t.range(of: query, options: .caseInsensitive) else { return t }
+        let start = t.index(r.lowerBound, offsetBy: -20, limitedBy: t.startIndex) ?? t.startIndex
+        return (start == t.startIndex ? "" : "…") + String(t[start...].prefix(90))
+    }
+}
+
+// MARK: 工具授权卡片
+
+struct ToolApprovalCard: View {
+    let req: ApprovalRequest
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: ToolMeta.info(req.tool).icon).foregroundStyle(Theme.accent)
+                Text("允许“\(req.title)”？").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                Spacer()
+            }
+            if !req.detail.isEmpty {
+                Text(req.detail).font(.system(size: 13, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10).background(Theme.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            HStack(spacing: 8) {
+                btn("拒绝", fill: false) { req.reply(0) }
+                btn("始终允许", fill: false) { req.reply(2) }
+                btn("允许", fill: true) { req.reply(1) }
+            }
+        }
+        .padding(14)
+        .glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+    }
+
+    private func btn(_ t: String, fill: Bool, _ action: @escaping () -> Void) -> some View {
+        Button { Haptic.confirm(); action() } label: {
+            Text(t).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(fill ? Theme.onAccent : Theme.text)
+                .frame(maxWidth: .infinity).frame(height: 40)
+                .background(fill ? Theme.accent : Theme.userBubble, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }.buttonStyle(PressStyle(scale: 0.96))
+    }
+}

@@ -4,6 +4,9 @@ struct GenParams {
     var temperature: Double?
     var topP: Double?
     var maxTokens: Int?
+    /// 0 自动 1 关闭 2 低 3 中 4 高
+    var reasoning = 0
+    var effort: String? { reasoning >= 2 && reasoning <= 4 ? ["low", "medium", "high"][reasoning - 2] : nil }
 }
 
 /// 多服务商接口：OpenAI 兼容 / Claude / Gemini。
@@ -170,6 +173,7 @@ enum ChatAPI {
         if let t = gp.temperature { body["temperature"] = t }
         if let t = gp.topP { body["top_p"] = t }
         if let t = gp.maxTokens { body["max_tokens"] = t }
+        if let e = gp.effort { body["reasoning_effort"] = e }
         if !tools.isEmpty { body["tools"] = tools.map { ["type": "function", "function": $0] as [String: Any] } }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -224,7 +228,10 @@ enum ChatAPI {
         }
         var body: [String: Any] = ["model": model, "input": input, "stream": true, "store": false,
                                    "instructions": (system ?? "").trimmingCharacters(in: .whitespacesAndNewlines)]
-        if p.oauth == .chatgpt { body["include"] = ["reasoning.encrypted_content"] }
+        if p.oauth == .chatgpt {
+            body["include"] = ["reasoning.encrypted_content"]
+            if gp.reasoning != 1 { body["reasoning"] = ["effort": gp.effort ?? "medium", "summary": "auto"] }
+        } else if let e = gp.effort { body["reasoning"] = ["effort": e] }
         if !tools.isEmpty {
             body["tools"] = tools.map { t -> [String: Any] in
                 ["type": "function", "name": t["name"] ?? "", "description": t["description"] ?? "",
@@ -312,6 +319,12 @@ enum ChatAPI {
         if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["system"] = s }
         if let t = gp.temperature { body["temperature"] = min(t, 1.0) }
         if let t = gp.topP, gp.temperature == nil { body["top_p"] = t }
+        if gp.reasoning >= 2, tools.isEmpty {   // 带工具循环时需回传 thinking 签名，这里不支持，故仅无工具时开启
+            let budget = [2048, 8192, 24000][gp.reasoning - 2]
+            body["thinking"] = ["type": "enabled", "budget_tokens": budget]
+            body["max_tokens"] = max(gp.maxTokens ?? 4096, budget + 2048)
+            body.removeValue(forKey: "temperature"); body.removeValue(forKey: "top_p")
+        }
         if !tools.isEmpty {
             body["tools"] = tools.map { t -> [String: Any] in
                 ["name": t["name"] ?? "", "description": t["description"] ?? "",
@@ -399,6 +412,7 @@ enum ChatAPI {
         if let t = gp.temperature { gc["temperature"] = t }
         if let t = gp.topP { gc["topP"] = t }
         if let t = gp.maxTokens { gc["maxOutputTokens"] = t }
+        if gp.reasoning >= 2 { gc["thinkingConfig"] = ["thinkingBudget": [1024, 8192, 24576][gp.reasoning - 2], "includeThoughts": true] }
         if !gc.isEmpty { body["generationConfig"] = gc }
         if !tools.isEmpty {
             body["tools"] = [["functionDeclarations": tools.map { cleanSchema($0) }]]

@@ -36,6 +36,17 @@ final class AppStore {
     var voiceMode = false
     var screenSharing = false
     var browserPrompt: String?
+    /// 工具授权请求（等待用户点允许/拒绝）
+    var approval: ApprovalRequest?
+    /// 从“消息导航”跳转到某条消息
+    var scrollTarget: UUID?
+    var showModelPicker = false
+    var showReasoning = false
+    var showTools = false
+    var showMiniMap = false
+    @ObservationIgnored var alwaysAllow = Set<String>()
+    @ObservationIgnored private var saveWork: Task<Void, Never>?
+    private static let saveQueue = DispatchQueue(label: "luno.save", qos: .utility)
     var openAIPanel = false
     @ObservationIgnored weak var browserStore: BrowserStore?
     @ObservationIgnored private var agent: BrowserAgent?
@@ -86,9 +97,12 @@ final class AppStore {
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             Task { await LocalLLM.shared.unload() }
         }
-        scanLocalDocuments()
+        Task { @MainActor [weak self] in try? await Task.sleep(nanoseconds: 800_000_000); self?.scanLocalDocuments() }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in if self?.isStreaming != true { await LocalLLM.shared.unload() } }
+            Task { @MainActor in
+                self?.flushNow()
+                if self?.isStreaming != true { await LocalLLM.shared.unload() }
+            }
         }
         NotificationCenter.default.addObserver(forName: .lunoRunPrompt, object: nil, queue: .main) { [weak self] n in
             guard let p = n.object as? String else { return }
@@ -123,8 +137,21 @@ final class AppStore {
         }
     }
 
+    /// 合并短时间内的多次保存，并把编码和写盘放到后台，避免卡主线程。
     func save() {
         HapticGate.enabled = prefs.haptics
+        saveWork?.cancel()
+        saveWork = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            self?.flushNow()
+        }
+    }
+
+    private final class SnapBox: @unchecked Sendable { let v: Snapshot; init(_ v: Snapshot) { self.v = v } }
+
+    func flushNow() {
+        saveWork?.cancel(); saveWork = nil
         if let p = provider, !p.isOAuth, let m = effectiveModel { SharedConfig.write(.init(kind: p.kind.rawValue, baseURL: p.baseURL, key: p.apiKey, model: m)) } else { SharedConfig.write(nil) }
         let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
                          currentID: currentID, providerID: providerID, model: model, presetID: presetID,
@@ -132,8 +159,11 @@ final class AppStore {
                          localModels: localModels, localSelectedID: localSelectedID, localParams: localParams,
                          hfEndpoint: hfEndpoint, hfToken: hfToken,
                          mcpServers: mcpServers, toolsEnabled: toolsEnabled, worldBook: worldBook, prefs: prefs)
-        if let data = try? JSONEncoder().encode(s) {
-            try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        let box = SnapBox(s), url = fileURL
+        Self.saveQueue.async {
+            if let data = try? JSONEncoder().encode(box.v) {
+                try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            }
         }
     }
 
@@ -189,7 +219,7 @@ final class AppStore {
     }
 
     private func removeFiles(_ c: Conversation) {
-        for m in c.messages { m.attachments.forEach(Attachments.remove) }
+        for m in c.messages { m.attachments.forEach(Attachments.remove); m.toolCalls.forEach { Attachments.removeThumb($0.thumb) } }
     }
 
     func delete(_ id: UUID) {
@@ -230,7 +260,7 @@ final class AppStore {
 
     // MARK: 对话
 
-    private func mutate(_ id: UUID, _ body: (inout Conversation) -> Void) {
+    func mutate(_ id: UUID, _ body: (inout Conversation) -> Void) {
         guard let i = conversations.firstIndex(where: { $0.id == id }) else { return }
         body(&conversations[i])
     }
@@ -361,6 +391,8 @@ final class AppStore {
     private func payloadSnapshot(_ id: UUID) -> [ChatMessage] {
         guard let c = conversations.first(where: { $0.id == id }) else { return [] }
         var msgs = Array(c.messages.dropLast())   // 最后一条是正在生成的占位消息
+        if let k = msgs.lastIndex(where: { $0.role == .system }) { msgs = Array(msgs[(k + 1)...]) }   // “清除上下文”分割线之前的不再发送
+        msgs.removeAll { $0.role == .system }
         // 旧的屏幕/页面截图不再重复发送（省 token）
         for i in msgs.indices where i < msgs.count - 2 {
             msgs[i].attachments.removeAll { $0.name == "屏幕" || $0.name == "页面截图" }
@@ -393,7 +425,7 @@ final class AppStore {
         if let t = preset?.topP { lparams.topP = t }
         if let t = preset?.maxTokens { lparams.maxTokens = t }
         let lparamsFinal = lparams
-        let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens)
+        let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens, reasoning: prefs.reasoning)
         errorText = nil
         let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
         if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }
@@ -456,6 +488,15 @@ final class AppStore {
                 guard let self else { return }
                 let payload = self.payloadSnapshot(id)
                 var builders: [Int: ToolCall] = [:]
+                var thinkStart: Date?
+                var thinkDone = false
+                var gotFirst = false
+                func endThink(_ me: AppStore) {
+                    guard let ts = thinkStart, !thinkDone else { return }
+                    thinkDone = true
+                    let secs = Date().timeIntervalSince(ts)
+                    me.mutate(id) { c in if !c.messages.isEmpty { c.messages[c.messages.count - 1].thinkSecs = secs } }
+                }
                 do {
                     let stream: AsyncThrowingStream<ChatAPI.Event, Error>
                     if let lm = local {
@@ -481,10 +522,13 @@ final class AppStore {
                     for try await ev in stream {
                         switch ev {
                         case .text(let d):
+                            endThink(self)
+                            if !gotFirst { gotFirst = true; Haptic.tick() }
                             self.mutate(id) { c in
                                 if !c.messages.isEmpty { c.messages[c.messages.count - 1].text += d }
                             }
                         case .reasoning(let r):
+                            if thinkStart == nil { thinkStart = Date(); if !gotFirst { gotFirst = true; Haptic.tick() } }
                             self.mutate(id) { c in
                                 if !c.messages.isEmpty { c.messages[c.messages.count - 1].reasoning += r }
                             }
@@ -493,6 +537,7 @@ final class AppStore {
                                 if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = "↑\(i) ↓\(o) tokens" }
                             }
                         case .toolDelta(let i, let tid, let name, let args):
+                            endThink(self)
                             var tc = builders[i] ?? ToolCall(id: UUID().uuidString, name: "", arguments: "")
                             if let tid, !tid.isEmpty { tc.id = tid }
                             if let name, !name.isEmpty, name != tc.name { tc.name += name }
@@ -504,6 +549,7 @@ final class AppStore {
                     if !Task.isCancelled { self.errorText = error.localizedDescription }
                     break loop
                 }
+                endThink(self)
                 if Task.isCancelled { break loop }
                 let calls = builders.sorted { $0.key < $1.key }.map { $0.value }.filter { !$0.name.isEmpty }
                 if calls.isEmpty || round >= 8 { break loop }
@@ -513,12 +559,22 @@ final class AppStore {
                 }
                 for (i, tc) in calls.enumerated() {
                     var out: (text: String, isError: Bool) = ("未知工具：\(tc.name)", true)
-                    if let def = toolDefs.first(where: { $0.name == tc.name }) { out = await def.run(tc.arguments) }
+                    let t0 = Date()
+                    if let def = toolDefs.first(where: { $0.name == tc.name }) {
+                        if await self.authorize(tc) { out = await def.run(tc.arguments) } else { out = ("用户拒绝了这次操作。请不要重试，改为询问用户想怎么做。", true) }
+                    }
+                    let ms = Int(Date().timeIntervalSince(t0) * 1000)
+                    var metaTmp: AgentPageMeta?
+                    if tc.name == "browser" { metaTmp = await activeAgent?.takeMeta() }
+                    let meta = metaTmp
                     self.mutate(id) { c in
                         guard let last = c.messages.indices.last, c.messages[last].toolCalls.indices.contains(i) else { return }
                         c.messages[last].toolCalls[i].result = out.text
                         c.messages[last].toolCalls[i].isError = out.isError
+                        c.messages[last].toolCalls[i].ms = ms
+                        if let m = meta { c.messages[last].toolCalls[i].pageTitle = m.title; c.messages[last].toolCalls[i].pageURL = m.url; c.messages[last].toolCalls[i].thumb = m.thumb }
                     }
+                    out.isError ? Haptic.warning() : Haptic.select()
                     if Task.isCancelled { break loop }
                 }
                 if let d = activeAgent?.takePendingImage(), let att = Attachments.makeImage(d, name: "页面截图") {
@@ -538,6 +594,7 @@ final class AppStore {
             c.updated = Date()
         }
         isStreaming = false
+        if !voiceMode { Haptic.success() }
         save()
         if let a = agent { Task { await a.finishActive() } }
         if !showBrowser { browserStore?.suspendAll() }
@@ -586,7 +643,7 @@ final class AppStore {
     func deleteFrom(_ mid: UUID) {
         guard !isStreaming, let id = currentID, let c = current,
               let i = c.messages.firstIndex(where: { $0.id == mid }) else { return }
-        c.messages[i...].forEach { $0.attachments.forEach(Attachments.remove) }
+        c.messages[i...].forEach { $0.attachments.forEach(Attachments.remove); $0.toolCalls.forEach { Attachments.removeThumb($0.thumb) } }
         mutate(id) { $0.messages.removeSubrange(i...) }
         save()
     }
@@ -631,5 +688,6 @@ final class AppStore {
 
     func stop() {
         task?.cancel()
+        approval?.reply(0)
     }
 }

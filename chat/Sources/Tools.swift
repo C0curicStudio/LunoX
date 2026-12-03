@@ -8,6 +8,12 @@ struct ToolCall: Codable, Identifiable, Hashable {
     var arguments: String
     var result: String?
     var isError = false
+    /// 耗时（毫秒）
+    var ms: Int?
+    /// 浏览类工具：页面标题 / 网址 / 缩略图（Attachments 目录下的 id.jpg）
+    var pageTitle: String?
+    var pageURL: String?
+    var thumb: String?
 }
 
 struct MCPServer: Codable, Identifiable, Hashable {
@@ -53,6 +59,7 @@ enum ToolRegistry {
         tools += HardwareTools.build(ctx)
         if let a = ctx.agent { tools += await MainActor.run { a.tools() } }
         if sandbox { tools.append(shellTool()) }
+        tools.removeAll { ctx.prefs.disabledTools.contains($0.name) }
         for server in mcp where server.enabled && !server.url.isEmpty {
             let client = MCPClient(server: server)
             guard let list = try? await client.listTools() else { continue }

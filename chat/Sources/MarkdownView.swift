@@ -1,20 +1,44 @@
 import SwiftUI
 
 struct MDBlock: Identifiable {
-    enum Kind { case text, heading(Int), code }
+    enum Kind { case text, heading(Int), code, quote, rule, table, image }
     let id: Int
     let kind: Kind
     let text: String
     var lang: String = ""
+    var rows: [[String]] = []
 }
 
 enum MD {
+    private final class Box { let blocks: [MDBlock]; init(_ b: [MDBlock]) { blocks = b } }
+    private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 160; return c }()
+
+    /// 解析并缓存：流式输出时前面已经完成的段落不用重复解析。
     static func parse(_ s: String) -> [MDBlock] {
+        if let c = cache.object(forKey: s as NSString) { return c.blocks }
+        let b = parseRaw(s)
+        cache.setObject(Box(b), forKey: s as NSString)
+        return b
+    }
+
+    private static func cells(_ line: String) -> [String] {
+        var parts = line.trimmingCharacters(in: .whitespaces).split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.first == "" { parts.removeFirst() }
+        if parts.last == "" { parts.removeLast() }
+        return parts
+    }
+
+    private static func isSeparator(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.contains("-"), t.contains("|") else { return false }
+        return t.allSatisfy { "|-: ".contains($0) }
+    }
+
+    private static func parseRaw(_ s: String) -> [MDBlock] {
         var blocks: [MDBlock] = []
         var para: [String] = []
-        var code: [String] = []
-        var lang = ""
-        var inCode = false
+        let lines = s.components(separatedBy: "\n")
+        var i = 0
 
         func flush() {
             if !para.isEmpty {
@@ -22,37 +46,65 @@ enum MD {
                 para = []
             }
         }
-        for line in s.components(separatedBy: "\n") {
+        while i < lines.count {
+            let line = lines[i]
             let t = line.trimmingCharacters(in: .whitespaces)
             if t.hasPrefix("```") {
-                if inCode {
-                    blocks.append(MDBlock(id: blocks.count, kind: .code, text: code.joined(separator: "\n"), lang: lang))
-                    code = []; inCode = false
-                } else {
-                    flush(); inCode = true
-                    lang = String(t.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                }
+                flush()
+                let lang = String(t.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                var code: [String] = []
+                i += 1
+                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") { code.append(lines[i]); i += 1 }
+                blocks.append(MDBlock(id: blocks.count, kind: .code, text: code.joined(separator: "\n"), lang: lang))
+                i += 1
                 continue
             }
-            if inCode { code.append(line); continue }
-            if t.isEmpty { flush(); continue }
+            if t.isEmpty { flush(); i += 1; continue }
             if t.hasPrefix("#") {
                 let level = t.prefix(while: { $0 == "#" }).count
                 let rest = t.dropFirst(level)
                 if level <= 6, rest.first == " " {
                     flush()
                     blocks.append(MDBlock(id: blocks.count, kind: .heading(level), text: rest.trimmingCharacters(in: .whitespaces)))
-                    continue
+                    i += 1; continue
                 }
             }
-            if t.hasPrefix("- ") || t.hasPrefix("* ") {
+            if t.count >= 3, t.allSatisfy({ $0 == "-" }) || t.allSatisfy({ $0 == "*" }) || t.allSatisfy({ $0 == "_" }) {
+                flush(); blocks.append(MDBlock(id: blocks.count, kind: .rule, text: "")); i += 1; continue
+            }
+            if t.hasPrefix(">") {
+                flush()
+                var q: [String] = []
+                while i < lines.count {
+                    let l = lines[i].trimmingCharacters(in: .whitespaces)
+                    guard l.hasPrefix(">") else { break }
+                    q.append(String(l.dropFirst()).trimmingCharacters(in: .whitespaces)); i += 1
+                }
+                blocks.append(MDBlock(id: blocks.count, kind: .quote, text: q.joined(separator: "\n")))
+                continue
+            }
+            if t.hasPrefix("|"), i + 1 < lines.count, isSeparator(lines[i + 1]) {
+                flush()
+                var rows = [cells(t)]
+                i += 2
+                while i < lines.count, lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("|") { rows.append(cells(lines[i])); i += 1 }
+                let n = rows.map { $0.count }.max() ?? 0
+                rows = rows.map { $0 + Array(repeating: "", count: n - $0.count) }
+                blocks.append(MDBlock(id: blocks.count, kind: .table, text: "", rows: rows))
+                continue
+            }
+            if t.hasPrefix("!["), t.hasSuffix(")"), let r = t.range(of: "](") {
+                let url = String(t[r.upperBound...].dropLast())
+                if url.hasPrefix("http") { flush(); blocks.append(MDBlock(id: blocks.count, kind: .image, text: url)); i += 1; continue }
+            }
+            if t.hasPrefix("- ") || t.hasPrefix("* ") || t.hasPrefix("+ ") {
                 let indent = String(line.prefix(while: { $0 == " " }))
                 para.append(indent + "•  " + t.dropFirst(2))
             } else {
                 para.append(line)
             }
+            i += 1
         }
-        if inCode { blocks.append(MDBlock(id: blocks.count, kind: .code, text: code.joined(separator: "\n"), lang: lang)) }
         flush()
         return blocks
     }
@@ -93,6 +145,23 @@ struct MarkdownView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 case .code:
                     CodeBlockView(code: b.text, lang: b.lang)
+                case .quote:
+                    HStack(alignment: .top, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 2).fill(Theme.accent.opacity(0.5)).frame(width: 3)
+                        Text(MD.inline(b.text)).font(.system(size: store.prefs.fontSize - 1)).lineSpacing(4)
+                            .foregroundStyle(Theme.secondary).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }.fixedSize(horizontal: false, vertical: true)
+                case .rule:
+                    Rectangle().fill(Theme.hairline).frame(height: 1).padding(.vertical, 4)
+                case .table:
+                    MDTable(rows: b.rows)
+                case .image:
+                    AsyncImage(url: URL(string: b.text)) { ph in
+                        if let img = ph.image { img.resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+                        else if ph.error != nil { Label("图片加载失败", systemImage: "photo").font(.footnote).foregroundStyle(Theme.secondary) }
+                        else { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -113,7 +182,7 @@ struct CodeBlockView: View {
                 Spacer()
                 Button {
                     UIPasteboard.general.string = code
-                    haptic()
+                    Haptic.success()
                     withAnimation { copied = true }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { copied = false } }
                 } label: {
@@ -134,5 +203,30 @@ struct CodeBlockView: View {
         }
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.secondary.opacity(0.18), lineWidth: 0.5))
+    }
+}
+
+struct MDTable: View {
+    let rows: [[String]]
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { ri, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            Text(MD.inline(cell))
+                                .font(.system(size: 14, weight: ri == 0 ? .semibold : .regular))
+                                .foregroundStyle(Theme.text)
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .frame(minWidth: 64, alignment: .leading)
+                                .background(ri == 0 ? Theme.userBubble : Color.clear)
+                                .overlay(Rectangle().stroke(Theme.hairline, lineWidth: 0.5))
+                        }
+                    }
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
     }
 }

@@ -13,8 +13,26 @@ enum Attachments {
 
     static func fileURL(_ a: Attachment) -> URL { dir.appendingPathComponent("\(a.id.uuidString).jpg") }
     static func imageData(_ a: Attachment) -> Data? { try? Data(contentsOf: fileURL(a)) }
-    static func uiImage(_ a: Attachment) -> UIImage? { imageData(a).flatMap { UIImage(data: $0) } }
-    static func remove(_ a: Attachment) { if a.kind == .image { try? FileManager.default.removeItem(at: fileURL(a)) } }
+    private static let imgCache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 40; return c }()
+    static func uiImage(_ a: Attachment) -> UIImage? {
+        let k = a.id.uuidString as NSString
+        if let i = imgCache.object(forKey: k) { return i }
+        guard let i = imageData(a).flatMap({ UIImage(data: $0) }) else { return nil }
+        imgCache.setObject(i, forKey: k)
+        return i
+    }
+    static func thumbURL(_ id: String) -> URL { dir.appendingPathComponent("\(id).jpg") }
+    static func removeThumb(_ id: String?) { if let id { try? FileManager.default.removeItem(at: thumbURL(id)) } }
+
+    /// 复制一份图片附件（分叉对话时用，避免删除一边影响另一边）。
+    static func duplicate(_ a: Attachment) -> Attachment {
+        guard a.kind == .image else { return a }
+        var n = a; n.id = UUID()
+        try? FileManager.default.copyItem(at: fileURL(a), to: fileURL(n))
+        return n
+    }
+
+    static func remove(_ a: Attachment) { if a.kind == .image { imgCache.removeObject(forKey: a.id.uuidString as NSString); try? FileManager.default.removeItem(at: fileURL(a)) } }
 
     private static func downscale(_ img: UIImage, maxSide: CGFloat) -> UIImage {
         let m = max(img.size.width, img.size.height)

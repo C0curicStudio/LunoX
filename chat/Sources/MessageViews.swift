@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct AttachmentChip: View {
     let att: Attachment
@@ -22,58 +23,225 @@ struct AttachmentChip: View {
     }
 }
 
-struct SourcesView: View {
-    let sources: [Source]
+/// 可点开大图的附件。
+struct TappableChip: View {
+    let att: Attachment
+    let size: CGFloat
+    @State private var viewer: ViewerItem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("参考来源", systemImage: "globe")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.secondary)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+        AttachmentChip(att: att, size: size)
+            .onTapGesture {
+                guard att.kind == .image, let img = Attachments.uiImage(att) else { return }
+                Haptic.tap(); viewer = ViewerItem(image: img)
+            }
+            .fullScreenCover(item: $viewer) { ImageViewer(image: $0.image) }
+    }
+}
+
+// MARK: 引用来源
+
+struct SourcesChip: View {
+    let sources: [Source]
+    @State private var open = false
+
+    private var label: String {
+        let h = URL(string: sources[0].url)?.host() ?? sources[0].title
+        let host = h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+        return sources.count > 1 ? "\(host) +\(sources.count - 1)" : host
+    }
+
+    var body: some View {
+        Button { Haptic.tap(); open = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "globe").font(.system(size: 12))
+                Text(label).lineLimit(1)
+            }
+            .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.secondary)
+            .padding(.horizontal, 12).frame(height: 30)
+            .background(Theme.userBubble, in: Capsule())
+        }
+        .buttonStyle(PressStyle(scale: 0.95))
+        .sheet(isPresented: $open) { SourcesSheet(sources: sources) }
+    }
+}
+
+struct SourcesSheet: View {
+    let sources: [Source]
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 10) {
                     ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
-                        if let url = URL(string: s.url) {
-                            Link(destination: url) {
-                                Text("[\(i + 1)] \(url.host() ?? s.title)")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Theme.text)
-                                    .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(Theme.userBubble, in: Capsule())
+                        Button {
+                            Haptic.tap()
+                            dismiss()
+                            store.browserStore?.open(s.url, newTab: true)
+                            withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = true }
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Text("\(i + 1)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
+                                    .frame(width: 22, height: 22).background(Theme.accent.opacity(0.12), in: Circle())
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(s.title.isEmpty ? s.url : s.title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2)
+                                    Text(URL(string: s.url)?.host() ?? s.url).font(.system(size: 12)).foregroundStyle(Theme.accent).lineLimit(1)
+                                    if !s.snippet.isEmpty {
+                                        Text(s.snippet).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(3)
+                                    }
+                                }
+                                Spacer(minLength: 0)
                             }
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(PressStyle(scale: 0.98))
+                        .contextMenu {
+                            if let u = URL(string: s.url) { Link(destination: u) { Label("用 Safari 打开", systemImage: "safari") } }
+                            Button { UIPasteboard.general.string = s.url } label: { Label("复制链接", systemImage: "doc.on.doc") }
                         }
                     }
                 }
+                .padding(16)
             }
+            .background(Theme.bg)
+            .navigationTitle("引用来源 \(sources.count)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
-/// 思考过程（折叠）
-struct ReasoningView: View {
-    let text: String
-    let streaming: Bool
-    @State private var open = false
+// MARK: 大图查看
+
+struct ViewerItem: Identifiable { let id = UUID(); let image: UIImage }
+
+struct ImageViewer: View {
+    let image: UIImage
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale: CGFloat = 1
+    @State private var base: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var last: CGSize = .zero
+    @State private var dragY: CGFloat = 0
+    @State private var saved = false
 
     var body: some View {
-        DisclosureGroup(isExpanded: $open) {
-            Text(text)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
-        } label: {
-            HStack(spacing: 6) {
-                SparkLogo(size: 18, spinning: streaming, color: Theme.secondary)
-                Text(streaming ? "正在思考…" : "思考过程")
-            }
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(Theme.secondary)
+        ZStack {
+            Color.black.opacity(1 - min(0.7, abs(dragY) / 400)).ignoresSafeArea()
+            Image(uiImage: image).resizable().scaledToFit()
+                .scaleEffect(scale)
+                .offset(x: offset.width, y: offset.height + dragY)
+                .gesture(
+                    MagnifyGesture()
+                        .onChanged { scale = min(6, max(0.8, base * $0.magnification)) }
+                        .onEnded { _ in
+                            base = max(1, scale)
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                if scale < 1.05 { scale = 1; base = 1; offset = .zero; last = .zero } else { scale = base }
+                            }
+                        }
+                )
+                .simultaneousGesture(
+                    DragGesture()
+                        .onChanged { v in
+                            if scale > 1.02 { offset = CGSize(width: last.width + v.translation.width, height: last.height + v.translation.height) }
+                            else { dragY = v.translation.height }
+                        }
+                        .onEnded { v in
+                            if scale > 1.02 { last = offset }
+                            else if abs(v.translation.height) > 130 { Haptic.tap(); dismiss() }
+                            else { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { dragY = 0 } }
+                        }
+                )
+                .onTapGesture(count: 2) {
+                    Haptic.select()
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                        if scale > 1.05 { scale = 1; base = 1; offset = .zero; last = .zero } else { scale = 2.5; base = 2.5 }
+                    }
+                }
         }
-        .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(alignment: .top) {
+            HStack(spacing: 14) {
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)) }
+                Spacer()
+                Button {
+                    UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                    Haptic.success(); withAnimation { saved = true }
+                } label: { Image(systemName: saved ? "checkmark" : "square.and.arrow.down").font(.system(size: 17)) }
+                ShareLink(item: Image(uiImage: image), preview: SharePreview("图片", image: Image(uiImage: image))) {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 17))
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 20).padding(.top, 12)
+            .opacity(dragY == 0 ? 1 : 0.2)
+        }
+        .preferredColorScheme(.dark)
     }
 }
+
+// MARK: 选择文字 / 编辑
+
+struct SelectableText: UIViewRepresentable {
+    let text: String
+    func makeUIView(context: Context) -> UITextView {
+        let v = UITextView()
+        v.isEditable = false; v.isSelectable = true; v.backgroundColor = .clear
+        v.font = .systemFont(ofSize: 17); v.textColor = .label
+        v.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 24, right: 12)
+        v.text = text
+        return v
+    }
+    func updateUIView(_ v: UITextView, context: Context) {}
+}
+
+struct SelectTextSheet: View {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            SelectableText(text: text)
+                .background(Theme.bg)
+                .navigationTitle("选择文字")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { Button("复制全部") { UIPasteboard.general.string = text; Haptic.tap() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
+struct EditTextSheet: View {
+    @State var text: String
+    let onSave: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text)
+                .font(.system(size: 16))
+                .padding(12)
+                .background(Theme.bg)
+                .navigationTitle("编辑")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("保存") { onSave(text); Haptic.success(); dismiss() }.fontWeight(.semibold) }
+                }
+        }
+        .presentationDetents([.large])
+    }
+}
+
+// MARK: 思考标签
 
 enum ThinkSplit {
     /// 把 <think>…</think> 拆成 (思考, 正文)，兼容未闭合的流式状态。
@@ -89,103 +257,297 @@ enum ThinkSplit {
     }
 }
 
-struct MessageRow: View {
-    @Environment(AppStore.self) private var store
-    let message: ChatMessage
-    let isLast: Bool
-    private let speaker = Speaker.shared
+// MARK: 对话列表
 
-    var body: some View {
-        if message.role == .user { userRow } else { assistantRow }
+private enum Row: Identifiable {
+    case user(ChatMessage)
+    case assistant([ChatMessage])
+    case divider(ChatMessage)
+
+    var id: UUID {
+        switch self {
+        case .user(let m), .divider(let m): return m.id
+        case .assistant(let g): return g[0].id
+        }
+    }
+}
+
+struct MessageList: View {
+    @Environment(AppStore.self) private var store
+    let conv: Conversation
+    @State private var atBottom = true
+
+    private var rows: [Row] {
+        var out: [Row] = []
+        for m in conv.messages where !m.hidden {
+            switch m.role {
+            case .user: out.append(.user(m))
+            case .system: out.append(.divider(m))
+            case .assistant:
+                if case .assistant(var g)? = out.last { g.append(m); out[out.count - 1] = .assistant(g) } else { out.append(.assistant([m])) }
+            }
+        }
+        return out
     }
 
-    private var userRow: some View {
+    /// 流式更新时用来判断“有新内容”的指纹。
+    private var tick: Int {
+        guard let m = conv.messages.last else { return 0 }
+        return m.text.count &+ m.reasoning.count &+ m.toolCalls.count &* 997 &+ (m.toolCalls.last?.result?.count ?? 0) &+ conv.messages.count &* 31
+    }
+
+    var body: some View {
+        let rs = rows
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    ForEach(rs) { r in
+                        Group {
+                            switch r {
+                            case .user(let m): UserRow(message: m)
+                            case .assistant(let g): TurnView(msgs: g, isLastTurn: r.id == rs.last?.id)
+                            case .divider(let m): ContextDivider(message: m)
+                            }
+                        }
+                        .id(r.id)
+                        .transition(.opacity.combined(with: .offset(y: 12)))
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                        .onAppear { atBottom = true }
+                        .onDisappear { atBottom = false }
+                }
+                .frame(maxWidth: Theme.maxWidth)
+                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 14)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .defaultScrollAnchor(.bottom)
+            .onChange(of: tick) { _, _ in
+                if store.isStreaming, atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+            .onChange(of: conv.messages.count) { old, new in
+                if new > old, store.isStreaming || conv.messages.last?.role == .user {
+                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+            }
+            .onChange(of: store.scrollTarget) { _, id in
+                guard let id else { return }
+                withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .top) }
+                store.scrollTarget = nil
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !atBottom {
+                    Button {
+                        Haptic.tap()
+                        withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                    } label: {
+                        Image(systemName: "arrow.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                            .frame(width: 36, height: 36).glass(Circle())
+                            .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
+                    }
+                    .buttonStyle(PressStyle())
+                    .padding(.trailing, 16).padding(.bottom, 10)
+                    .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: atBottom)
+        }
+    }
+}
+
+struct ContextDivider: View {
+    @Environment(AppStore.self) private var store
+    let message: ChatMessage
+    var body: some View {
+        HStack(spacing: 10) {
+            line
+            Label("上下文已清除", systemImage: "scissors").font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize()
+            line
+        }
+        .padding(.vertical, 2)
+        .contextMenu {
+            Button(role: .destructive) { store.deleteOne(message.id) } label: { Label("移除分割线", systemImage: "trash") }
+        }
+    }
+    private var line: some View { Rectangle().fill(Theme.hairline).frame(height: 0.5) }
+}
+
+/// 思考中的小标志（Hugluno 弹簧线圈）。
+struct TypingDots: View {
+    var body: some View { ThinkingMark() }
+}
+
+// MARK: 用户消息
+
+struct UserRow: View {
+    @Environment(AppStore.self) private var store
+    let message: ChatMessage
+    @State private var expanded = false
+    @State private var selecting = false
+
+    private var long: Bool { message.text.count > 360 || message.text.split(separator: "\n").count > 9 }
+
+    var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if !message.attachments.isEmpty {
                 HStack(spacing: 6) {
-                    ForEach(message.attachments) { AttachmentChip(att: $0, size: 110) }
+                    ForEach(message.attachments) { TappableChip(att: $0, size: 110) }
                 }
             }
             if !message.text.isEmpty {
-                Text(message.text)
-                    .font(.system(size: store.prefs.fontSize))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 16).padding(.vertical, 11)
-                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(message.text)
+                        .font(.system(size: store.prefs.fontSize))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(long && !expanded ? 8 : nil)
+                    if long {
+                        Button {
+                            Haptic.select()
+                            withAnimation(.snappy(duration: 0.3)) { expanded.toggle() }
+                        } label: {
+                            Text(expanded ? "收起" : "展开").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.accent)
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 11)
+                .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 48)
         .contextMenu {
             Button { UIPasteboard.general.string = message.text } label: { Label("复制", systemImage: "doc.on.doc") }
+            Button { selecting = true } label: { Label("选择文字", systemImage: "selection.pin.in.out") }
             Button { store.edit(message.id) } label: { Label("编辑并重发", systemImage: "pencil") }
+            Button { store.fork(from: message.id) } label: { Label("从这里分叉对话", systemImage: "arrow.triangle.branch") }
             Button(role: .destructive) { store.deleteFrom(message.id) } label: { Label("删除此条及之后", systemImage: "trash") }
         }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.text) }
+    }
+}
+
+// MARK: 助手回复（步骤时间线 + 正文）
+
+struct TurnView: View {
+    @Environment(AppStore.self) private var store
+    let msgs: [ChatMessage]
+    let isLastTurn: Bool
+    private let speaker = Speaker.shared
+    @State private var selecting = false
+    @State private var editing = false
+
+    private var streaming: Bool { isLastTurn && store.isStreaming }
+
+    private var blocks: [TBlock] {
+        var out: [TBlock] = []
+        var cur: [TStep] = []
+        func flush() { if !cur.isEmpty { out.append(.steps("s\(out.count)\(msgs[0].id)", cur)); cur = [] } }
+        for (mi, m) in msgs.enumerated() {
+            let split = ThinkSplit.split(m.text)
+            let think = m.reasoning.isEmpty ? split.think : m.reasoning
+            let body = store.applyRegex(split.body, user: false)
+            let live = streaming && mi == msgs.count - 1 && body.isEmpty && m.toolCalls.isEmpty && m.thinkSecs == 0
+            if !think.isEmpty { cur.append(.think(id: m.id, text: think, secs: m.thinkSecs, live: live)) }
+            if !body.isEmpty { flush(); out.append(.text("t\(m.id)", body)) }
+            for tc in m.toolCalls {
+                if tc.name == "browser" {
+                    if case .browse(var g)? = cur.last { g.append(tc); cur[cur.count - 1] = .browse(g) } else { cur.append(.browse([tc])) }
+                } else { cur.append(.tool(tc)) }
+            }
+            if !m.attachments.isEmpty || !m.sources.isEmpty || !m.translation.isEmpty { flush(); out.append(.extras(m)) }
+        }
+        flush()
+        return out
     }
 
-    private var assistantRow: some View {
-        let split = ThinkSplit.split(message.text)
-        let think = message.reasoning.isEmpty ? split.think : message.reasoning
-        let body = store.applyRegex(split.body, user: false)
-        let streamingThis = isLast && store.isStreaming
-        return VStack(alignment: .leading, spacing: 10) {
-            if !think.isEmpty { ReasoningView(text: think, streaming: streamingThis && body.isEmpty) }
-            ForEach(message.toolCalls) { ToolCallCard(call: $0) }
-            if body.isEmpty && message.toolCalls.isEmpty && message.attachments.isEmpty && think.isEmpty {
-                if store.searching && isLast {
-                    Label("正在联网搜索…", systemImage: "globe")
-                        .font(.system(size: 15)).foregroundStyle(Theme.secondary).symbolEffect(.pulse)
-                } else {
-                    TypingDots()
-                }
-            } else if !body.isEmpty {
-                MarkdownView(text: body)
-            }
-            if !message.attachments.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(message.attachments) { AttachmentChip(att: $0, size: 240) }
+    /// 用来复制 / 朗读 / 翻译的那条（最后一条有正文的）。
+    private var target: ChatMessage {
+        msgs.last(where: { !ThinkSplit.split($0.text).body.isEmpty }) ?? msgs[msgs.count - 1]
+    }
+    private var targetBody: String { store.applyRegex(ThinkSplit.split(target.text).body, user: false) }
+
+    private var waiting: Bool {
+        guard streaming, let l = msgs.last else { return false }
+        return l.text.isEmpty && l.reasoning.isEmpty && l.toolCalls.isEmpty && l.attachments.isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(blocks) { b in
+                switch b {
+                case .steps(_, let s): StepsCard(steps: s)
+                case .text(_, let t): MarkdownView(text: t)
+                case .extras(let m): extras(m)
                 }
             }
-            if !message.sources.isEmpty { SourcesView(sources: message.sources) }
-            if !message.translation.isEmpty {
-                Text(message.translation)
-                    .font(.system(size: 15)).foregroundStyle(Theme.secondary)
-                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .textSelection(.enabled)
+            if waiting {
+                if store.searching { Label("正在联网搜索…", systemImage: "globe").font(.system(size: 15)).foregroundStyle(Theme.secondary).symbolEffect(.pulse) }
+                else { TypingDots() }
             }
-            if store.prefs.showInfo, !message.info.isEmpty, !streamingThis {
-                Text(message.info).font(.system(size: 12)).foregroundStyle(Theme.secondary)
+            if !streaming, !blocks.isEmpty {
+                if store.prefs.showInfo, let info = msgs.last(where: { !$0.info.isEmpty })?.info {
+                    Text(info).font(.system(size: 11.5)).foregroundStyle(Theme.secondary)
+                }
+                if !targetBody.isEmpty || !target.attachments.isEmpty { actions }
             }
-            if !streamingThis && !(body.isEmpty && message.toolCalls.isEmpty && message.attachments.isEmpty) { actions(body) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(.snappy(duration: 0.3), value: blocks.count)
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: targetBody) }
+        .sheet(isPresented: $editing) { EditTextSheet(text: targetBody) { store.setText(target.id, $0) } }
     }
 
     @ViewBuilder
-    private func actions(_ body: String) -> some View {
-        HStack(spacing: 18) {
-            if !message.versions.isEmpty {
+    private func extras(_ m: ChatMessage) -> some View {
+        if !m.attachments.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { ForEach(m.attachments) { TappableChip(att: $0, size: 240) } }
+            }
+        }
+        if !m.sources.isEmpty { SourcesChip(sources: m.sources) }
+        if !m.translation.isEmpty {
+            Text(m.translation)
+                .font(.system(size: 15)).foregroundStyle(Theme.secondary)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .textSelection(.enabled)
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 20) {
+            if !target.versions.isEmpty {
                 HStack(spacing: 6) {
-                    Button { store.rotateVersion(message.id, forward: false) } label: { Image(systemName: "chevron.left") }
-                    Text("\(message.versions.count + 1) 个版本").font(.system(size: 12))
-                    Button { store.rotateVersion(message.id, forward: true) } label: { Image(systemName: "chevron.right") }
+                    Button { Haptic.select(); store.rotateVersion(target.id, forward: false) } label: { Image(systemName: "chevron.left") }
+                    Text("\(target.versions.count + 1) 个版本").font(.system(size: 12))
+                    Button { Haptic.select(); store.rotateVersion(target.id, forward: true) } label: { Image(systemName: "chevron.right") }
                 }
             }
-            Button { UIPasteboard.general.string = body; haptic() } label: { Image(systemName: "doc.on.doc") }
-            Button { haptic(); speaker.toggle(id: message.id, text: body, cloud: store.cloudTTS) } label: {
-                Image(systemName: speaker.speakingID == message.id ? "stop.circle" : "speaker.wave.2")
+            Button { UIPasteboard.general.string = targetBody; Haptic.success() } label: { Image(systemName: "doc.on.doc") }
+            Button { Haptic.tap(); speaker.toggle(id: target.id, text: targetBody, cloud: store.cloudTTS) } label: {
+                Image(systemName: speaker.speakingID == target.id ? "stop.circle" : "speaker.wave.2")
+                    .contentTransition(.symbolEffect(.replace))
             }
-            Button { haptic(); store.translate(message.id) } label: {
-                if store.translatingID == message.id { ProgressView().controlSize(.small) } else { Image(systemName: "character.bubble") }
+            Button { Haptic.tap(); store.translate(target.id) } label: {
+                if store.translatingID == target.id { ProgressView().controlSize(.small) } else { Image(systemName: "character.bubble") }
             }
-            if isLast {
-                Button { haptic(); store.regenerate() } label: { Image(systemName: "arrow.clockwise") }
+            if isLastTurn {
+                Button { Haptic.confirm(); store.regenerate() } label: { Image(systemName: "arrow.clockwise") }
             }
+            Menu {
+                Button { selecting = true } label: { Label("选择文字", systemImage: "selection.pin.in.out") }
+                ShareLink(item: targetBody) { Label("分享", systemImage: "square.and.arrow.up") }
+                Button { editing = true } label: { Label("编辑", systemImage: "pencil") }
+                Button { store.fork(from: target.id) } label: { Label("从这里分叉对话", systemImage: "arrow.triangle.branch") }
+                if isLastTurn {
+                    Button { store.clearContext() } label: { Label("清除上下文", systemImage: "scissors") }
+                }
+                Divider()
+                Button(role: .destructive) { store.deleteOne(target.id) } label: { Label("删除此条", systemImage: "trash") }
+            } label: { Image(systemName: "ellipsis") }
         }
         .font(.system(size: 15))
         .foregroundStyle(Theme.secondary)
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle(scale: 0.85))
     }
 }
