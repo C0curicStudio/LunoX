@@ -222,39 +222,4 @@ final class UsageLog {
             if let d = try? JSONEncoder().encode(snap) { try? d.write(to: url, options: [.atomic]) }
         }
     }
-
-    // MARK: 历史对话补录（只做一次）
-
-    /// 把升级前的对话消息当作“历史”请求补进来，让热力图一打开就有内容。
-    func backfill(_ conversations: [Conversation]) {
-        guard loaded, !UserDefaults.standard.bool(forKey: "usage.backfilled") else { return }
-        UserDefaults.standard.set(true, forKey: "usage.backfilled")
-        let cutoff = records.filter { $0.kind != "历史" }.map { $0.date }.min() ?? Date.distantFuture
-        var out: [UsageRecord] = []
-        for c in conversations {
-            for m in c.messages where m.role == .assistant && !m.hidden && m.date < cutoff {
-                guard !m.text.isEmpty || !m.toolCalls.isEmpty else { continue }
-                var r = UsageRecord()
-                r.date = m.date; r.kind = "历史"; r.provider = "历史对话"; r.model = "未记录"
-                r.convID = c.id; r.convTitle = c.title; r.tools = m.toolCalls.count
-                if let (i, o) = Self.parseInfo(m.info) {
-                    r.input = i; r.output = o
-                } else {
-                    r.output = Int(UsageProbe.weight(m.text + m.reasoning).rounded()); r.estimated = true
-                }
-                out.append(r)
-            }
-        }
-        guard !out.isEmpty else { return }
-        records = (records + out).sorted { $0.date < $1.date }
-        scheduleSave()
-    }
-
-    /// 解析消息上的“↑123 ↓456 tokens”。
-    nonisolated static func parseInfo(_ s: String) -> (Int, Int)? {
-        guard let a = s.range(of: "↑"), let b = s.range(of: "↓"), a.upperBound <= b.lowerBound else { return nil }
-        let i = Int(s[a.upperBound..<b.lowerBound].filter { $0.isNumber }) ?? 0
-        let o = Int(s[b.upperBound...].prefix(while: { $0.isNumber })) ?? 0
-        return (i, o)
-    }
 }

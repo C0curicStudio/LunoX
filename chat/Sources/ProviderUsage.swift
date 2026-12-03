@@ -103,10 +103,11 @@ enum ProviderQuota {
         } else if host == "api.x.ai" {
             throw Failure(message: "xAI 的用量接口需要团队管理密钥，普通 Key 查不到", unsupported: true)
         }
-        // 其余都当作中转站 / 自建网关：依次探测常见的余额接口
-        let root = relayRoot(p.baseURL)
-        guard !root.isEmpty else { throw Failure(message: "服务商地址为空", unsupported: true) }
-        return try await eachKey(keys) { try await relay(root, key: $0) }
+        // 其余（中转站、自建网关、各种兼容接口）：并发探测常见的余额接口，按返回结构自动识别
+        let roots = relayRoots(p.baseURL)
+        guard !roots.isEmpty else { throw Failure(message: "服务商地址为空", unsupported: true) }
+        let ck = "quota.probe." + p.id.uuidString
+        return try await eachKey(keys) { try await smart(roots, key: $0, cacheKey: ck) }
     }
 
     /// 多个 Key 时逐个查，行名前加 Key 序号。
@@ -133,10 +134,10 @@ enum ProviderQuota {
 
     // MARK: 工具
 
-    private static func get(_ url: String, key: String, headers: [String: String] = [:]) async throws -> [String: Any] {
+    private static func get(_ url: String, key: String, headers: [String: String] = [:], timeout: TimeInterval = 20) async throws -> [String: Any] {
         guard let u = URL(string: url) else { throw Failure(message: "地址无效") }
         var req = URLRequest(url: u)
-        req.timeoutInterval = 20
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
@@ -316,10 +317,8 @@ enum ProviderQuota {
         return QuotaRow(label: name, value: "\(Int(used.rounded())) / \(Int(limit.rounded()))", fraction: frac, note: resetNote(d))
     }
 
-    private static func kimiCode(host: String, key: String, headers: [String: String]) async throws -> Out {
-        let h = host == "api.kimi.ai" ? "api.kimi.ai" : "api.kimi.com"
-        let o = try await get("https://\(h)/coding/v1/usages", key: key, headers: headers)
-        var r = Out(vendor: "Kimi Code", source: "\(h)/coding/v1/usages")
+    private static func kimiOut(_ o: [String: Any]) -> Out? {
+        var r = Out(vendor: "Kimi Code", source: "")
         func label(_ d: [String: Any]) -> String? {
             for k in ["name", "title", "scope"] {
                 if let s = d[k] as? String, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(s.prefix(40)) }
@@ -336,7 +335,14 @@ enum ProviderQuota {
                 r.rows.append(row)
             }
         }
-        if r.rows.isEmpty { throw Failure(message: "返回里没有可识别的额度", unsupported: true) }
+        return r.rows.isEmpty ? nil : r
+    }
+
+    private static func kimiCode(host: String, key: String, headers: [String: String]) async throws -> Out {
+        let h = host == "api.kimi.ai" ? "api.kimi.ai" : "api.kimi.com"
+        let o = try await get("https://\(h)/coding/v1/usages", key: key, headers: headers)
+        guard var r = kimiOut(o) else { throw Failure(message: "返回里没有可识别的额度", unsupported: true) }
+        r.source = "\(h)/coding/v1/usages"
         return r
     }
 
@@ -401,31 +407,213 @@ enum ProviderQuota {
         return s
     }
 
-    private static func relay(_ root: String, key: String) async throws -> Out {
-        var errors: [Failure] = []
-        // Sub2API：GET /v1/usage，带 isValid 字段
+    private static func relayRoots(_ base: String) -> [String] {
+        let r = relayRoot(base)
+        guard !r.isEmpty, let u = URL(string: r), let scheme = u.scheme, let host = u.host else { return r.isEmpty ? [] : [r] }
+        var origin = scheme + "://" + host
+        if let port = u.port { origin += ":\(port)" }
+        return origin == r ? [r] : [r, origin]
+    }
+
+    // MARK: 智能识别：不看域名，看返回的 JSON 长什么样
+
+    private struct Probe {
+        let id: String
+        let path: String
+        let parse: ([String: Any]) -> Out?
+    }
+
+    /// 越靠前越精确；通用启发式放最后，只在前面都没认出来时才采用。
+    private static var probes: [Probe] {
+        [
+            Probe(id: "sub2api", path: "/v1/usage") { o in o["isValid"] is Bool ? ProviderQuota.sub2api(o) : nil },
+            Probe(id: "newapi", path: "/api/usage/token") { o in
+                guard let d = o["data"] as? [String: Any], d["total_granted"] != nil || d["total_available"] != nil else { return nil }
+                return ProviderQuota.newAPI(d)
+            },
+            Probe(id: "deepseek", path: "/user/balance") { o in ProviderQuota.shapeDeepseek(o) ?? ProviderQuota.generic(o) },
+            Probe(id: "moonshot", path: "/v1/users/me/balance") { o in ProviderQuota.shapeMoonshot(o) ?? ProviderQuota.generic(o) },
+            Probe(id: "silicon", path: "/v1/user/info") { o in ProviderQuota.shapeSilicon(o) ?? ProviderQuota.generic(o) },
+            Probe(id: "orcredits", path: "/api/v1/credits") { o in ProviderQuota.shapeORCredits(o) ?? ProviderQuota.generic(o) },
+            Probe(id: "orkey", path: "/api/v1/key") { o in ProviderQuota.shapeORKey(o) },
+            Probe(id: "kimi", path: "/coding/v1/usages") { o in ProviderQuota.kimiOut(o) },
+            Probe(id: "billing", path: "/v1/dashboard/billing/subscription") { o in ProviderQuota.openAIBilling(o, usage: nil) },
+            Probe(id: "g-credits", path: "/v1/credits") { o in ProviderQuota.generic(o) },
+            Probe(id: "g-balance", path: "/v1/balance") { o in ProviderQuota.generic(o) },
+            Probe(id: "g-ubalance", path: "/v1/user/balance") { o in ProviderQuota.generic(o) },
+            Probe(id: "g-abalance", path: "/v1/account/balance") { o in ProviderQuota.generic(o) },
+            Probe(id: "g-me", path: "/v1/me") { o in ProviderQuota.generic(o) },
+            Probe(id: "g-key", path: "/v1/key") { o in ProviderQuota.generic(o) },
+            Probe(id: "g-authkey", path: "/api/v1/auth/key") { o in ProviderQuota.generic(o) },
+        ]
+    }
+
+    private static func tryProbe(_ pr: Probe, root: String, key: String) async -> (Out?, Bool) {
         do {
-            let o = try await get(root + "/v1/usage", key: key)
-            if o["isValid"] is Bool { return sub2api(o) }
-        } catch let e as Failure { errors.append(e) }
-        // New API：GET /api/usage/token
-        do {
-            let o = try await get(root + "/api/usage/token", key: key)
-            if let d = o["data"] as? [String: Any], d["total_granted"] != nil || d["total_available"] != nil { return newAPI(d) }
-        } catch let e as Failure { errors.append(e) }
-        // OpenAI 兼容账单接口（One API / 旧版 New API 等）
-        do {
-            let sub = try await get(root + "/v1/dashboard/billing/subscription", key: key)
+            let o = try await get(root + pr.path, key: key, timeout: 8)
+            return (pr.parse(o), false)
+        } catch let e as Failure {
+            return (nil, e.denied)
+        } catch {
+            return (nil, false)
+        }
+    }
+
+    private static func smart(_ roots: [String], key: String, cacheKey: String) async throws -> Out {
+        let list = probes
+        let defaults = UserDefaults.standard
+        // 上次认出来的接口优先，通常一次请求就够
+        if let c = defaults.string(forKey: cacheKey) {
+            let parts = c.components(separatedBy: "|")
+            if parts.count == 2, let pr = list.first(where: { $0.id == parts[1] }) {
+                let r = await tryProbe(pr, root: parts[0], key: key)
+                if let out = r.0 { return await finish(out, pr, root: parts[0], key: key) }
+            }
+            defaults.removeObject(forKey: cacheKey)
+        }
+        struct Hit { var pi: Int; var ri: Int; var out: Out }
+        var hits: [Hit] = []
+        var denied = false
+        await withTaskGroup(of: (Int, Int, Out?, Bool).self) { g in
+            for (ri, root) in roots.enumerated() {
+                for (pi, pr) in list.enumerated() {
+                    g.addTask {
+                        let r = await tryProbe(pr, root: root, key: key)
+                        return (ri, pi, r.0, r.1)
+                    }
+                }
+            }
+            for await r in g {
+                if let o = r.2 { hits.append(Hit(pi: r.1, ri: r.0, out: o)) }
+                if r.3 { denied = true }
+            }
+        }
+        let ordered = hits.sorted { ($0.pi, $0.ri) < ($1.pi, $1.ri) }
+        guard let best = ordered.first else {
+            if denied { throw Failure(message: "这个 Key 没有查询余额的权限（服务商拒绝了请求）", denied: true) }
+            throw Failure(message: "没有识别到这家的余额接口（已试 \(list.count) 种常见接口），用量以下方的请求记录为准", unsupported: true)
+        }
+        let pr = list[best.pi]
+        defaults.set(roots[best.ri] + "|" + pr.id, forKey: cacheKey)
+        return await finish(best.out, pr, root: roots[best.ri], key: key)
+    }
+
+    private static func finish(_ out: Out, _ pr: Probe, root: String, key: String) async -> Out {
+        var o = out
+        if pr.id == "billing" {
             let end = ymd(Date().addingTimeInterval(86400))
             let begin = ymd(Date().addingTimeInterval(-90 * 86400))
-            let use = try? await get(root + "/v1/dashboard/billing/usage?start_date=\(begin)&end_date=\(end)", key: key)
-            if let out = openAIBilling(sub, usage: use) { return out }
-        } catch let e as Failure { errors.append(e) }
-
-        if errors.contains(where: { $0.denied }), errors.allSatisfy({ $0.denied || $0.unsupported }) {
-            throw Failure(message: "这个 Key 没有查询余额的权限（中转站拒绝了请求）", denied: true)
+            let sub = try? await get(root + pr.path, key: key, timeout: 8)
+            let use = try? await get(root + "/v1/dashboard/billing/usage?start_date=\(begin)&end_date=\(end)", key: key, timeout: 8)
+            if let s = sub, let b = openAIBilling(s, usage: use) { o = b }
         }
-        throw Failure(message: "这个中转站没有公开的余额接口（已试 /v1/usage、/api/usage/token、/v1/dashboard/billing）", unsupported: true)
+        o.source = pr.path
+        return o
+    }
+
+    // MARK: 按返回结构识别
+
+    private static func shapeDeepseek(_ o: [String: Any]) -> Out? {
+        guard let infos = o["balance_infos"] as? [[String: Any]] else { return nil }
+        var r = Out(vendor: "DeepSeek 格式", source: "")
+        for b in infos {
+            let cur = (b["currency"] as? String) ?? ""
+            guard let total = num(b["total_balance"]) else { continue }
+            r.rows.append(QuotaRow(label: "账户余额", value: money(total, cur)))
+        }
+        return r.rows.isEmpty ? nil : r
+    }
+
+    private static func shapeMoonshot(_ o: [String: Any]) -> Out? {
+        let d = (o["data"] as? [String: Any]) ?? o
+        guard let avail = num(d["available_balance"]) else { return nil }
+        var r = Out(vendor: "Moonshot 格式", source: "")
+        r.rows.append(QuotaRow(label: "可用余额", value: money(avail, "")))
+        if let v = num(d["voucher_balance"]) { r.rows.append(QuotaRow(label: "代金券", value: money(v, ""))) }
+        if let c = num(d["cash_balance"]) { r.rows.append(QuotaRow(label: "现金余额", value: money(c, ""))) }
+        return r
+    }
+
+    private static func shapeSilicon(_ o: [String: Any]) -> Out? {
+        let d = (o["data"] as? [String: Any]) ?? o
+        guard let total = num(d["totalBalance"]) else { return nil }
+        var r = Out(vendor: "硅基流动格式", source: "")
+        r.rows.append(QuotaRow(label: "总余额", value: money(total, "")))
+        if let c = num(d["chargeBalance"]) { r.rows.append(QuotaRow(label: "充值余额", value: money(c, ""))) }
+        if let g = num(d["balance"]) { r.rows.append(QuotaRow(label: "赠送余额", value: money(g, ""))) }
+        return r
+    }
+
+    private static func shapeORCredits(_ o: [String: Any]) -> Out? {
+        guard let d = o["data"] as? [String: Any], let total = num(d["total_credits"]), let used = num(d["total_usage"]) else { return nil }
+        var r = Out(vendor: "OpenRouter 格式", source: "")
+        r.rows.append(QuotaRow(label: "账户余额", value: money(total - used, "USD"),
+                               fraction: total > 0 ? min(1, max(0, used / total)) : nil,
+                               note: "累计充值 \(money(total, "USD")) · 已用 \(money(used, "USD"))"))
+        return r
+    }
+
+    private static func shapeORKey(_ o: [String: Any]) -> Out? {
+        guard let d = o["data"] as? [String: Any], d["usage"] != nil, d["limit"] != nil || d["limit_remaining"] != nil || d["label"] != nil else { return nil }
+        var r = Out(vendor: "OpenRouter 格式", source: "")
+        if let limit = num(d["limit"]) {
+            let remain = num(d["limit_remaining"]) ?? 0
+            r.rows.append(QuotaRow(label: "这个 Key 的额度", value: "剩 " + money(remain, "USD"),
+                                   fraction: limit > 0 ? min(1, max(0, 1 - remain / limit)) : nil,
+                                   note: "上限 \(money(limit, "USD"))"))
+        } else {
+            r.rows.append(QuotaRow(label: "这个 Key 的额度", value: "不限"))
+        }
+        if let v = num(d["usage"]) { r.rows.append(QuotaRow(label: "累计已用", value: money(v, "USD"))) }
+        if let v = num(d["usage_daily"]) { r.rows.append(QuotaRow(label: "今日已用", value: money(v, "USD"))) }
+        if let v = num(d["usage_monthly"]) { r.rows.append(QuotaRow(label: "本月已用", value: money(v, "USD"))) }
+        return r
+    }
+
+    /// 兜底：在返回的 JSON 里按字段名找“剩余 / 总额 / 已用”。
+    private static func generic(_ o: [String: Any]) -> Out? {
+        struct Item { var key: String; var depth: Int; var val: Double }
+        var items: [Item] = []
+        var currency = ""
+        func walk(_ v: [String: Any], _ depth: Int) {
+            if depth > 3 { return }
+            if currency.isEmpty, let c = v["currency"] as? String, !c.isEmpty { currency = c.uppercased() }
+            for (k, x) in v {
+                let nk = k.lowercased().replacingOccurrences(of: "_", with: "").replacingOccurrences(of: "-", with: "")
+                if let d = x as? [String: Any] {
+                    if nk.contains("rate") || nk.contains("window") || nk.contains("model") { continue }
+                    walk(d, depth + 1)
+                } else if let n = num(x), x is String || x is NSNumber {
+                    items.append(Item(key: nk, depth: depth, val: n))
+                }
+            }
+        }
+        walk(o, 0)
+        func pick(_ names: Set<String>) -> Double? {
+            items.filter { names.contains($0.key) }.sorted { $0.depth < $1.depth }.first?.val
+        }
+        let remainNames: Set<String> = ["balance", "remaining", "available", "availablebalance", "totalavailable", "remainquota",
+                                        "quotaremaining", "leftquota", "remain", "totalbalance", "creditbalance", "credits",
+                                        "availablecredits", "limitremaining", "remainingquota", "remainingbalance", "remainingcredits"]
+        let totalNames: Set<String> = ["total", "limit", "totalgranted", "granted", "totalcredits", "hardlimitusd", "quota",
+                                       "totalquota", "totalamount", "grantedamount"]
+        let usedNames: Set<String> = ["used", "usage", "totalused", "totalusage", "consumed", "spent", "usedquota", "usedamount",
+                                      "totalcost", "cost", "usagetotal"]
+        let total = pick(totalNames), used = pick(usedNames)
+        var remain = pick(remainNames)
+        if remain == nil, let t = total, let u = used, t > 0, t >= u { remain = t - u }
+        guard let rem = remain else { return nil }
+        func fmt(_ v: Double) -> String {
+            if v >= 100_000_000 { return "不限" }
+            return currency.isEmpty ? String(format: "%.2f", v) : money(v, currency)
+        }
+        var frac: Double? = nil
+        if let t = total, t > 0, t < 100_000_000, let u = used { frac = min(1, max(0, u / t)) }
+        var r = Out(vendor: "智能识别", source: "")
+        r.rows.append(QuotaRow(label: "剩余", value: fmt(rem), fraction: frac, note: currency.isEmpty ? "单位以服务商为准" : ""))
+        if let t = total { r.rows.append(QuotaRow(label: "总额度", value: fmt(t))) }
+        if let u = used { r.rows.append(QuotaRow(label: "已用", value: fmt(u))) }
+        return r
     }
 
     private static func sub2api(_ o: [String: Any]) -> Out {

@@ -251,7 +251,6 @@ struct UsageView: View {
         } message: { Text("只清除用量统计，不影响聊天记录。") }
         .task {
             await log.load()
-            log.backfill(store.conversations)
             recompute()
             await quota.refresh(store.providers)
         }
@@ -468,7 +467,7 @@ struct UsageView: View {
     }
 
     private var footer: some View {
-        Text("token 数优先取服务商返回的用量；服务商没有返回时按字数估算，明细里会标“估算”。升级前的聊天按消息补录为“历史”。额度来自各服务商的查询接口，查不到的会注明原因。")
+        Text("token 数优先取服务商返回的用量；服务商没有返回时按字数估算，明细里会标“估算”。额度会自动识别各家的查询接口（官方、中转站、自定义 API 都行），识别不了的会注明原因。")
             .font(.system(size: 12)).foregroundStyle(Theme.secondary)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
     }
@@ -595,8 +594,11 @@ struct QuotaCard: View {
         if let i = info {
             switch i.status {
             case .ok:
-                VStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(i.rows) { row in QuotaRowView(row: row) }
+                    if !i.source.isEmpty {
+                        Text("来源 \(i.source)").font(.system(size: 10)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    }
                 }
             case .unsupported:
                 Label(i.message.isEmpty ? "这个服务商不提供额度查询" : i.message, systemImage: "info.circle")
