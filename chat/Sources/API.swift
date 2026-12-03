@@ -93,8 +93,31 @@ enum ChatAPI {
 
     // MARK: 入口
 
+    /// 对外入口：转发原始流，同时计量并写入用量记录。
     static func stream(provider: Provider, model: String, system: String?, messages: [ChatMessage],
-                       tools: [[String: Any]] = [], params: GenParams = GenParams()) -> AsyncThrowingStream<Event, Error> {
+                       tools: [[String: Any]] = [], params: GenParams = GenParams(),
+                       usage tag: UsageTag = UsageTag(kind: "其他")) -> AsyncThrowingStream<Event, Error> {
+        AsyncThrowingStream { cont in
+            let work = Task {
+                let meter = UsageMeter(provider: provider, model: model, tag: tag, system: system, messages: messages)
+                do {
+                    for try await ev in rawStream(provider: provider, model: model, system: system, messages: messages, tools: tools, params: params) {
+                        meter.see(ev)
+                        cont.yield(ev)
+                    }
+                    meter.finish(error: nil, cancelled: Task.isCancelled)
+                    cont.finish()
+                } catch {
+                    meter.finish(error: error, cancelled: Task.isCancelled || UsageProbe.isCancel(error))
+                    cont.finish(throwing: error)
+                }
+            }
+            cont.onTermination = { _ in work.cancel() }
+        }
+    }
+
+    private static func rawStream(provider: Provider, model: String, system: String?, messages: [ChatMessage],
+                                  tools: [[String: Any]], params: GenParams) -> AsyncThrowingStream<Event, Error> {
         AsyncThrowingStream { cont in
             let work = Task {
                 do {
@@ -118,10 +141,10 @@ enum ChatAPI {
     }
 
     /// 一次性生成（翻译、自动标题等）。
-    static func complete(provider: Provider, model: String, system: String?, prompt: String) async throws -> String {
+    static func complete(provider: Provider, model: String, system: String?, prompt: String, kind: String = "其他") async throws -> String {
         var out = ""
         let m = ChatMessage(role: .user, text: prompt)
-        for try await ev in stream(provider: provider, model: model, system: system, messages: [m]) {
+        for try await ev in stream(provider: provider, model: model, system: system, messages: [m], usage: UsageTag(kind: kind)) {
             if case .text(let t) = ev { out += t }
         }
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -498,6 +521,10 @@ enum ChatAPI {
     // MARK: 图片生成 / 语音合成（OpenAI 兼容）
 
     static func generateImage(provider p: Provider, prompt: String) async throws -> Data {
+        try await UsageProbe.timed(p, model: p.imageModel, kind: "图像") { try await generateImageRaw(provider: p, prompt: prompt) }
+    }
+
+    private static func generateImageRaw(provider p: Provider, prompt: String) async throws -> Data {
         guard !p.imageModel.isEmpty, let url = endpoint(p.baseURL, "/images/generations") else {
             throw APIError(message: "请先在服务商设置里填写“绘图模型”")
         }
@@ -520,6 +547,10 @@ enum ChatAPI {
     }
 
     static func speech(provider p: Provider, model: String, voice: String, text: String) async throws -> Data {
+        try await UsageProbe.timed(p, model: model, kind: "语音合成") { try await speechRaw(provider: p, model: model, voice: voice, text: text) }
+    }
+
+    private static func speechRaw(provider p: Provider, model: String, voice: String, text: String) async throws -> Data {
         guard let url = endpoint(p.baseURL, "/audio/speech") else { throw APIError(message: "服务商地址无效") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"; req.timeoutInterval = 60
@@ -534,6 +565,10 @@ enum ChatAPI {
     }
 
     static func transcribe(provider p: Provider, model: String, audio: Data) async throws -> String {
+        try await UsageProbe.timed(p, model: model, kind: "语音识别") { try await transcribeRaw(provider: p, model: model, audio: audio) }
+    }
+
+    private static func transcribeRaw(provider p: Provider, model: String, audio: Data) async throws -> String {
         guard let url = endpoint(p.baseURL, "/audio/transcriptions") else { throw APIError(message: "服务商地址无效") }
         let boundary = "luno-\(UUID().uuidString)"
         var req = URLRequest(url: url)

@@ -101,6 +101,7 @@ final class AppStore {
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.flushNow()
+                UsageLog.shared.writeNow()
                 if self?.isStreaming != true { await LocalLLM.shared.unload() }
             }
         }
@@ -355,7 +356,7 @@ final class AppStore {
         translatingID = mid
         Task {
             let out = try? await ChatAPI.complete(provider: p, model: md, system: nil,
-                prompt: "把下面的内容翻译成中文（如果已经是中文，就翻译成英文）。只输出译文，不要解释。\n\n\(m.text)")
+                prompt: "把下面的内容翻译成中文（如果已经是中文，就翻译成英文）。只输出译文，不要解释。\n\n\(m.text)", kind: "翻译")
             self.mutate(id) { cc in
                 if let i = cc.messages.firstIndex(where: { $0.id == mid }) { cc.messages[i].translation = out ?? "翻译失败" }
             }
@@ -420,6 +421,7 @@ final class AppStore {
         let remoteModel = effectiveModel
         guard local != nil || (remote != nil && remoteModel != nil),
               let conv = conversations.first(where: { $0.id == id }) else { return }
+        let convTitle = conv.title
         var lparams = local?.params ?? localParams
         let ltemplate = local?.chatTemplate
         if let t = preset?.temperature { lparams.temperature = t }
@@ -501,11 +503,19 @@ final class AppStore {
                 do {
                     let stream: AsyncThrowingStream<ChatAPI.Event, Error>
                     if let lm = local {
+                        let localIn = Int(payload.reduce(UsageProbe.weight(system)) { $0 + UsageProbe.weight($1.text) + 4 }.rounded())
+                        let localName = lm.name, localTitle = convTitle
                         let ls = LocalLLM.shared.stream(path: lm.url.path, params: lparamsFinal, template: ltemplate, system: system, messages: payload) { stats in
                             Task { @MainActor in
                                 self.mutate(id) { c in
                                     if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = stats.summary }
                                 }
+                                var r = UsageRecord()
+                                r.date = Date().addingTimeInterval(-stats.seconds)
+                                r.provider = "本地模型"; r.model = localName; r.local = true
+                                r.input = localIn; r.output = stats.tokens; r.estimated = true
+                                r.ms = Int(stats.seconds * 1000); r.convID = id; r.convTitle = localTitle
+                                UsageLog.shared.add(r)
                             }
                         }
                         stream = AsyncThrowingStream { cont in
@@ -518,7 +528,8 @@ final class AppStore {
                             cont.onTermination = { _ in t.cancel() }
                         }
                     } else {
-                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gp)
+                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gp,
+                                                usage: UsageTag(kind: "对话", convID: id, convTitle: convTitle))
                     }
                     for try await ev in stream {
                         switch ev {
@@ -610,7 +621,7 @@ final class AppStore {
               let a = c.messages.last(where: { $0.role == .assistant && !$0.text.isEmpty }) else { return }
         Task {
             let t = try? await ChatAPI.complete(provider: p, model: m, system: "用不超过 12 个字概括对话主题。只输出标题本身，不要标点和引号。",
-                                                prompt: "用户：\(u.text.prefix(300))\n助手：\(a.text.prefix(300))")
+                                                prompt: "用户：\(u.text.prefix(300))\n助手：\(a.text.prefix(300))", kind: "标题")
             if let t, !t.isEmpty { self.mutate(id) { $0.title = String(t.prefix(30)) }; self.save() }
         }
     }

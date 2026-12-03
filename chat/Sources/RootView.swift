@@ -61,10 +61,15 @@ struct RootView: View {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 Haptic.prepare()
                 if store.prefs.launchBrowserWarm { WebPrewarm.warm() }
+                // 用量记录和服务商额度：启动稍后静默加载 / 刷新，打开用量页时就是现成的
+                await UsageLog.shared.load()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                QuotaCenter.shared.autoRefresh(store.providers)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             if let a = PendingAction.take() { store.handleAction(a) }
+            QuotaCenter.shared.autoRefresh(store.providers)
         }
         .overlay {
             if store.showBrowser {

@@ -1,0 +1,551 @@
+import Foundation
+import Observation
+
+// 服务商额度 / 余额：用户连接的服务商（含中转站）都会自动去问一遍，问不到就如实写“不支持”。
+
+struct QuotaRow: Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var label: String
+    var value: String
+    /// 已用比例 0...1，用来画进度条
+    var fraction: Double? = nil
+    var note: String = ""
+}
+
+struct QuotaInfo: Identifiable, Sendable {
+    enum Status: Sendable { case idle, ok, unsupported, failed }
+    var id: UUID
+    var name: String
+    var vendor = ""
+    var status: Status = .idle
+    var message = ""
+    var plan = ""
+    var rows: [QuotaRow] = []
+    var source = ""
+    var updated: Date?
+    var loading = false
+}
+
+enum ProviderQuota {
+    struct Failure: Error {
+        var message: String
+        var unsupported = false
+        var denied = false
+    }
+
+    private struct Out {
+        var vendor = ""
+        var rows: [QuotaRow] = []
+        var plan = ""
+        var source = ""
+    }
+
+    // MARK: 入口
+
+    static func fetch(_ p0: Provider) async -> QuotaInfo {
+        var info = QuotaInfo(id: p0.id, name: p0.name.isEmpty ? "未命名" : p0.name)
+        info.updated = Date()
+        do {
+            let p = try await OAuthService.shared.resolve(p0)
+            let out = try await dispatch(p)
+            info.vendor = out.vendor; info.rows = out.rows; info.plan = out.plan; info.source = out.source
+            info.status = out.rows.isEmpty ? .unsupported : .ok
+            if out.rows.isEmpty { info.message = "返回里没有可用的额度信息" }
+        } catch let e as Failure {
+            info.status = e.unsupported ? .unsupported : .failed
+            info.message = e.message
+        } catch {
+            info.status = .failed
+            info.message = error.localizedDescription
+        }
+        return info
+    }
+
+    private static func hostOf(_ p: Provider) -> String {
+        let raw = p.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let h = URL(string: raw)?.host?.lowercased(), !h.isEmpty { return h }
+        switch p.kind {
+        case .openai: return "api.openai.com"
+        case .anthropic: return "api.anthropic.com"
+        case .gemini: return "generativelanguage.googleapis.com"
+        }
+    }
+
+    private static func dispatch(_ p: Provider) async throws -> Out {
+        if let k = p.oauth {
+            switch k {
+            case .chatgpt: return try await chatgpt(p)
+            case .kimi: return try await kimiCode(host: "api.kimi.com", key: p.creds?.accessToken ?? "", headers: p.oauthHeaders)
+            case .grok: throw Failure(message: "xAI 账号额度没有公开的查询接口", unsupported: true)
+            }
+        }
+        let keys = p.keys
+        guard !keys.isEmpty else { throw Failure(message: "还没有填写 Key", unsupported: true) }
+        let host = hostOf(p)
+        if host.hasSuffix("deepseek.com") {
+            return try await eachKey(keys) { try await deepseek($0) }
+        } else if host.contains("moonshot") {
+            let intl = host.hasSuffix(".ai")
+            return try await eachKey(keys) { try await moonshot($0, intl: intl) }
+        } else if host.contains("siliconflow") {
+            let intl = host.hasSuffix(".com")
+            return try await eachKey(keys) { try await siliconflow($0, intl: intl) }
+        } else if host == "openrouter.ai" {
+            return try await eachKey(keys) { try await openrouter($0) }
+        } else if host == "api.kimi.com" || host == "api.kimi.ai" {
+            return try await eachKey(keys) { try await kimiCode(host: host, key: $0, headers: [:]) }
+        } else if host == "api.openai.com" {
+            return try await eachKey(keys) { try await openaiOfficial($0) }
+        } else if host == "api.anthropic.com" {
+            throw Failure(message: "Anthropic 官方没有按 Key 查询余额的接口，用量以下方的请求记录为准", unsupported: true)
+        } else if host == "generativelanguage.googleapis.com" {
+            throw Failure(message: "Google 官方没有按 Key 查询余额的接口，用量以下方的请求记录为准", unsupported: true)
+        } else if host == "api.x.ai" {
+            throw Failure(message: "xAI 的用量接口需要团队管理密钥，普通 Key 查不到", unsupported: true)
+        }
+        // 其余都当作中转站 / 自建网关：依次探测常见的余额接口
+        let root = relayRoot(p.baseURL)
+        guard !root.isEmpty else { throw Failure(message: "服务商地址为空", unsupported: true) }
+        return try await eachKey(keys) { try await relay(root, key: $0) }
+    }
+
+    /// 多个 Key 时逐个查，行名前加 Key 序号。
+    private static func eachKey(_ keys: [String], _ f: (String) async throws -> Out) async throws -> Out {
+        var merged = Out()
+        var firstError: Error?
+        let list = Array(keys.prefix(5))
+        for (i, k) in list.enumerated() {
+            do {
+                let r = try await f(k)
+                if merged.vendor.isEmpty { merged.vendor = r.vendor; merged.source = r.source; merged.plan = r.plan }
+                let tag = list.count > 1 ? "Key \(i + 1) · " : ""
+                let rows = r.rows.map { (x: QuotaRow) -> QuotaRow in
+                    var y = x; y.label = tag + x.label; return y
+                }
+                merged.rows.append(contentsOf: rows)
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+        if merged.rows.isEmpty, let e = firstError { throw e }
+        return merged
+    }
+
+    // MARK: 工具
+
+    private static func get(_ url: String, key: String, headers: [String: String] = [:]) async throws -> [String: Any] {
+        guard let u = URL(string: url) else { throw Failure(message: "地址无效") }
+        var req = URLRequest(url: u)
+        req.timeoutInterval = 20
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            let denied = code == 401 || code == 403
+            throw Failure(message: denied ? "这个 Key 没有查询权限（HTTP \(code)）" : "HTTP \(code)",
+                          unsupported: code == 404 || code == 405, denied: denied)
+        }
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw Failure(message: "返回内容不是 JSON", unsupported: true)
+        }
+        return obj
+    }
+
+    static func num(_ v: Any?) -> Double? {
+        switch v {
+        case let d as Double: return d
+        case let i as Int: return Double(i)
+        case let s as String: return Double(s.trimmingCharacters(in: .whitespaces))
+        case let n as NSNumber: return n.doubleValue
+        default: return nil
+        }
+    }
+
+    static func money(_ v: Double, _ cur: String) -> String {
+        let table: [String: String] = ["CNY": "¥", "RMB": "¥", "USD": "$", "EUR": "€"]
+        let sym = table[cur.uppercased()] ?? (cur.isEmpty ? "" : cur + " ")
+        return sym + String(format: "%.2f", v)
+    }
+
+    static func after(_ s: Double) -> String {
+        if s <= 0 { return "即将重置" }
+        let m = Int(s / 60)
+        if m < 60 { return "\(max(m, 1)) 分钟后重置" }
+        let h = m / 60
+        if h < 48 {
+            let rest = m % 60 > 0 ? " \(m % 60) 分" : ""
+            return "\(h) 小时\(rest)后重置"
+        }
+        return "\(h / 24) 天后重置"
+    }
+
+    static func windowName(_ secs: Double) -> String {
+        let s = Int(secs)
+        if s == 604_800 { return "每周额度" }
+        if s > 0, s % 86400 == 0 { return "\(s / 86400) 天额度" }
+        if s > 0, s % 3600 == 0 { return "\(s / 3600) 小时额度" }
+        if s > 0 { return "\(max(s / 60, 1)) 分钟额度" }
+        return "额度"
+    }
+
+    private static func parseDate(_ s: String) -> Date? {
+        let a = ISO8601DateFormatter()
+        a.formatOptions = [.withInternetDateTime]
+        if let d = a.date(from: s) { return d }
+        let b = ISO8601DateFormatter()
+        b.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return b.date(from: s)
+    }
+
+    private static func resetNote(_ d: [String: Any]) -> String {
+        for k in ["reset_at", "resetAt", "reset_time", "resetTime"] {
+            guard let v = d[k] else { continue }
+            if let n = num(v), !(v is String) {
+                let t = n > 1e11 ? n / 1000 : n
+                return after(Date(timeIntervalSince1970: t).timeIntervalSinceNow)
+            }
+            if let s = v as? String, let dt = parseDate(s) { return after(dt.timeIntervalSinceNow) }
+        }
+        for k in ["reset_after_seconds", "reset_in", "resetIn", "ttl"] {
+            if let n = num(d[k]) { return after(n) }
+        }
+        return ""
+    }
+
+    private static func ymd(_ d: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: d)
+    }
+
+    // MARK: 各家
+
+    private static func deepseek(_ key: String) async throws -> Out {
+        let o = try await get("https://api.deepseek.com/user/balance", key: key)
+        var r = Out(vendor: "DeepSeek", source: "api.deepseek.com/user/balance")
+        for b in (o["balance_infos"] as? [[String: Any]]) ?? [] {
+            let cur = (b["currency"] as? String) ?? ""
+            guard let total = num(b["total_balance"]) else { continue }
+            var note = ""
+            if let g = num(b["granted_balance"]), let t = num(b["topped_up_balance"]) {
+                note = "充值 \(money(t, cur)) · 赠送 \(money(g, cur))"
+            }
+            r.rows.append(QuotaRow(label: "账户余额", value: money(total, cur), note: note))
+        }
+        if (o["is_available"] as? Bool) == false { r.rows.append(QuotaRow(label: "状态", value: "余额不足，暂时无法调用")) }
+        if r.rows.isEmpty { throw Failure(message: "返回里没有余额信息", unsupported: true) }
+        return r
+    }
+
+    private static func moonshot(_ key: String, intl: Bool) async throws -> Out {
+        let base = intl ? "https://api.moonshot.ai" : "https://api.moonshot.cn"
+        let o = try await get(base + "/v1/users/me/balance", key: key)
+        let d = (o["data"] as? [String: Any]) ?? o
+        let cur = intl ? "USD" : "CNY"
+        guard let avail = num(d["available_balance"]) else { throw Failure(message: "返回里没有余额信息", unsupported: true) }
+        var r = Out(vendor: "Moonshot", source: "/v1/users/me/balance")
+        r.rows.append(QuotaRow(label: "可用余额", value: money(avail, cur)))
+        if let v = num(d["voucher_balance"]) { r.rows.append(QuotaRow(label: "代金券", value: money(v, cur))) }
+        if let c = num(d["cash_balance"]) { r.rows.append(QuotaRow(label: "现金余额", value: money(c, cur))) }
+        return r
+    }
+
+    private static func siliconflow(_ key: String, intl: Bool) async throws -> Out {
+        let base = intl ? "https://api.siliconflow.com" : "https://api.siliconflow.cn"
+        let o = try await get(base + "/v1/user/info", key: key)
+        let d = (o["data"] as? [String: Any]) ?? o
+        let cur = intl ? "USD" : "CNY"
+        guard let total = num(d["totalBalance"]) else { throw Failure(message: "返回里没有余额信息", unsupported: true) }
+        var r = Out(vendor: "硅基流动", source: "/v1/user/info")
+        r.rows.append(QuotaRow(label: "总余额", value: money(total, cur)))
+        if let c = num(d["chargeBalance"]) { r.rows.append(QuotaRow(label: "充值余额", value: money(c, cur))) }
+        if let g = num(d["balance"]) { r.rows.append(QuotaRow(label: "赠送余额", value: money(g, cur))) }
+        return r
+    }
+
+    private static func openrouter(_ key: String) async throws -> Out {
+        var firstErr: Error?
+        var keyData: [String: Any] = [:]
+        var credData: [String: Any] = [:]
+        do {
+            let o = try await get("https://openrouter.ai/api/v1/key", key: key)
+            keyData = (o["data"] as? [String: Any]) ?? [:]
+        } catch { firstErr = error }
+        do {
+            let o = try await get("https://openrouter.ai/api/v1/credits", key: key)
+            credData = (o["data"] as? [String: Any]) ?? [:]
+        } catch { if firstErr == nil { firstErr = error } }
+        var r = Out(vendor: "OpenRouter", source: "/api/v1/key · /api/v1/credits")
+        if let total = num(credData["total_credits"]), let used = num(credData["total_usage"]) {
+            r.rows.append(QuotaRow(label: "账户余额", value: money(total - used, "USD"),
+                                   fraction: total > 0 ? min(1, max(0, used / total)) : nil,
+                                   note: "累计充值 \(money(total, "USD")) · 已用 \(money(used, "USD"))"))
+        }
+        if !keyData.isEmpty {
+            if let limit = num(keyData["limit"]) {
+                let remain = num(keyData["limit_remaining"]) ?? 0
+                r.rows.append(QuotaRow(label: "这个 Key 的额度", value: "剩 " + money(remain, "USD"),
+                                       fraction: limit > 0 ? min(1, max(0, 1 - remain / limit)) : nil,
+                                       note: "上限 \(money(limit, "USD"))"))
+            }
+            if let v = num(keyData["usage_daily"]) { r.rows.append(QuotaRow(label: "今日已用", value: money(v, "USD"))) }
+            if let v = num(keyData["usage_weekly"]) { r.rows.append(QuotaRow(label: "本周已用", value: money(v, "USD"))) }
+            if let v = num(keyData["usage_monthly"]) { r.rows.append(QuotaRow(label: "本月已用", value: money(v, "USD"))) }
+        }
+        if r.rows.isEmpty, let e = firstErr { throw e }
+        return r
+    }
+
+    private static func kimiRow(_ d: [String: Any], label: String?, window: [String: Any]?, fallback: String) -> QuotaRow? {
+        guard let limit = num(d["limit"]), limit > 0 else { return nil }
+        var used = 0.0
+        if let u = num(d["used"]) { used = u } else if let rem = num(d["remaining"]) { used = limit - rem } else { return nil }
+        var name = label ?? ""
+        if name.isEmpty, let w = window, let dur = num(w["duration"]) {
+            let unit = ((w["timeUnit"] as? String) ?? "").uppercased()
+            var secs = dur * 60
+            if unit.contains("HOUR") { secs = dur * 3600 }
+            else if unit.contains("DAY") { secs = dur * 86400 }
+            else if unit.contains("SECOND") { secs = dur }
+            name = windowName(secs)
+        }
+        if name.isEmpty { name = fallback }
+        let frac = min(1, max(0, used / limit))
+        return QuotaRow(label: name, value: "\(Int(used.rounded())) / \(Int(limit.rounded()))", fraction: frac, note: resetNote(d))
+    }
+
+    private static func kimiCode(host: String, key: String, headers: [String: String]) async throws -> Out {
+        let h = host == "api.kimi.ai" ? "api.kimi.ai" : "api.kimi.com"
+        let o = try await get("https://\(h)/coding/v1/usages", key: key, headers: headers)
+        var r = Out(vendor: "Kimi Code", source: "\(h)/coding/v1/usages")
+        func label(_ d: [String: Any]) -> String? {
+            for k in ["name", "title", "scope"] {
+                if let s = d[k] as? String, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(s.prefix(40)) }
+            }
+            return nil
+        }
+        if let u = o["usage"] as? [String: Any], let row = kimiRow(u, label: label(u), window: nil, fallback: "每周额度") {
+            r.rows.append(row)
+        }
+        for (i, el) in ((o["limits"] as? [Any]) ?? []).enumerated() {
+            guard let item = el as? [String: Any] else { continue }
+            let detail = (item["detail"] as? [String: Any]) ?? item
+            if let row = kimiRow(detail, label: label(item) ?? label(detail), window: item["window"] as? [String: Any], fallback: "额度 \(i + 1)") {
+                r.rows.append(row)
+            }
+        }
+        if r.rows.isEmpty { throw Failure(message: "返回里没有可识别的额度", unsupported: true) }
+        return r
+    }
+
+    private static func windowRows(_ rl: [String: Any], prefix: String) -> [QuotaRow] {
+        var rows: [QuotaRow] = []
+        for key in ["primary_window", "secondary_window"] {
+            guard let w = rl[key] as? [String: Any], let used = num(w["used_percent"]) else { continue }
+            let secs = num(w["limit_window_seconds"]) ?? 0
+            let name = secs > 0 ? windowName(secs) : (key == "primary_window" ? "短期额度" : "长期额度")
+            rows.append(QuotaRow(label: prefix + name, value: "已用 \(Int(used.rounded()))%",
+                                 fraction: min(1, max(0, used / 100)), note: resetNote(w)))
+        }
+        if (rl["limit_reached"] as? Bool) == true { rows.append(QuotaRow(label: prefix + "状态", value: "已达上限")) }
+        return rows
+    }
+
+    private static func chatgpt(_ p: Provider) async throws -> Out {
+        let o = try await get("https://chatgpt.com/backend-api/wham/usage", key: p.creds?.accessToken ?? "", headers: p.oauthHeaders)
+        var r = Out(vendor: "ChatGPT", source: "chatgpt.com/backend-api/wham/usage")
+        if let plan = o["plan_type"] as? String { r.plan = plan }
+        if let rl = o["rate_limit"] as? [String: Any] { r.rows += windowRows(rl, prefix: "") }
+        for extra in (o["additional_rate_limits"] as? [[String: Any]]) ?? [] {
+            guard let name = extra["limit_name"] as? String, !name.isEmpty, let rl = extra["rate_limit"] as? [String: Any] else { continue }
+            r.rows += windowRows(rl, prefix: name + " · ")
+        }
+        if let c = o["credits"] as? [String: Any], (c["has_credits"] as? Bool) == true {
+            if (c["unlimited"] as? Bool) == true {
+                r.rows.append(QuotaRow(label: "积分", value: "不限"))
+            } else if let b = num(c["balance"]) {
+                r.rows.append(QuotaRow(label: "积分余额", value: String(format: "%.2f", b)))
+            }
+        }
+        if r.rows.isEmpty { throw Failure(message: "返回里没有额度窗口", unsupported: true) }
+        return r
+    }
+
+    private static func openaiOfficial(_ key: String) async throws -> Out {
+        guard key.hasPrefix("sk-admin") else {
+            throw Failure(message: "OpenAI 官方只对管理员密钥（sk-admin-…）开放费用查询，普通 Key 看不到余额，用量以下方的请求记录为准", unsupported: true)
+        }
+        let start = Int(Date().addingTimeInterval(-30 * 86400).timeIntervalSince1970)
+        let o = try await get("https://api.openai.com/v1/organization/costs?start_time=\(start)&bucket_width=1d&limit=31", key: key)
+        var sum = 0.0
+        for b in (o["data"] as? [[String: Any]]) ?? [] {
+            for res in (b["results"] as? [[String: Any]]) ?? [] {
+                if let a = res["amount"] as? [String: Any], let v = num(a["value"]) { sum += v }
+            }
+        }
+        var r = Out(vendor: "OpenAI", source: "/v1/organization/costs")
+        r.rows.append(QuotaRow(label: "近 30 天费用", value: money(sum, "USD")))
+        return r
+    }
+
+    // MARK: 中转站
+
+    private static func relayRoot(_ base: String) -> String {
+        var s = ChatAPI.trimBase(base)
+        if s.hasSuffix("/chat/completions") { s.removeLast("/chat/completions".count) }
+        while s.hasSuffix("/") { s.removeLast() }
+        if s.lowercased().hasSuffix("/v1") { s.removeLast(3) }
+        while s.hasSuffix("/") { s.removeLast() }
+        return s
+    }
+
+    private static func relay(_ root: String, key: String) async throws -> Out {
+        var errors: [Failure] = []
+        // Sub2API：GET /v1/usage，带 isValid 字段
+        do {
+            let o = try await get(root + "/v1/usage", key: key)
+            if o["isValid"] is Bool { return sub2api(o) }
+        } catch let e as Failure { errors.append(e) }
+        // New API：GET /api/usage/token
+        do {
+            let o = try await get(root + "/api/usage/token", key: key)
+            if let d = o["data"] as? [String: Any], d["total_granted"] != nil || d["total_available"] != nil { return newAPI(d) }
+        } catch let e as Failure { errors.append(e) }
+        // OpenAI 兼容账单接口（One API / 旧版 New API 等）
+        do {
+            let sub = try await get(root + "/v1/dashboard/billing/subscription", key: key)
+            let end = ymd(Date().addingTimeInterval(86400))
+            let begin = ymd(Date().addingTimeInterval(-90 * 86400))
+            let use = try? await get(root + "/v1/dashboard/billing/usage?start_date=\(begin)&end_date=\(end)", key: key)
+            if let out = openAIBilling(sub, usage: use) { return out }
+        } catch let e as Failure { errors.append(e) }
+
+        if errors.contains(where: { $0.denied }), errors.allSatisfy({ $0.denied || $0.unsupported }) {
+            throw Failure(message: "这个 Key 没有查询余额的权限（中转站拒绝了请求）", denied: true)
+        }
+        throw Failure(message: "这个中转站没有公开的余额接口（已试 /v1/usage、/api/usage/token、/v1/dashboard/billing）", unsupported: true)
+    }
+
+    private static func sub2api(_ o: [String: Any]) -> Out {
+        var r = Out(vendor: "中转站（Sub2API）", source: "/v1/usage")
+        let totalUsage = (o["usage"] as? [String: Any])?["total"] as? [String: Any]
+        let keyUsed = num(totalUsage?["actual_cost"])
+        if (o["mode"] as? String) == "quota_limited" {
+            let q = (o["quota"] as? [String: Any]) ?? [:]
+            let limit = num(q["limit"]), remaining = num(q["remaining"])
+            let used = num(q["used"]) ?? keyUsed
+            if let rem = remaining {
+                var frac: Double? = nil
+                if let l = limit, l > 0, let u = used { frac = min(1, max(0, u / l)) }
+                r.rows.append(QuotaRow(label: "剩余额度", value: money(max(0, rem), "USD"), fraction: frac))
+            }
+            if let l = limit { r.rows.append(QuotaRow(label: "总额度", value: money(l, "USD"))) }
+            if let u = used { r.rows.append(QuotaRow(label: "已用", value: money(u, "USD"))) }
+        } else if let b = num(o["balance"]) {
+            r.rows.append(QuotaRow(label: "账户余额", value: money(b, "USD")))
+            if let u = keyUsed { r.rows.append(QuotaRow(label: "这个 Key 累计花费", value: money(u, "USD"))) }
+        } else if let rem = num(o["remaining"]) {
+            r.rows.append(QuotaRow(label: "订阅额度", value: rem < 0 ? "不限" : money(rem, "USD")))
+            if let u = keyUsed { r.rows.append(QuotaRow(label: "已用", value: money(u, "USD"))) }
+        } else if let u = keyUsed {
+            r.rows.append(QuotaRow(label: "累计花费", value: money(u, "USD")))
+        }
+        if (o["isValid"] as? Bool) == false { r.rows.append(QuotaRow(label: "状态", value: "Key 已失效")) }
+        return r
+    }
+
+    private static func units(_ v: Double) -> String {
+        abs(v) >= 10_000 ? String(format: "%.1f 万", v / 10_000) : String(Int(v.rounded()))
+    }
+
+    private static func newAPI(_ d: [String: Any]) -> Out {
+        var r = Out(vendor: "中转站（New API）", source: "/api/usage/token")
+        let granted = num(d["total_granted"]), used = num(d["total_used"]), avail = num(d["total_available"])
+        let unlimited = (d["unlimited_quota"] as? Bool) == true || ((granted ?? 0) < 0)
+        // New API 默认 50 万额度 = 1 美元，站点可改，所以只做估算提示
+        let perUnit = 500_000.0
+        if unlimited {
+            r.rows.append(QuotaRow(label: "额度", value: "不限"))
+        } else if let a = avail {
+            var frac: Double? = nil
+            if let g = granted, g > 0, let u = used { frac = min(1, max(0, u / g)) }
+            r.rows.append(QuotaRow(label: "剩余额度", value: units(a), fraction: frac,
+                                   note: "约 " + money(a / perUnit, "USD") + "（按 50 万额度 = $1 估算）"))
+        }
+        if let g = granted, !unlimited { r.rows.append(QuotaRow(label: "总额度", value: units(g))) }
+        if let u = used { r.rows.append(QuotaRow(label: "已用", value: units(u), note: "约 " + money(u / perUnit, "USD"))) }
+        if let n = d["name"] as? String, !n.isEmpty { r.plan = n }
+        return r
+    }
+
+    private static func openAIBilling(_ sub: [String: Any], usage: [String: Any]?) -> Out? {
+        let s = (sub["data"] as? [String: Any]) ?? sub
+        let u = usage.flatMap { ($0["data"] as? [String: Any]) ?? $0 }
+        var usedUSD: Double? = nil
+        if let cents = num(u?["total_usage"]) { usedUSD = cents / 100 } else if let v = num(u?["used_usd"]) { usedUSD = v }
+        var r = Out(vendor: "中转站（账单接口）", source: "/v1/dashboard/billing")
+        if let b = num(s["balance"]) {
+            r.rows.append(QuotaRow(label: "账户余额", value: money(b, "USD")))
+            if let used = usedUSD { r.rows.append(QuotaRow(label: "已用", value: money(used, "USD"))) }
+            return r
+        }
+        guard let hard = num(s["hard_limit_usd"]) else { return nil }
+        if hard >= 100_000_000 {
+            r.rows.append(QuotaRow(label: "额度", value: "不限"))
+            if let used = usedUSD { r.rows.append(QuotaRow(label: "已用", value: money(used, "USD"))) }
+        } else {
+            var frac: Double? = nil
+            if let used = usedUSD, hard > 0 { frac = min(1, max(0, used / hard)) }
+            if let used = usedUSD {
+                r.rows.append(QuotaRow(label: "剩余额度", value: money(max(0, hard - used), "USD"), fraction: frac))
+                r.rows.append(QuotaRow(label: "已用", value: money(used, "USD")))
+            }
+            r.rows.append(QuotaRow(label: "总额度", value: money(hard, "USD")))
+        }
+        return r
+    }
+}
+
+// MARK: 自动刷新
+
+@MainActor @Observable
+final class QuotaCenter {
+    static let shared = QuotaCenter()
+    var infos: [UUID: QuotaInfo] = [:]
+    var busy = false
+    @ObservationIgnored private var lastAuto = Date.distantPast
+    @ObservationIgnored private let launched = Date()
+
+    func refresh(_ providers: [Provider]) async {
+        guard !busy else { return }
+        busy = true
+        lastAuto = Date()
+        var list: [Provider] = []
+        for p in providers {
+            if p.isOAuth || !p.keys.isEmpty {
+                list.append(p)
+                var i = infos[p.id] ?? QuotaInfo(id: p.id, name: p.name.isEmpty ? "未命名" : p.name)
+                i.loading = true
+                infos[p.id] = i
+            } else {
+                var i = QuotaInfo(id: p.id, name: p.name.isEmpty ? "未命名" : p.name)
+                i.status = .unsupported; i.message = "还没有填写 Key"
+                infos[p.id] = i
+            }
+        }
+        await withTaskGroup(of: QuotaInfo.self) { group in
+            for p in list { group.addTask { await ProviderQuota.fetch(p) } }
+            for await r in group { self.infos[r.id] = r }
+        }
+        busy = false
+    }
+
+    /// 启动 / 回到前台时静默刷新，至少隔 15 分钟。
+    func autoRefresh(_ providers: [Provider]) {
+        // 启动后 4 秒内不查，别和首屏抢网络
+        guard !busy, Date().timeIntervalSince(launched) > 4, Date().timeIntervalSince(lastAuto) > 900, !providers.isEmpty else { return }
+        Task { await refresh(providers) }
+    }
+}
