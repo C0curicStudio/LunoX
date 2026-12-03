@@ -84,3 +84,38 @@ extension AppStore {
     /// 在聊天里跳到某条消息。
     func jump(to mid: UUID) { scrollTarget = mid }
 }
+
+
+/// 流式文本的合并器：把一串很碎的 token 攒成约 20 帧/秒再写进对话，界面不抖、也更省电。
+@MainActor
+final class StreamBuf {
+    private var text = ""
+    private var reason = ""
+    private var last = Date.distantPast
+    private var scheduled = false
+
+    func add(text t: String = "", reason r: String = "", store: AppStore, _ id: UUID) {
+        text += t; reason += r
+        if Date().timeIntervalSince(last) >= 0.05 {
+            flush(store, id)
+        } else if !scheduled {
+            scheduled = true
+            Task { @MainActor [weak store] in
+                try? await Task.sleep(nanoseconds: 55_000_000)
+                self.scheduled = false
+                if let store { self.flush(store, id) }
+            }
+        }
+    }
+
+    func flush(_ store: AppStore, _ id: UUID) {
+        guard !text.isEmpty || !reason.isEmpty else { return }
+        let t = text, r = reason
+        text = ""; reason = ""; last = Date()
+        store.mutate(id) { c in
+            guard let i = c.messages.indices.last else { return }
+            c.messages[i].text += t
+            c.messages[i].reasoning += r
+        }
+    }
+}

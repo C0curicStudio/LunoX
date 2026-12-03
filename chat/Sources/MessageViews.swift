@@ -486,10 +486,12 @@ struct TurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(blocks) { b in
+            let bs = blocks
+            let lastID = bs.last?.id
+            ForEach(bs) { b in
                 switch b {
                 case .steps(_, let s): StepsCard(steps: s)
-                case .text(_, let t): MarkdownView(text: t)
+                case .text(_, let t): MarkdownView(text: t, live: streaming && b.id == lastID)
                 case .extras(let m): extras(m)
                 }
             }
@@ -505,7 +507,7 @@ struct TurnView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.snappy(duration: 0.3), value: blocks.count)
+        .animation(streaming ? nil : .snappy(duration: 0.3), value: blocks.count)
         .sheet(isPresented: $selecting) { SelectTextSheet(text: targetBody) }
         .sheet(isPresented: $editing) { EditTextSheet(text: targetBody) { store.setText(target.id, $0) } }
     }

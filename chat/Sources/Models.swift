@@ -36,9 +36,11 @@ struct Provider: Codable, Identifiable, Hashable {
     /// 账号登录（ChatGPT / Grok / Kimi）
     var oauth: OAuthKind?
     var creds: OAuthCreds?
+    /// 在“选择模型”里隐藏的模型
+    var hidden: [String] = []
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds }
+    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); name = c.get(.name, ""); kind = c.get(.kind, .openai)
@@ -46,7 +48,11 @@ struct Provider: Codable, Identifiable, Hashable {
         imageModel = c.get(.imageModel, ""); showUsage = c.get(.showUsage, true)
         oauth = try? c.decodeIfPresent(OAuthKind.self, forKey: .oauth)
         creds = try? c.decodeIfPresent(OAuthCreds.self, forKey: .creds)
+        hidden = c.get(.hidden, [])
     }
+
+    /// 选择模型里显示的（去掉被隐藏的）
+    var shownModels: [String] { hidden.isEmpty ? models : models.filter { !hidden.contains($0) } }
 
     var keys: [String] {
         apiKey.split(whereSeparator: { ",\n;".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }

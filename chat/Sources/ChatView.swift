@@ -102,7 +102,14 @@ struct ChatView: View {
             if let c = store.current, !c.messages.isEmpty {
                 MessageList(conv: c).id(c.id).transition(.opacity)
             } else {
-                emptyState
+                // 用 ScrollView 包起来：键盘弹出时内容再高也不会把整个页面撑出屏幕
+                GeometryReader { geo in
+                    ScrollView {
+                        emptyState.frame(maxWidth: .infinity, minHeight: geo.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
+                }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
@@ -427,6 +434,16 @@ struct ChatView: View {
                                 Button(ph) { text += (text.isEmpty ? "" : " ") + ph }
                             }
                         } label: { Label("快捷短语", systemImage: "text.badge.plus") }
+                    }
+                    if !store.presets.isEmpty {
+                        Menu {
+                            Button { store.selectPreset(nil) } label: { Label("默认", systemImage: store.presetID == nil ? "checkmark" : "bubble.left") }
+                            ForEach(store.presets) { pr in
+                                Button { store.selectPreset(pr.id) } label: {
+                                    Label("\(pr.emoji) \(pr.name)", systemImage: store.presetID == pr.id ? "checkmark" : "person.crop.circle")
+                                }
+                            }
+                        } label: { Label("助手", systemImage: "person.crop.circle") }
                     }
                     if !(store.current?.messages.isEmpty ?? true) {
                         Button { store.clearContext() } label: { Label("清除上下文", systemImage: "scissors") }

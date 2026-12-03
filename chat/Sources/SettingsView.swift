@@ -108,6 +108,7 @@ struct ProviderEditView: View {
     @State var draft: Provider
     let isNew: Bool
     @State private var newModel = ""
+    @State private var modelQuery = ""
     @State private var fetching = false
     @State private var message: String?
 
@@ -142,8 +143,38 @@ struct ProviderEditView: View {
             }
             }
             Section {
-                ForEach(draft.models, id: \.self) { Text($0) }
-                    .onDelete { draft.models.remove(atOffsets: $0) }
+                if draft.models.count > 8 {
+                    TextField("搜索模型", text: $modelQuery).textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                ForEach(listedModels, id: \.self) { m in
+                    Button {
+                        Haptic.select()
+                        if let i = draft.hidden.firstIndex(of: m) { draft.hidden.remove(at: i) } else { draft.hidden.append(m) }
+                    } label: {
+                        HStack {
+                            Text(m).foregroundStyle(Theme.text).lineLimit(1)
+                            Spacer()
+                            Image(systemName: draft.hidden.contains(m) ? "circle" : "checkmark.circle.fill")
+                                .foregroundStyle(draft.hidden.contains(m) ? Theme.secondary : Theme.accent)
+                        }
+                    }
+                }
+                .onDelete { offs in
+                    let names = offs.map { listedModels[$0] }
+                    draft.models.removeAll { names.contains($0) }
+                    draft.hidden.removeAll { names.contains($0) }
+                }
+                if draft.models.count > 1 {
+                    HStack {
+                        Button("全部显示") { Haptic.tap(); draft.hidden.removeAll { listedModels.contains($0) } }
+                        Spacer()
+                        Button("全部隐藏") {
+                            Haptic.tap()
+                            for m in listedModels where !draft.hidden.contains(m) { draft.hidden.append(m) }
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                }
                 HStack {
                     TextField("手动添加模型名", text: $newModel)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -163,8 +194,8 @@ struct ProviderEditView: View {
                     }
                 }
                 .disabled(fetching || (draft.baseURL.isEmpty && draft.kind == .openai && !draft.isOAuth))
-            } header: { Text("模型") } footer: {
-                if let message { Text(message) }
+            } header: { Text("模型（显示 \(draft.shownModels.count) / \(draft.models.count)）") } footer: {
+                if let message { Text(message) } else { Text("勾选的模型会出现在“选择模型”里，左滑可删除。") }
             }
             if !isNew {
                 Section {
@@ -184,6 +215,11 @@ struct ProviderEditView: View {
                     .disabled(draft.baseURL.trimmingCharacters(in: .whitespaces).isEmpty && draft.kind == .openai && !draft.isOAuth)
             }
         }
+    }
+
+    private var listedModels: [String] {
+        let q = modelQuery.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? draft.models : draft.models.filter { $0.localizedCaseInsensitiveContains(q) }
     }
 
     private func fetch() async {

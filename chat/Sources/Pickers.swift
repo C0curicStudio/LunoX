@@ -13,39 +13,76 @@ enum ModelTags {
     }
 }
 
+/// 按名称归“系列”：deepseek-v4-flash / DeepSeek-V4-Pro → DeepSeek
+enum ModelSeries {
+    static func key(_ name: String) -> String {
+        var n = name
+        if let i = n.lastIndex(of: "/") { n = String(n[n.index(after: i)...]) }
+        let letters = n.prefix(while: { $0.isLetter })
+        if letters.count >= 2 { return String(letters).lowercased() }
+        // o1-mini、4o 之类：取到第一个分隔符
+        let head = n.prefix(while: { $0 != "-" && $0 != "_" && $0 != ":" && $0 != " " })
+        return head.isEmpty ? n.lowercased() : String(head).lowercased()
+    }
+
+    /// 返回 (系列名, 模型们)，系列按名称排序，系列内保持原顺序。
+    static func group(_ models: [String]) -> [(name: String, models: [String])] {
+        var order: [String] = []
+        var map: [String: [String]] = [:]
+        for m in models {
+            let k = key(m)
+            if map[k] == nil { order.append(k) }
+            map[k, default: []].append(m)
+        }
+        return order.sorted().map { k in
+            let list = map[k] ?? []
+            // 展示名：用带大写的那种写法（DeepSeek 而不是 deepseek）
+            var shown = k
+            for m in list {
+                var n = m
+                if let i = n.lastIndex(of: "/") { n = String(n[n.index(after: i)...]) }
+                let l = n.prefix(while: { $0.isLetter })
+                if l.count >= 2, l.contains(where: { $0.isUppercase }) { shown = String(l); break }
+            }
+            if shown == k, let f = k.first { shown = String(f).uppercased() + k.dropFirst() }
+            return (shown, list.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+        }
+    }
+}
+
 struct ModelPickerSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    /// "all" / "local" / 服务商 id
+    @State private var tab = "all"
+    @State private var open = Set<String>()
 
     private func match(_ s: String) -> Bool { query.isEmpty || s.localizedCaseInsensitiveContains(query) }
+
+    private var providerTabs: [(id: String, name: String)] {
+        store.providers.map { ($0.id.uuidString, $0.name.isEmpty ? "未命名" : $0.name) }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    if query.isEmpty { presets }
-                    let locals = store.localModels.filter { match($0.name) }
-                    if !locals.isEmpty {
-                        group("本地模型", icon: "iphone") {
-                            ForEach(locals) { lm in
-                                row(lm.name, selected: store.localSelectedID == lm.id, tags: false) {
-                                    store.selectLocal(lm.id); done()
+                    tabs
+                    if tab == "all" || tab == "local" {
+                        let locals = store.localModels.filter { match($0.name) }
+                        if !locals.isEmpty {
+                            group("本地模型", icon: "iphone") {
+                                ForEach(locals) { lm in
+                                    row(lm.name, selected: store.localSelectedID == lm.id, tags: false) {
+                                        store.selectLocal(lm.id); done()
+                                    }
                                 }
                             }
                         }
                     }
                     ForEach(store.providers) { p in
-                        let ms = p.models.filter { match($0) || match(p.name) }
-                        if !ms.isEmpty {
-                            group(p.name, icon: p.kind == .anthropic ? "sparkle" : (p.kind == .gemini ? "diamond" : "cpu")) {
-                                ForEach(ms, id: \.self) { m in
-                                    row(m, selected: store.localSelectedID == nil && store.provider?.id == p.id && store.effectiveModel == m, tags: true) {
-                                        store.select(p, m); done()
-                                    }
-                                }
-                            }
-                        }
+                        if tab == "all" || tab == p.id.uuidString { providerSection(p) }
                     }
                     if store.providers.isEmpty && store.localModels.isEmpty {
                         Text("还没有模型").font(.system(size: 15)).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 40)
@@ -66,9 +103,91 @@ struct ModelPickerSheet: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索模型")
             .navigationTitle("选择模型")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear { openSelected() }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    // MARK: 服务商标签
+
+    private var tabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("全部", on: tab == "all") { tab = "all" }
+                if !store.localModels.isEmpty { chip("本地", on: tab == "local") { tab = "local" } }
+                ForEach(providerTabs, id: \.id) { t in
+                    chip(t.name, on: tab == t.id) { tab = t.id }
+                }
+            }
+        }
+    }
+
+    // MARK: 服务商分组（按系列折叠）
+
+    @ViewBuilder
+    private func providerSection(_ p: Provider) -> some View {
+        let ms = p.shownModels.filter { match($0) || match(p.name) }
+        if !ms.isEmpty {
+            let series = ModelSeries.group(ms)
+            let icon = p.kind == .anthropic ? "sparkle" : (p.kind == .gemini ? "diamond" : "cpu")
+            VStack(alignment: .leading, spacing: 8) {
+                Label("\(p.name.isEmpty ? "未命名" : p.name) · \(ms.count)", systemImage: icon)
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.secondary).padding(.leading, 4)
+                VStack(spacing: 0) {
+                    ForEach(series, id: \.name) { g in seriesView(p, g.name, g.models) }
+                }
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+    }
+
+    private func isSelected(_ p: Provider, _ m: String) -> Bool {
+        store.localSelectedID == nil && store.provider?.id == p.id && store.effectiveModel == m
+    }
+
+    @ViewBuilder
+    private func seriesView(_ p: Provider, _ name: String, _ models: [String]) -> some View {
+        if models.count == 1, let m = models.first {
+            row(m, selected: isSelected(p, m), tags: true) { store.select(p, m); done() }
+        } else {
+            let key = p.id.uuidString + "|" + name
+            let expanded = !query.isEmpty || open.contains(key)
+            let hasSel = models.contains { isSelected(p, $0) }
+            Button {
+                Haptic.select()
+                withAnimation(.snappy(duration: 0.28)) {
+                    if open.contains(key) { open.remove(key) } else { open.insert(key) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                    Text(name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
+                    Text("\(models.count)").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    Spacer(minLength: 8)
+                    if hasSel && !expanded { Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent) }
+                }
+                .padding(.horizontal, 14).frame(minHeight: 46)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 14) }
+            if expanded {
+                ForEach(models, id: \.self) { m in
+                    row(m, selected: isSelected(p, m), tags: true, indent: true) { store.select(p, m); done() }
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    /// 打开时把当前选中模型所在的系列展开
+    private func openSelected() {
+        guard store.localSelectedID == nil, let p = store.provider, let m = store.effectiveModel else { return }
+        let k = ModelSeries.group(p.shownModels).first(where: { $0.models.contains(m) })?.name
+        if let k { open.insert(p.id.uuidString + "|" + k) }
     }
 
     private func done() {
@@ -76,19 +195,8 @@ struct ModelPickerSheet: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { dismiss() }
     }
 
-    private var presets: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip("💬 默认", on: store.presetID == nil) { store.selectPreset(nil) }
-                ForEach(store.presets) { pr in
-                    chip("\(pr.emoji) \(pr.name)", on: store.presetID == pr.id) { store.selectPreset(pr.id) }
-                }
-            }
-        }
-    }
-
     private func chip(_ t: String, on: Bool, _ action: @escaping () -> Void) -> some View {
-        Button { Haptic.select(); action() } label: {
+        Button { Haptic.select(); withAnimation(.snappy) { action() } } label: {
             Text(t).font(.system(size: 14, weight: .medium))
                 .foregroundStyle(on ? Theme.onAccent : Theme.text)
                 .padding(.horizontal, 14).frame(height: 34)
@@ -106,7 +214,7 @@ struct ModelPickerSheet: View {
         }
     }
 
-    private func row(_ name: String, selected: Bool, tags: Bool, _ action: @escaping () -> Void) -> some View {
+    private func row(_ name: String, selected: Bool, tags: Bool, indent: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Text(name).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1)
@@ -117,12 +225,12 @@ struct ModelPickerSheet: View {
                 Spacer(minLength: 8)
                 if selected { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accent).transition(.scale) }
             }
-            .padding(.horizontal, 14).frame(minHeight: 46)
+            .padding(.leading, indent ? 34 : 14).padding(.trailing, 14).frame(minHeight: 46)
             .background(selected ? Theme.accent.opacity(0.08) : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 14) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, indent ? 34 : 14) }
     }
 }
 

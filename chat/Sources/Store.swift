@@ -178,7 +178,7 @@ final class AppStore {
     var provider: Provider? { providers.first { $0.id == providerID } ?? providers.first }
     var effectiveModel: String? {
         guard let p = provider else { return nil }
-        return p.models.contains(model) ? model : p.models.first
+        return p.models.contains(model) ? model : (p.shownModels.first ?? p.models.first)
     }
     var current: Conversation? { conversations.first { $0.id == currentID } }
     var preset: Preset? { presets.first { $0.id == presetID } }
@@ -499,6 +499,7 @@ final class AppStore {
                 var thinkStart: Date?
                 var thinkDone = false
                 var gotFirst = false
+                let buf = StreamBuf()
                 @MainActor func endThink(_ me: AppStore) {
                     guard let ts = thinkStart, !thinkDone else { return }
                     thinkDone = true
@@ -541,19 +542,16 @@ final class AppStore {
                         case .text(let d):
                             endThink(self)
                             if !gotFirst { gotFirst = true; Haptic.tick() }
-                            self.mutate(id) { c in
-                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].text += d }
-                            }
+                            buf.add(text: d, store: self, id)
                         case .reasoning(let r):
                             if thinkStart == nil { thinkStart = Date(); if !gotFirst { gotFirst = true; Haptic.tick() } }
-                            self.mutate(id) { c in
-                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].reasoning += r }
-                            }
+                            buf.add(reason: r, store: self, id)
                         case .usage(let i, let o):
                             self.mutate(id) { c in
                                 if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = "↑\(i) ↓\(o) tokens" }
                             }
                         case .toolDelta(let i, let tid, let name, let args):
+                            buf.flush(self, id)
                             endThink(self)
                             var tc = builders[i] ?? ToolCall(id: UUID().uuidString, name: "", arguments: "")
                             if let tid, !tid.isEmpty { tc.id = tid }
@@ -563,9 +561,11 @@ final class AppStore {
                         }
                     }
                 } catch {
+                    buf.flush(self, id)
                     if !Task.isCancelled { self.errorText = error.localizedDescription }
                     break loop
                 }
+                buf.flush(self, id)
                 endThink(self)
                 if Task.isCancelled { break loop }
                 let calls = builders.sorted { $0.key < $1.key }.map { $0.value }.filter { !$0.name.isEmpty }

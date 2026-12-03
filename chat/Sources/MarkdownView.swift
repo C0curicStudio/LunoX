@@ -21,6 +21,8 @@ enum MD {
         return b
     }
 
+    static func parseUncached(_ s: String) -> [MDBlock] { parseRaw(s) }
+
     private static func cells(_ line: String) -> [String] {
         var parts = line.trimmingCharacters(in: .whitespaces).split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
         if parts.first == "" { parts.removeFirst() }
@@ -118,24 +120,26 @@ enum MD {
 struct MarkdownView: View {
     @Environment(AppStore.self) private var store
     let text: String
+    /// 正在流式输出：关闭文字选择（选择状态会让每次刷新都重排）、不写解析缓存
+    var live = false
 
     var body: some View {
         if !store.prefs.renderMarkdown {
             Text(text).font(.system(size: store.prefs.fontSize)).foregroundStyle(Theme.text)
-                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(SelectIf(on: !live)).frame(maxWidth: .infinity, alignment: .leading)
         } else { rendered }
     }
 
     private var rendered: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(MD.parse(text)) { b in
+            ForEach(live ? MD.parseUncached(text) : MD.parse(text)) { b in
                 switch b.kind {
                 case .text:
                     Text(MD.inline(b.text))
                         .font(.system(size: store.prefs.fontSize))
                         .lineSpacing(5)
                         .foregroundStyle(Theme.text)
-                        .textSelection(.enabled)
+                        .modifier(SelectIf(on: !live))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 case .heading(let level):
                     Text(MD.inline(b.text))
@@ -149,7 +153,7 @@ struct MarkdownView: View {
                     HStack(alignment: .top, spacing: 10) {
                         RoundedRectangle(cornerRadius: 2).fill(Theme.accent.opacity(0.5)).frame(width: 3)
                         Text(MD.inline(b.text)).font(.system(size: store.prefs.fontSize - 1)).lineSpacing(4)
-                            .foregroundStyle(Theme.secondary).textSelection(.enabled)
+                            .foregroundStyle(Theme.secondary).modifier(SelectIf(on: !live))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.fixedSize(horizontal: false, vertical: true)
                 case .rule:
@@ -228,5 +232,13 @@ struct MDTable: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+    }
+}
+
+
+struct SelectIf: ViewModifier {
+    let on: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.textSelection(.enabled) } else { content }
     }
 }
