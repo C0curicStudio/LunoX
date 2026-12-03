@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct MDBlock: Identifiable {
-    enum Kind { case text, heading(Int), code, quote, rule, table, image }
+    enum Kind { case text, heading(Int), code, quote, rule, table, image, list }
     let id: Int
     let kind: Kind
     let text: String
@@ -19,6 +19,25 @@ enum MD {
         let b = parseRaw(s)
         cache.setObject(Box(b), forKey: s as NSString)
         return b
+    }
+
+    /// 列表行：无序 / 有序 / 任务列表，按缩进算层级。
+    private static func listItem(_ line: String) -> (level: Int, marker: String, text: String)? {
+        let spaces = line.prefix(while: { $0 == " " || $0 == "\t" }).count
+        let t = line.trimmingCharacters(in: .whitespaces)
+        var marker = ""
+        var rest = ""
+        if t.hasPrefix("- ") || t.hasPrefix("* ") || t.hasPrefix("+ ") {
+            marker = "•"; rest = String(t.dropFirst(2))
+        } else if let r = t.range(of: "^[0-9]{1,3}[.)] ", options: .regularExpression) {
+            marker = String(t[t.startIndex..<r.upperBound]).trimmingCharacters(in: .whitespaces)
+            rest = String(t[r.upperBound...])
+        } else {
+            return nil
+        }
+        if rest.hasPrefix("[ ] ") { marker = "☐"; rest = String(rest.dropFirst(4)) }
+        else if rest.hasPrefix("[x] ") || rest.hasPrefix("[X] ") { marker = "☑"; rest = String(rest.dropFirst(4)) }
+        return (spaces / 2, marker, rest)
     }
 
     static func parseUncached(_ s: String) -> [MDBlock] { parseRaw(s) }
@@ -99,12 +118,17 @@ enum MD {
                 let url = String(t[r.upperBound...].dropLast())
                 if url.hasPrefix("http") { flush(); blocks.append(MDBlock(id: blocks.count, kind: .image, text: url)); i += 1; continue }
             }
-            if t.hasPrefix("- ") || t.hasPrefix("* ") || t.hasPrefix("+ ") {
-                let indent = String(line.prefix(while: { $0 == " " }))
-                para.append(indent + "•  " + t.dropFirst(2))
-            } else {
-                para.append(line)
+            if listItem(line) != nil {
+                flush()
+                var items: [[String]] = []
+                while i < lines.count, let it = listItem(lines[i]) {
+                    items.append([it.marker, it.text, String(it.level)])
+                    i += 1
+                }
+                blocks.append(MDBlock(id: blocks.count, kind: .list, text: "", rows: items))
+                continue
             }
+            para.append(line)
             i += 1
         }
         flush()
@@ -113,7 +137,17 @@ enum MD {
 
     static func inline(_ s: String) -> AttributedString {
         let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: s, options: opts)) ?? AttributedString(s)
+        guard var out = try? AttributedString(markdown: s, options: opts) else { return AttributedString(s) }
+        // 行内代码：等宽 + 浅底色（ChatGPT 风格）
+        var ranges: [Range<AttributedString.Index>] = []
+        for run in out.runs {
+            if let i = run.inlinePresentationIntent, i.contains(.code) { ranges.append(run.range) }
+        }
+        for r in ranges {
+            out[r].font = .system(size: 14, design: .monospaced)
+            out[r].backgroundColor = Color.gray.opacity(0.22)
+        }
+        return out
     }
 }
 
@@ -147,6 +181,20 @@ struct MarkdownView: View {
                         .foregroundStyle(Theme.text)
                         .padding(.top, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                case .list:
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(b.rows.enumerated()), id: \.offset) { _, r in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(r[0]).font(.system(size: store.prefs.fontSize)).foregroundStyle(Theme.secondary)
+                                    .frame(minWidth: 18, alignment: .trailing)
+                                Text(MD.inline(r[1])).font(.system(size: store.prefs.fontSize)).lineSpacing(4)
+                                    .foregroundStyle(Theme.text)
+                                    .modifier(SelectIf(on: !live))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .padding(.leading, CGFloat(Int(r[2]) ?? 0) * 18)
+                        }
+                    }
                 case .code:
                     CodeBlockView(code: b.text, lang: b.lang)
                 case .quote:
@@ -221,10 +269,10 @@ struct MDTable: View {
                             Text(MD.inline(cell))
                                 .font(.system(size: 14, weight: ri == 0 ? .semibold : .regular))
                                 .foregroundStyle(Theme.text)
-                                .padding(.horizontal, 10).padding(.vertical, 7)
-                                .frame(minWidth: 64, alignment: .leading)
-                                .background(ri == 0 ? Theme.userBubble : Color.clear)
-                                .overlay(Rectangle().stroke(Theme.hairline, lineWidth: 0.5))
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .frame(minWidth: 72, alignment: .leading)
+                                .background(ri == 0 ? Theme.userBubble.opacity(0.6) : Color.clear)
+                                .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5) }
                         }
                     }
                 }

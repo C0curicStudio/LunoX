@@ -500,6 +500,8 @@ struct TurnView: View {
                 else { TypingDots() }
             }
             if !streaming, !blocks.isEmpty {
+                let links = LinkFetcher.urls(in: targetBody)
+                if !links.isEmpty { LinkCards(urls: links) }
                 if store.prefs.showInfo, let info = msgs.last(where: { !$0.info.isEmpty })?.info {
                     Text(info).font(.system(size: 11.5)).foregroundStyle(Theme.secondary)
                 }

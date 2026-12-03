@@ -10,6 +10,7 @@ struct ChatView: View {
     @State private var pending: [Attachment] = []
     @State private var showPhotos = false
     @State private var showFiles = false
+    @State private var showExport = false
     @State private var showCamera = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var speech = SpeechInput()
@@ -137,6 +138,7 @@ struct ChatView: View {
         .sheet(isPresented: $store.showReasoning) { ReasoningSheet() }
         .sheet(isPresented: $store.showTools) { ToolsSheet() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet() }
+        .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c) } }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -450,6 +452,7 @@ struct ChatView: View {
                         } label: { Label("助手", systemImage: "person.crop.circle") }
                     }
                     if !(store.current?.messages.isEmpty ?? true) {
+                        Button { showExport = true } label: { Label("导出对话", systemImage: "square.and.arrow.up") }
                         Button { store.clearContext() } label: { Label("清除上下文", systemImage: "scissors") }
                     }
                 } label: {
