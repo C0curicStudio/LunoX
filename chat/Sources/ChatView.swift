@@ -18,6 +18,8 @@ struct ChatView: View {
     @State private var dictationBase = ""
     @State private var holding = false
     @State private var holdCancel = false
+    @State private var pressStart: Date?
+    @State private var holdTimer: Task<Void, Never>?
     @State private var call = VoiceCall()
     @State private var callLive = false
     @State private var bounceSearch = 0
@@ -293,19 +295,34 @@ struct ChatView: View {
 
     // MARK: 输入栏
 
+    /// 轻点 = 开始输入；按住 0.4 秒 = 语音转文字，松开完成，上滑取消。
+    /// 手势挂在稳定的外层容器上（里面的内容在录音时会换成波形，挂在里面会被中途销毁）。
     private var holdGesture: some Gesture {
-        LongPressGesture(minimumDuration: 0.4)
-            .sequenced(before: DragGesture(minimumDistance: 0))
+        DragGesture(minimumDistance: 0)
             .onChanged { v in
-                if case .second(true, let drag) = v {
-                    if !holding { beginHold() }
-                    if let d = drag {
-                        let c = d.translation.height < -70
-                        if c != holdCancel { holdCancel = c; Haptic.select() }
+                if pressStart == nil {
+                    pressStart = Date()
+                    holdTimer?.cancel()
+                    holdTimer = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 400_000_000)
+                        if !Task.isCancelled, pressStart != nil, !holding { beginHold() }
                     }
                 }
+                let moved = abs(v.translation.width) > 14 || abs(v.translation.height) > 14
+                if holding {
+                    let c = v.translation.height < -70
+                    if c != holdCancel { holdCancel = c; Haptic.select() }
+                } else if moved {
+                    holdTimer?.cancel()
+                }
             }
-            .onEnded { _ in endHold() }
+            .onEnded { v in
+                holdTimer?.cancel()
+                let wasHolding = holding
+                let moved = abs(v.translation.width) > 14 || abs(v.translation.height) > 14
+                pressStart = nil
+                if wasHolding { endHold() } else if !moved { focused = true }
+            }
     }
 
     private var inputField: some View {
@@ -331,16 +348,11 @@ struct ChatView: View {
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
                     .allowsHitTesting(focused)
-                    .overlay {
-                        // 未聚焦时：轻点 = 开始输入，长按 = 语音转文字（用 overlay，不能撑大输入框）
-                        if !focused {
-                            Color.clear.contentShape(Rectangle())
-                                .onTapGesture { focused = true }
-                                .gesture(holdGesture)
-                        }
-                    }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .gesture(holdGesture, including: focused && !holding ? .subviews : .all)
         .animation(.easeInOut(duration: 0.2), value: holding)
     }
 
@@ -414,14 +426,6 @@ struct ChatView: View {
                 toolbarIcon(reasoningIcon, on: store.prefs.reasoning >= 2) { Haptic.tap(); store.showReasoning = true }
                 toolbarIcon("wrench.and.screwdriver", on: store.toolsEnabled || store.imageMode) { Haptic.tap(); store.showTools = true }
                 Spacer(minLength: 0)
-                Button { toggleMic() } label: {
-                    Image(systemName: micOn ? "waveform" : (transcribing ? "ellipsis" : "mic"))
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(micOn ? Color.red : Theme.text)
-                        .symbolEffect(.variableColor.iterative, isActive: micOn)
-                        .frame(width: 36, height: 36)
-                }
-                .buttonStyle(PressStyle())
                 Menu {
                     Button { showPhotos = true } label: { Label("相册图片", systemImage: "photo") }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
