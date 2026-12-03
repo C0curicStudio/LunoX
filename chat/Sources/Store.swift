@@ -11,7 +11,11 @@ final class AppStore {
     var providerID: UUID?
     var model: String = ""
     var presetID: UUID?
-    var isStreaming = false
+    /// 正在生成回复的对话（可以同时有多个，切换聊天不会中断）
+    var streamingIDs: Set<UUID> = []
+    /// 当前打开的对话是否正在生成
+    var isStreaming: Bool { currentID.map { streamingIDs.contains($0) } ?? false }
+    var anyStreaming: Bool { !streamingIDs.isEmpty }
     var errorText: String?
     var showSettings = false
     var searching = false
@@ -52,7 +56,16 @@ final class AppStore {
     @ObservationIgnored private var agent: BrowserAgent?
     var translatingID: UUID?
 
-    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var bgID: UIBackgroundTaskIdentifier = .invalid
+
+    private func beginBG() {
+        guard bgID == .invalid else { return }
+        bgID = UIApplication.shared.beginBackgroundTask(withName: "chat") { [weak self] in self?.endBG() }
+    }
+    private func endBG() {
+        if bgID != .invalid { UIApplication.shared.endBackgroundTask(bgID); bgID = .invalid }
+    }
     @ObservationIgnored private var pendingVersions: [String]?
     @ObservationIgnored private let fileURL: URL
 
@@ -107,7 +120,7 @@ final class AppStore {
             Task { @MainActor in
                 self?.flushNow()
                 UsageLog.shared.writeNow()
-                if self?.isStreaming != true { await LocalLLM.shared.unload() }
+                if self?.anyStreaming != true { await LocalLLM.shared.unload() }
             }
         }
         NotificationCenter.default.addObserver(forName: .lunoRunPrompt, object: nil, queue: .main) { [weak self] n in
@@ -229,11 +242,11 @@ final class AppStore {
     }
 
     func newChat() {
-        stop(); currentID = nil; errorText = nil; save()
+        currentID = nil; errorText = nil; save()
     }
 
     func open(_ id: UUID) {
-        stop(); currentID = id; errorText = nil; save()
+        currentID = id; errorText = nil; save()
     }
 
     private func removeFiles(_ c: Conversation) {
@@ -241,7 +254,8 @@ final class AppStore {
     }
 
     func delete(_ id: UUID) {
-        if id == currentID { stop(); currentID = nil }
+        tasks[id]?.cancel()
+        if id == currentID { currentID = nil }
         conversations.filter { $0.id == id }.forEach(removeFiles)
         conversations.removeAll { $0.id == id }
         save()
@@ -389,9 +403,9 @@ final class AppStore {
         }
         errorText = nil
         mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
-        isStreaming = true
+        streamingIDs.insert(id); beginBG()
         searching = false
-        task = Task { [weak self] in
+        tasks[id] = Task { [weak self] in
             do {
                 let data = try await ChatAPI.generateImage(provider: p, prompt: prompt)
                 if let a = Attachments.makeImage(data, name: "生成的图片") {
@@ -467,8 +481,8 @@ final class AppStore {
             if let carried { m.versions = carried }
             c.messages.append(m)
         }
-        isStreaming = true
-        task = Task { [weak self] in
+        streamingIDs.insert(id); beginBG()
+        tasks[id] = Task { [weak self] in
             var system = basePrompt
             if let q = query, !q.isEmpty {
                 self?.searching = true
@@ -623,11 +637,12 @@ final class AppStore {
             if let l = c.messages.last, l.role == .assistant, l.text.isEmpty, l.toolCalls.isEmpty, l.attachments.isEmpty { c.messages.removeLast() }
             c.updated = Date()
         }
-        isStreaming = false
+        streamingIDs.remove(id); tasks[id] = nil
+        if streamingIDs.isEmpty { endBG() }
         if !voiceMode { Haptic.success() }
         save()
-        if let a = agent { Task { await a.finishActive() } }
-        if !showBrowser { browserStore?.suspendAll() }
+        if streamingIDs.isEmpty, let a = agent { Task { await a.finishActive() } }
+        if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }
         autoTitle(id)
     }
 
@@ -717,7 +732,7 @@ final class AppStore {
     }
 
     func stop() {
-        task?.cancel()
+        if let id = currentID { tasks[id]?.cancel() }
         approval?.reply(0)
     }
 }

@@ -137,6 +137,7 @@ struct SidebarView: View {
                 if c.pinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
                 Text(c.title).lineLimit(1).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
+                if store.streamingIDs.contains(c.id) { ProgressView().controlSize(.mini) }
                 if !c.tag.isEmpty { Text(c.tag).font(.system(size: 11)).foregroundStyle(Theme.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

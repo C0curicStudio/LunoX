@@ -289,6 +289,8 @@ struct MessageList: View {
     @Environment(AppStore.self) private var store
     let conv: Conversation
     @State private var atBottom = true
+    /// 是否跟随最新内容：用户向上滑动后停止自动滚动，回到底部或点“↓”再恢复
+    @State private var follow = true
 
     private var rows: [Row] {
         var out: [Row] = []
@@ -326,7 +328,7 @@ struct MessageList: View {
                         .transition(.opacity.combined(with: .offset(y: 12)))
                     }
                     Color.clear.frame(height: 1).id("bottom")
-                        .onAppear { atBottom = true }
+                        .onAppear { atBottom = true; follow = true }
                         .onDisappear { atBottom = false }
                 }
                 .frame(maxWidth: Theme.maxWidth)
@@ -335,11 +337,17 @@ struct MessageList: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 6).onChanged { v in
+                    if v.translation.height > 6 { follow = false }
+                }
+            )
             .onChange(of: tick) { _, _ in
-                if store.isStreaming, atBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+                if store.isStreaming, follow { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .onChange(of: conv.messages.count) { old, new in
-                if new > old, store.isStreaming || conv.messages.last?.role == .user {
+                if new > old, conv.messages.last?.role == .user { follow = true }
+                if new > old, follow, store.isStreaming || conv.messages.last?.role == .user {
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
@@ -351,7 +359,7 @@ struct MessageList: View {
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom {
                     Button {
-                        Haptic.tap()
+                        Haptic.tap(); follow = true
                         withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("bottom", anchor: .bottom) }
                     } label: {
                         Image(systemName: "arrow.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)

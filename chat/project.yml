@@ -106,7 +106,10 @@ targets:
   LunoKeyboard:
     type: app-extension
     platform: iOS
-    sources: [KeyboardExtension, Shared]
+    sources:
+      - KeyboardExtension
+      - path: Shared
+        excludes: [Intents.swift]
     info:
       path: KeyboardExtension/Info.plist
       properties:
@@ -130,7 +133,10 @@ targets:
   LunoBroadcast:
     type: app-extension
     platform: iOS
-    sources: [BroadcastExtension, Shared]
+    sources:
+      - BroadcastExtension
+      - path: Shared
+        excludes: [Intents.swift]
     info:
       path: BroadcastExtension/Info.plist
       properties:
@@ -152,7 +158,8 @@ targets:
     platform: iOS
     sources:
       - SafariExtension
-      - Shared
+      - path: Shared
+        excludes: [Intents.swift]
       - path: SafariWebRes
         buildPhase: resources
       - path: Resources/agent.js
