@@ -217,8 +217,13 @@ struct ChatView: View {
     private var topBar: some View {
         HStack(spacing: 12) {
             Button { Haptic.tap(); openSidebar() } label: {
-                Image(systemName: "line.2.horizontal.decrease").font(.system(size: 20, weight: .regular)).foregroundStyle(Theme.text)
-                    .frame(width: 34, height: 40)
+                VStack(alignment: .leading, spacing: 6) {
+                    Capsule().frame(width: 20, height: 2)
+                    Capsule().frame(width: 12, height: 2)
+                }
+                .foregroundStyle(Theme.text)
+                .frame(width: 34, height: 40, alignment: .leading)
+                .contentShape(Rectangle())
             }.buttonStyle(PressStyle())
             Button { Haptic.tap(); store.showModelPicker = true } label: {
                 VStack(alignment: .leading, spacing: 1) {
@@ -319,12 +324,14 @@ struct ChatView: View {
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
                     .allowsHitTesting(focused)
-                if !focused {
-                    // 未聚焦时：轻点 = 开始输入，长按 = 语音转文字
-                    Color.clear.contentShape(Rectangle())
-                        .onTapGesture { focused = true }
-                        .gesture(holdGesture)
-                }
+                    .overlay {
+                        // 未聚焦时：轻点 = 开始输入，长按 = 语音转文字（用 overlay，不能撑大输入框）
+                        if !focused {
+                            Color.clear.contentShape(Rectangle())
+                                .onTapGesture { focused = true }
+                                .gesture(holdGesture)
+                        }
+                    }
             }
         }
         .animation(.easeInOut(duration: 0.2), value: holding)

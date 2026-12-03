@@ -81,8 +81,13 @@ final class AppStore {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("lunochat.json")
-        if let data = try? Data(contentsOf: fileURL),
-           let s = try? JSONDecoder().decode(Snapshot.self, from: data) {
+        let raw = try? Data(contentsOf: fileURL)
+        let decoded = raw.flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
+        if let raw, decoded == nil {
+            // 读不出来时留一份原文件，避免之后被空数据覆盖
+            try? raw.write(to: dir.appendingPathComponent("lunochat.unreadable.json"), options: .atomic)
+        }
+        if let s = decoded {
             providers = s.providers; presets = s.presets; conversations = s.conversations
             currentID = s.currentID; providerID = s.providerID; model = s.model; presetID = s.presetID
             searchConfig = s.searchConfig ?? SearchConfig(); webSearch = s.webSearch ?? false
