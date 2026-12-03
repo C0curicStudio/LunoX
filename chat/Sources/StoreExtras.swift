@@ -76,6 +76,11 @@ extension AppStore {
         Haptic.confirm(); save()
     }
 
+    func rename(_ id: UUID, _ title: String) {
+        mutate(id) { $0.title = String(title.prefix(60)) }
+        save()
+    }
+
     /// 在聊天里跳到某条消息。
     func jump(to mid: UUID) { scrollTarget = mid }
 }

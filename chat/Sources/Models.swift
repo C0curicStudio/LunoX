@@ -246,6 +246,8 @@ struct Prefs: Codable, Equatable {
     var launchBrowserWarm = true
     /// 敏感工具（命令、写日历等）执行前先询问
     var askBeforeRun = true
+    /// 每次只带最近 N 条消息给模型（0 = 全部）
+    var contextCount = 0
 
     init() {}
     enum CodingKeys: String, CodingKey {
@@ -253,7 +255,7 @@ struct Prefs: Codable, Equatable {
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
-        case reasoning, disabledTools, launchBrowserWarm, askBeforeRun
+        case reasoning, disabledTools, launchBrowserWarm, askBeforeRun, contextCount
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -271,6 +273,6 @@ struct Prefs: Codable, Equatable {
         toolHome = c.get(.toolHome, true); toolSchedule = c.get(.toolSchedule, true)
         asrCloud = c.get(.asrCloud, false); asrProviderID = try? c.decodeIfPresent(UUID.self, forKey: .asrProviderID)
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
-        reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true)
+        reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
     }
 }

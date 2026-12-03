@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// 统一的触感反馈：按场景分级，设置里可整体关闭。

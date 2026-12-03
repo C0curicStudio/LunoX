@@ -243,6 +243,17 @@ struct ToolsSheet: View {
                     }
                 }
 
+                HStack(spacing: 12) {
+                    Image(systemName: "text.line.first.and.arrowtriangle.forward").font(.system(size: 18)).foregroundStyle(Theme.text).frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("上下文条数").font(.system(size: 16)).foregroundStyle(Theme.text)
+                        Text(store.prefs.contextCount == 0 ? "不限制，带上整段对话" : "只带最近 \(store.prefs.contextCount) 条消息，省 token").font(.system(size: 12.5)).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Stepper("", value: Binding(get: { store.prefs.contextCount }, set: { store.prefs.contextCount = max(0, $0); Haptic.select(); store.save() }), in: 0...200, step: 2).labelsHidden()
+                }
+                .frame(minHeight: 58)
+
                 header("工作区", nil, $wsOpen)
                 if wsOpen {
                     infoRow("shippingbox", "Linux 沙盒", SandboxManager.shared.installed ? "Alpine ARM64" : "未安装", chevron: true) { sandbox = true }

@@ -397,7 +397,8 @@ final class AppStore {
         for i in msgs.indices where i < msgs.count - 2 {
             msgs[i].attachments.removeAll { $0.name == "屏幕" || $0.name == "页面截图" }
         }
-        if let n = preset?.contextCount, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
+        let limit = preset?.contextCount ?? (prefs.contextCount > 0 ? prefs.contextCount : nil)
+        if let n = limit, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
         return msgs
     }
 
@@ -491,7 +492,7 @@ final class AppStore {
                 var thinkStart: Date?
                 var thinkDone = false
                 var gotFirst = false
-                func endThink(_ me: AppStore) {
+                @MainActor func endThink(_ me: AppStore) {
                     guard let ts = thinkStart, !thinkDone else { return }
                     thinkDone = true
                     let secs = Date().timeIntervalSince(ts)

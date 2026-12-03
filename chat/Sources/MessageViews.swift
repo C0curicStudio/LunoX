@@ -76,32 +76,11 @@ struct SourcesSheet: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(Array(sources.enumerated()), id: \.element.id) { i, s in
-                        Button {
+                        SourceRow(index: i + 1, source: s) {
                             Haptic.tap()
                             dismiss()
                             store.browserStore?.open(s.url, newTab: true)
                             withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = true }
-                        } label: {
-                            HStack(alignment: .top, spacing: 12) {
-                                Text("\(i + 1)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
-                                    .frame(width: 22, height: 22).background(Theme.accent.opacity(0.12), in: Circle())
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(s.title.isEmpty ? s.url : s.title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2)
-                                    Text(URL(string: s.url)?.host() ?? s.url).font(.system(size: 12)).foregroundStyle(Theme.accent).lineLimit(1)
-                                    if !s.snippet.isEmpty {
-                                        Text(s.snippet).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(3)
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .buttonStyle(PressStyle(scale: 0.98))
-                        .contextMenu {
-                            if let u = URL(string: s.url) { Link(destination: u) { Label("用 Safari 打开", systemImage: "safari") } }
-                            Button { UIPasteboard.general.string = s.url } label: { Label("复制链接", systemImage: "doc.on.doc") }
                         }
                     }
                 }
@@ -114,6 +93,40 @@ struct SourcesSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+}
+
+struct SourceRow: View {
+    let index: Int
+    let source: Source
+    let action: () -> Void
+
+    private var host: String { URL(string: source.url)?.host() ?? source.url }
+    private var title: String { source.title.isEmpty ? source.url : source.title }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                Text(String(index)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .frame(width: 22, height: 22).background(Theme.accent.opacity(0.12), in: Circle())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2)
+                    Text(host).font(.system(size: 12)).foregroundStyle(Theme.accent).lineLimit(1)
+                    if !source.snippet.isEmpty {
+                        Text(source.snippet).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(3)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(PressStyle(scale: 0.98))
+        .contextMenu {
+            if let u = URL(string: source.url) { Link(destination: u) { Label("用 Safari 打开", systemImage: "safari") } }
+            Button { UIPasteboard.general.string = source.url } label: { Label("复制链接", systemImage: "doc.on.doc") }
+        }
     }
 }
 

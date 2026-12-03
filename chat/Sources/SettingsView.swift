@@ -26,6 +26,8 @@ struct SettingsView: View {
                     NavigationLink { ExtrasGuideView() } label: { Label("键盘、Safari 扩展与组件", systemImage: "puzzlepiece.extension") }
                     NavigationLink { BrowserSettingsView() } label: { Label("浏览器", systemImage: "safari") }
                     NavigationLink { DisplayView() } label: { Label("显示", systemImage: "textformat.size") }
+                    NavigationLink { StatsView() } label: { Label("统计", systemImage: "chart.bar") }
+                    NavigationLink { StorageView() } label: { Label("存储空间", systemImage: "internaldrive") }
                     NavigationLink { SandboxView() } label: { Label("Linux 沙盒（Agent）", systemImage: "terminal") }
                     NavigationLink { WorldBookView() } label: { Label("世界书", systemImage: "book.closed") }
                     NavigationLink { StringListView(title: "快捷短语", footer: "在输入栏的“＋”菜单里一键插入。", placeholder: "例如：请用简洁的语言回答", keyPath: \.quickPhrases) } label: { Label("快捷短语", systemImage: "text.badge.plus") }

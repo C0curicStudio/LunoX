@@ -7,6 +7,8 @@ struct SidebarView: View {
     @State private var tagFilter = ""
     @State private var tagTarget: UUID?
     @State private var tagText = ""
+    @State private var renameTarget: UUID?
+    @State private var renameText = ""
 
     private var filtered: [Conversation] {
         var all = store.conversations.sorted { $0.updated > $1.updated }
@@ -48,7 +50,7 @@ struct SidebarView: View {
                 .padding(.horizontal, 20).padding(.top, 14)
 
             Button {
-                haptic(); store.newChat(); close()
+                Haptic.confirm(); store.newChat(); close()
             } label: {
                 Label("新对话", systemImage: "square.and.pencil")
                     .font(.system(size: 16, weight: .medium))
@@ -57,7 +59,7 @@ struct SidebarView: View {
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .glass(Capsule(), interactive: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressStyle(scale: 0.97))
             .padding(.horizontal, 16)
 
             HStack(spacing: 8) {
@@ -82,7 +84,7 @@ struct SidebarView: View {
                     ForEach(groups, id: \.0) { name, list in
                         Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondary)
                             .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
-                        ForEach(list) { c in row(c) }
+                        ForEach(list) { c in row(c).transition(.opacity.combined(with: .move(edge: .leading))) }
                     }
                 }
                 .padding(.horizontal, 10)
@@ -90,7 +92,7 @@ struct SidebarView: View {
             }
 
             Button {
-                close(); store.showSettings = true
+                Haptic.tap(); close(); store.showSettings = true
             } label: {
                 Label("设置", systemImage: "gearshape")
                     .foregroundStyle(Theme.text)
@@ -107,6 +109,15 @@ struct SidebarView: View {
             Button("好") { if let id = tagTarget { store.setTag(id, tagText.trimmingCharacters(in: .whitespaces)) }; tagTarget = nil }
             Button("取消", role: .cancel) { tagTarget = nil }
         }
+        .alert("重命名", isPresented: Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })) {
+            TextField("标题", text: $renameText)
+            Button("好") {
+                let t = renameText.trimmingCharacters(in: .whitespaces)
+                if let id = renameTarget, !t.isEmpty { store.rename(id, t) }
+                renameTarget = nil
+            }
+            Button("取消", role: .cancel) { renameTarget = nil }
+        }
     }
 
     private func chip(_ t: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
@@ -120,7 +131,7 @@ struct SidebarView: View {
 
     private func row(_ c: Conversation) -> some View {
         Button {
-            store.open(c.id); close()
+            Haptic.select(); store.open(c.id); close()
         } label: {
             HStack(spacing: 6) {
                 if c.pinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
@@ -133,12 +144,13 @@ struct SidebarView: View {
             .background(c.id == store.currentID ? Theme.userBubble : .clear,
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle(scale: 0.98))
         .contextMenu {
+            Button { renameText = c.title; renameTarget = c.id } label: { Label("重命名", systemImage: "pencil") }
             Button { store.togglePin(c.id) } label: { Label(c.pinned ? "取消置顶" : "置顶", systemImage: "pin") }
             Button { tagText = c.tag; tagTarget = c.id } label: { Label("设置标签", systemImage: "tag") }
             ShareLink(item: store.markdown(c)) { Label("导出为 Markdown", systemImage: "square.and.arrow.up") }
-            Button(role: .destructive) { store.delete(c.id) } label: { Label("删除", systemImage: "trash") }
+            Button(role: .destructive) { Haptic.warning(); withAnimation(.snappy) { store.delete(c.id) } } label: { Label("删除", systemImage: "trash") }
         }
     }
 }
