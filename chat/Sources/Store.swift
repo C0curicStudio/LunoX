@@ -544,6 +544,7 @@ final class AppStore {
                             if !gotFirst { gotFirst = true; Haptic.tick() }
                             buf.add(text: d, store: self, id)
                         case .reasoning(let r):
+                            if self.prefs.reasoning == 1 { continue }   // 关闭思考：服务端仍返回时也不显示
                             if thinkStart == nil { thinkStart = Date(); if !gotFirst { gotFirst = true; Haptic.tick() } }
                             buf.add(reason: r, store: self, id)
                         case .usage(let i, let o):

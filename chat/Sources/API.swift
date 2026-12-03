@@ -197,6 +197,16 @@ enum ChatAPI {
         if let t = gp.topP { body["top_p"] = t }
         if let t = gp.maxTokens { body["max_tokens"] = t }
         if let e = gp.effort { body["reasoning_effort"] = e }
+        if gp.reasoning == 1 {   // 关闭思考：各家写法不同，官方 OpenAI 只认 reasoning_effort，其余兼容接口用 thinking / enable_thinking
+            let m = model.lowercased()
+            if (URL(string: p.baseURL)?.host ?? "").hasSuffix("openai.com") {
+                if m.hasPrefix("gpt-5") { body["reasoning_effort"] = m.contains("5.1") || m.contains("5.2") ? "none" : "minimal" }
+                else if m.hasPrefix("o") { body["reasoning_effort"] = "low" }
+            } else {
+                body["thinking"] = ["type": "disabled"]
+                body["enable_thinking"] = false
+            }
+        }
         if !tools.isEmpty { body["tools"] = tools.map { ["type": "function", "function": $0] as [String: Any] } }
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -435,6 +445,7 @@ enum ChatAPI {
         if let t = gp.temperature { gc["temperature"] = t }
         if let t = gp.topP { gc["topP"] = t }
         if let t = gp.maxTokens { gc["maxOutputTokens"] = t }
+        if gp.reasoning == 1 { gc["thinkingConfig"] = ["thinkingBudget": model.lowercased().contains("pro") ? 128 : 0, "includeThoughts": false] }
         if gp.reasoning >= 2 { gc["thinkingConfig"] = ["thinkingBudget": [1024, 8192, 24576][gp.reasoning - 2], "includeThoughts": true] }
         if !gc.isEmpty { body["generationConfig"] = gc }
         if !tools.isEmpty {
