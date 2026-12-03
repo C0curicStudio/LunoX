@@ -24,7 +24,21 @@
     }, required: ['action'] }
   }];
   const NAV = { click: 1, type: 1, press: 1, open: 1, back: 1, forward: 1, reload: 1 };
-  const SPARK = '<svg viewBox="0 0 32 32" width="26" height="26"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b4fe0"/><stop offset=".55" stop-color="#1fbfa8"/><stop offset="1" stop-color="#8b7ef6"/></linearGradient></defs><path d="M16 2c1.2 7.6 6.4 12.8 14 14-7.6 1.2-12.8 6.4-14 14-1.2-7.6-6.4-12.8-14-14C9.6 14.8 14.8 9.6 16 2z" fill="url(#g)"/></svg>';
+  // 与 App 里的标志一致：竖直弹簧线圈 + 青色圆点（SparkLogo）
+  const COIL = (function () {
+    const TAU = Math.PI * 2, R = 8.4, RR = 2.55, CC = 0.62, TH = TAU * 4.5, THS = 0.65, H = 22, NP = 110;
+    let lo = 1e9, hi = -1e9;
+    for (let i = 0; i <= 400; i++) { const t = THS + (TH - THS) * i / 400, y = CC * t + RR * Math.sin(t); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    const K0 = H / (hi - lo), C0 = (hi + lo) / 2 - CC * (TH + THS) / 2;
+    const pt = function (t, f) { return [14 + R * Math.cos(t + f), 14 + (CC * t + RR * Math.sin(t + f) - (CC * (TH + THS) / 2 + C0)) * K0]; };
+    const path = function (f) { let d = ''; for (let i = 0; i <= NP; i++) { const p = pt(THS + (TH - THS) * i / NP, f); d += (i ? 'L' : 'M') + p[0].toFixed(2) + ' ' + p[1].toFixed(2); } return d; };
+    return { path: path, dot: function (f) { return pt(THS, f); } };
+  })();
+  function logo(sz) {
+    const d = COIL.dot(0);
+    return '<svg class="lgo" viewBox="0 0 28 28" width="' + sz + '" height="' + sz + '"><path d="' + COIL.path(0) + '" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="' + d[0].toFixed(2) + '" cy="' + d[1].toFixed(2) + '" r="1.81" fill="#1fbfa8"/></svg>';
+  }
+  const SPARK = logo(26);
 
   const IC = {
     edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
@@ -87,15 +101,21 @@
   root.innerHTML = '<style>' +
     ':host{color-scheme:light dark}' +
     '*{box-sizing:border-box;font-family:-apple-system,system-ui,"PingFang SC",sans-serif;-webkit-tap-highlight-color:transparent}' +
-    ':root,.p{--bg:#fff;--tx:#1f1f23;--sub:#6e6e78;--bub:#eef0f6;--line:#e3e4ea;--ac:#4b57c9;--onac:#fff;--card:#f6f7fb}' +
-    '@media(prefers-color-scheme:dark){.p,.fab{--bg:#1e1e21;--tx:#ececf0;--sub:#a0a0aa;--bub:#2d2d33;--line:#3a3a41;--ac:#a9b2ff;--onac:#15173a;--card:#28282d}}' +
+    ':root,.p{--bg:#f7f7fa;--sf:#fff;--tx:#111114;--sub:#6e6e78;--bub:#ececf2;--line:#e2e2ea;--ac:#4b57c9;--onac:#fff;--card:#fff}' +
+    '@media(prefers-color-scheme:dark){.p,.fab{--bg:#121212;--sf:#222;--tx:#f2f2f5;--sub:#9a9aa3;--bub:#2a2a2e;--line:#333338;--ac:#a9b2ff;--onac:#15173a;--card:#222}}' +
     '.p{position:relative;height:74vh;height:74dvh;max-height:680px;background:var(--bg);color:var(--tx);border-radius:26px 26px 0 0;box-shadow:0 -6px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;transform:translateY(0);transition:transform .38s cubic-bezier(.2,.9,.25,1),opacity .25s;padding-bottom:env(safe-area-inset-bottom)}' +
     '.p{pointer-events:auto}.p.off{transform:translateY(105%);opacity:0;pointer-events:none}.fab{pointer-events:auto}' +
     '.hd{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 6px}' +
-    '.ib{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--tx);display:flex;align-items:center;justify-content:center;padding:0}' +
+    '.ib{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--sf);color:var(--tx);display:flex;align-items:center;justify-content:center;padding:0}' +
     '.ib:active,.pl:active,.sg:active{transform:scale(.92)}' +
     '.ib,.pl,.sg,.go{transition:transform .15s}' +
-    '.lg{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600}' +
+    '.lg{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:var(--tx)}' +
+    '.mc{display:flex;align-items:center;gap:4px;border:1px solid var(--line);background:var(--sf);color:var(--tx);border-radius:18px;padding:6px 6px 6px 12px;font-size:14px;font-weight:600;max-width:190px}.mc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.pk{position:absolute;left:14px;right:14px;top:64px;max-height:62%;background:var(--bg);border:1px solid var(--line);border-radius:20px;box-shadow:0 14px 40px rgba(0,0,0,.25);padding:12px;overflow-y:auto;display:none;z-index:4}.pk.on{display:block;animation:in .18s}' +
+    '.pk h5{margin:10px 4px 6px;font-size:12px;font-weight:600;color:var(--sub)}.pk h5:first-child{margin-top:2px}' +
+    '.ef{display:flex;gap:6px}.ef button{flex:1;border:1px solid var(--line);background:var(--sf);color:var(--tx);border-radius:12px;padding:8px 0;font-size:13.5px}.ef button.on{background:var(--ac);border-color:var(--ac);color:var(--onac);font-weight:600}' +
+    '.mr{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;background:transparent;color:var(--tx);padding:11px 8px;border-radius:12px;font-size:15px;text-align:left}.mr:active{background:var(--bub)}.mr.on{color:var(--ac);font-weight:600}.mr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.pt{font-size:13.5px;color:var(--sub);padding:6px 4px;line-height:1.5}' +
     '.sc{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:6px 18px 12px;-webkit-overflow-scrolling:touch}' +
     '.em{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:100%;text-align:center;color:var(--sub);padding-bottom:30px}' +
     '.em h3{margin:0;font-size:20px;color:var(--tx);font-weight:600}' +
@@ -119,19 +139,20 @@
     '.ft{padding:6px 14px 12px}' +
     '.at{display:flex;gap:8px;padding:0 6px 8px;overflow-x:auto}.at div{position:relative;flex:none}.at img{width:58px;height:58px;object-fit:cover;border-radius:12px}' +
     '.at button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:12px;padding:0;line-height:20px}' +
-    '.pl{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:30px;padding:0 6px;height:56px;flex:1;min-width:0}' +
+    '.pl{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--sf);border-radius:30px;padding:0 6px;height:56px;flex:1;min-width:0}' +
     '.pl button.i{border:0;background:transparent;color:var(--tx);width:38px;height:44px;padding:0;flex:none;display:flex;align-items:center;justify-content:center}' +
     '.in{flex:1;min-width:0;border:0;background:transparent;color:var(--tx);font-size:17px;outline:0;padding:0 4px}.in::placeholder{color:var(--sub)}' +
     '.rw{display:flex;gap:10px;align-items:center}' +
-    '.go{width:56px;height:56px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--tx);flex:none;padding:0;display:flex;align-items:center;justify-content:center}.go.on{background:var(--ac);color:var(--onac);border-color:var(--ac)}.go.rec{background:#e5484d;color:#fff;border-color:#e5484d;animation:pu 1.2s infinite}' +
+    '.go{width:56px;height:56px;border-radius:50%;border:1px solid var(--line);background:var(--sf);color:var(--tx);flex:none;padding:0;display:flex;align-items:center;justify-content:center}.go.on{background:var(--ac);color:var(--onac);border-color:var(--ac)}.go.rec{background:#e5484d;color:#fff;border-color:#e5484d;animation:pu 1.2s infinite}' +
     '@keyframes pu{50%{box-shadow:0 0 0 8px rgba(229,72,77,.18)}}' +
     '.mn{position:absolute;left:18px;bottom:calc(86px + env(safe-area-inset-bottom));background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:6px;display:none;min-width:190px;z-index:3}' +
     '.mn.on{display:block;animation:in .18s}.mn button{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;color:var(--tx);font-size:15px;padding:11px 12px;border-radius:10px;text-align:left}.mn button:active{background:var(--bub)}' +
-    '.fab{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));width:54px;height:54px;border-radius:50%;background:#fff;box-shadow:0 8px 26px rgba(0,0,0,.28);display:none;align-items:center;justify-content:center;border:1px solid rgba(0,0,0,.06)}' +
-    '.fab.on{display:flex;animation:in .25s}@media(prefers-color-scheme:dark){.fab{background:#2a2a30}}' +
+    '.fab{position:fixed;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));width:54px;height:54px;border-radius:50%;background:var(--sf);color:var(--tx);box-shadow:0 8px 26px rgba(0,0,0,.28);display:none;align-items:center;justify-content:center;border:1px solid rgba(0,0,0,.06)}' +
+    '.fab.on{display:flex;animation:in .25s}' +
     '</style>' +
     '<div class="p off" id="p">' +
-      '<div class="hd"><button class="ib" id="nw" aria-label="新对话">' + ic('edit', 20) + '</button><div class="lg">' + SPARK + '<span>LunoX</span></div><button class="ib" id="cl" aria-label="收起">' + ic('down', 22) + '</button></div>' +
+      '<div class="hd"><button class="ib" id="nw" aria-label="新对话">' + ic('edit', 20) + '</button><div class="lg">' + SPARK + '<button class="mc" id="mc"><span id="mt">LunoX</span>' + ic('down', 16) + '</button></div><button class="ib" id="cl" aria-label="收起">' + ic('down', 22) + '</button></div>' +
+      '<div class="pk" id="pk"></div>' +
       '<div class="sc" id="sc"></div>' +
       '<div class="mn" id="mn"><button id="m1">' + ic('img', 20) + '照片</button><button id="m2">' + ic('cam', 20) + '拍照</button><button id="m3">' + ic('scan', 20) + '截取当前页面</button></div>' +
       '<div class="ft"><div class="at" id="at"></div><div class="rw"><div class="pl"><button class="i" id="pb" aria-label="添加">' + ic('plus', 24) + '</button><input class="in" id="in" placeholder="尽情提问" enterkeyhint="send"><button class="i" id="cm" aria-label="拍照">' + ic('cam', 23) + '</button></div><button class="go" id="go" aria-label="发送">' + ic('mic', 23) + '</button></div></div>' +
@@ -141,6 +162,52 @@
   const $ = function (id) { return root.getElementById(id); };
   const P = $('p'), SC = $('sc'), IN = $('in'), GO = $('go'), AT = $('at'), MN = $('mn'), FAB = $('fab');
   let running = false, stop = false, pendingShot = null, imgs = [], rec = null, recBase = '';
+  const PK = $('pk'), MT = $('mt');
+  let hub = null, hubErr = '', pref = {};
+  const EFF = ['自动', '关闭', '低', '中', '高'];
+  function sel() {
+    if (!hub) return {};
+    const p = hub.providers.find(function (x) { return x.id === pref.pid; }) || hub.providers.find(function (x) { return x.id === hub.pid; }) || hub.providers[0];
+    const model = (pref.model && p.models.indexOf(pref.model) >= 0 ? pref.model : '') || (p.id === hub.pid ? hub.model : '') || p.models[0] || '';
+    return { pid: p.id, model: model, effort: typeof pref.effort === 'number' ? pref.effort : (hub.effort || 0) };
+  }
+  async function loadHub() {
+    try { pref = ((await api.storage.local.get('lunoPref')).lunoPref) || {}; } catch (e) {}
+    try {
+      const r = await api.runtime.sendMessage({ type: 'hub' });
+      if (r && r.hub) { hub = r.hub; hubErr = ''; } else { hubErr = (r && r.error) || '无法读取 LunoX 的模型配置'; }
+    } catch (e) { hubErr = String(e && e.message || e); }
+    MT.textContent = hub ? (sel().model || 'LunoX') : 'LunoX';
+  }
+  function renderPk() {
+    if (!hub) { PK.innerHTML = '<div class="pt">' + esc(hubErr || '正在读取…') + '</div>'; return; }
+    const s = sel();
+    let h = '<h5>思考强度</h5><div class="ef">' + EFF.map(function (n, i) { return '<button data-e="' + i + '"' + (i === s.effort ? ' class="on"' : '') + '>' + n + '</button>'; }).join('') + '</div>';
+    hub.providers.forEach(function (p) {
+      h += '<h5>' + esc(p.name) + '</h5>';
+      p.models.forEach(function (m) {
+        h += '<button class="mr' + (p.id === s.pid && m === s.model ? ' on' : '') + '" data-p="' + esc(p.id) + '" data-m="' + esc(m) + '"><span class="nm">' + esc(m) + '</span>' + (p.id === s.pid && m === s.model ? '✓' : '') + '</button>';
+      });
+    });
+    PK.innerHTML = h;
+    PK.querySelectorAll('.ef button').forEach(function (b) { b.onclick = function () { pref.effort = +b.getAttribute('data-e'); api.storage.local.set({ lunoPref: pref }).catch(function () {}); renderPk(); }; });
+    PK.querySelectorAll('.mr').forEach(function (b) { b.onclick = function () { pref.pid = b.getAttribute('data-p'); pref.model = b.getAttribute('data-m'); api.storage.local.set({ lunoPref: pref }).catch(function () {}); MT.textContent = pref.model; PK.classList.remove('on'); }; });
+  }
+  $('mc').onclick = async function () {
+    if (PK.classList.contains('on')) { PK.classList.remove('on'); return; }
+    PK.classList.add('on'); renderPk();
+    if (!hub) { await loadHub(); renderPk(); }
+  };
+  loadHub();
+  // 线圈标志：生成回复时转动
+  setInterval(function () {
+    if (!running) return;
+    const f = Date.now() / 1000 * 1.25;
+    root.querySelectorAll('.lgo').forEach(function (el) {
+      const d = COIL.dot(f), c = el.querySelector('circle');
+      el.querySelector('path').setAttribute('d', COIL.path(f)); c.setAttribute('cx', d[0].toFixed(2)); c.setAttribute('cy', d[1].toFixed(2));
+    });
+  }, 50);
 
   const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   function stepLabel(c) {
@@ -179,8 +246,7 @@
       }
     });
     if (!h) {
-      h = '<div class="em"><div>' + SPARK.replace('width="26" height="26"', 'width="44" height="44"') + '</div><h3>有什么可以帮你？</h3>' +
-        ['总结这个页面', '解释我选中的内容', '提取页面里的要点和表格', '帮我填写这个表单'].map(function (t) { return '<button class="sg">' + t + '</button>'; }).join('') + '</div>';
+      h = '<div class="em"><div>' + SPARK.replace('width="26" height="26"', 'width="44" height="44"') + '</div><h3>有什么可以帮你？</h3>' + '</div>';
     }
     const near = SC.scrollHeight - SC.scrollTop - SC.clientHeight < 90;
     SC.innerHTML = h;
@@ -265,7 +331,7 @@
     P.style.visibility = '';
     if (r && r.dataUrl && imgs.length < 4) { imgs.push(r.dataUrl); renderAt(); }
   };
-  root.addEventListener('click', function (e) { if (!MN.contains(e.target) && e.target !== $('pb')) MN.classList.remove('on'); });
+  root.addEventListener('click', function (e) { if (!MN.contains(e.target) && e.target !== $('pb')) MN.classList.remove('on'); if (!PK.contains(e.target) && !$('mc').contains(e.target)) PK.classList.remove('on'); });
 
   // ---------- 语音转文字 ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -301,7 +367,7 @@
         else if (m.type === 'done') { port.disconnect(); resolve({ text: text, calls: Object.keys(calls).sort().map(function (k) { return calls[k]; }).filter(function (c) { return c.name; }), error: err }); }
       });
       const sel = String((window.getSelection && window.getSelection().toString()) || '').slice(0, 2000);
-      port.postMessage({ type: 'chat', system: SYSTEM + '\n当前网页：' + location.href + '（' + document.title + '）' + (sel ? '\n用户选中的文字：' + sel : ''), messages: apiMessages(), tools: TOOLS });
+      port.postMessage({ type: 'chat', system: SYSTEM + '\n当前网页：' + location.href + '（' + document.title + '）' + (sel ? '\n用户选中的文字：' + sel : ''), messages: apiMessages(), tools: TOOLS, sel: sel() });
     });
   }
 

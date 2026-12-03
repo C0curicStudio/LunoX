@@ -12,6 +12,26 @@ enum SharedConfig {
         var model: String
     }
 
+    /// 扩展用：所有可用服务商 + 当前选择，扩展里可以自己换模型、调思考强度。
+    struct Hub: Codable {
+        struct P: Codable { var id: String; var name: String; var kind: String; var baseURL: String; var key: String; var models: [String] }
+        var providers: [P]
+        var pid: String
+        var model: String
+        /// 0 自动 1 关闭 2 低 3 中 4 高
+        var effort: Int
+    }
+
+    static func writeHub(_ h: Hub?) {
+        guard let d = defaults else { return }
+        if let h, let data = try? JSONEncoder().encode(h) { d.set(data, forKey: "hub") } else { d.removeObject(forKey: "hub") }
+    }
+
+    static func readHub() -> Hub? {
+        guard let d = defaults, let data = d.data(forKey: "hub") else { return nil }
+        return try? JSONDecoder().decode(Hub.self, from: data)
+    }
+
     static func write(_ ai: AI?) {
         guard let d = defaults else { return }
         if let ai, let data = try? JSONEncoder().encode(ai) { d.set(data, forKey: "ai") } else { d.removeObject(forKey: "ai") }

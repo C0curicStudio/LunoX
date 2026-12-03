@@ -168,6 +168,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.safari
         SKIP_INSTALL: YES
+    entitlements:
+      path: SafariExtension/Safari.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.lunox.browser]
   LunoWidget:
     type: app-extension
     platform: iOS

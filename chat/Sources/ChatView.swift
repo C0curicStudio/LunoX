@@ -189,11 +189,6 @@ struct ChatView: View {
 
     // MARK: 空状态
 
-    private var suggestions: [String] {
-        let q = store.prefs.quickPhrases.filter { !$0.isEmpty }
-        return Array((q.isEmpty ? ["帮我总结一段文字", "用简单的话解释一个概念", "帮我写一封邮件", "联网搜索今天的新闻"] : q).prefix(4))
-    }
-
     private var emptyState: some View {
         VStack(spacing: 22) {
             if store.providers.isEmpty && store.localModels.isEmpty {
@@ -203,20 +198,6 @@ struct ChatView: View {
                     .controlSize(.large)
             } else {
                 CoilHeader()
-                VStack(spacing: 8) {
-                    ForEach(Array(suggestions.enumerated()), id: \.offset) { i, s in
-                        Button {
-                            Haptic.tap(); text = s; focused = true
-                        } label: {
-                            Text(s).font(.system(size: 14)).foregroundStyle(Theme.text).lineLimit(1)
-                                .padding(.horizontal, 16).frame(height: 38)
-                                .background(Theme.surface, in: Capsule())
-                                .overlay(Capsule().stroke(Theme.hairline, lineWidth: 0.5))
-                        }
-                        .buttonStyle(PressStyle(scale: 0.95))
-                        .transition(.opacity.combined(with: .offset(y: 10)))
-                    }
-                }
             }
         }
         .padding(.bottom, 90)

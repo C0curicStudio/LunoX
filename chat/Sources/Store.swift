@@ -156,9 +156,21 @@ final class AppStore {
 
     private final class SnapBox: @unchecked Sendable { let v: Snapshot; init(_ v: Snapshot) { self.v = v } }
 
+    /// 把可用的服务商和当前选择同步给键盘、Safari 扩展（经 App Group）。
+    func syncShared() {
+        if let p = provider, !p.isOAuth, let m = effectiveModel { SharedConfig.write(.init(kind: p.kind.rawValue, baseURL: p.baseURL, key: p.apiKey, model: m)) } else { SharedConfig.write(nil) }
+        let list = providers.filter { !$0.isOAuth && !$0.keys.isEmpty || (!$0.isOAuth && !$0.baseURL.isEmpty) }.map {
+            SharedConfig.Hub.P(id: $0.id.uuidString, name: $0.name.isEmpty ? "未命名" : $0.name, kind: $0.kind.rawValue, baseURL: $0.baseURL, key: $0.apiKey, models: $0.shownModels)
+        }
+        if list.isEmpty { SharedConfig.writeHub(nil); return }
+        let cur = (provider.flatMap { p in list.first { $0.id == p.id.uuidString } }) ?? list[0]
+        let m = effectiveModel.flatMap { cur.models.contains($0) ? $0 : nil } ?? cur.models.first ?? ""
+        SharedConfig.writeHub(.init(providers: list, pid: cur.id, model: m, effort: prefs.reasoning))
+    }
+
     func flushNow() {
         saveWork?.cancel(); saveWork = nil
-        if let p = provider, !p.isOAuth, let m = effectiveModel { SharedConfig.write(.init(kind: p.kind.rawValue, baseURL: p.baseURL, key: p.apiKey, model: m)) } else { SharedConfig.write(nil) }
+        syncShared()
         let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
                          currentID: currentID, providerID: providerID, model: model, presetID: presetID,
                          searchConfig: searchConfig, webSearch: webSearch,

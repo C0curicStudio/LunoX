@@ -7,10 +7,15 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         let msg = item?.userInfo?[SFExtensionMessageKey] as? [String: Any]
         var reply: [String: Any] = ["ok": true]
         if (msg?["type"] as? String) == "getConfig" {
-            if let ai = SharedConfig.read() {
-                reply["cfg"] = ["kind": ai.kind, "baseURL": ai.baseURL, "apiKey": ai.key, "model": ai.model]
+            if SharedConfig.defaults == nil {
+                reply["error"] = "扩展没有拿到 App Group（group.app.lunox.browser）。请确认安装包签名时保留了 App Group 权限，并重新安装 LunoX。"
+            } else if let h = SharedConfig.readHub(), !h.providers.isEmpty {
+                reply["hub"] = [
+                    "pid": h.pid, "model": h.model, "effort": h.effort,
+                    "providers": h.providers.map { ["id": $0.id, "name": $0.name, "kind": $0.kind, "baseURL": $0.baseURL, "apiKey": $0.key, "models": $0.models] as [String: Any] },
+                ] as [String: Any]
             } else {
-                reply["error"] = "请先在 LunoX 里选择一个使用 API Key 的服务商和模型"
+                reply["error"] = "还没有同步到模型。请打开一次 LunoX，并至少添加一个使用 API Key 的服务商。"
             }
         }
         let response = NSExtensionItem()

@@ -60,6 +60,7 @@ struct RootView: View {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 Haptic.prepare()
+                store.syncShared()
                 if store.prefs.launchBrowserWarm { WebPrewarm.warm() }
                 // 用量记录和服务商额度：启动稍后静默加载 / 刷新，打开用量页时就是现成的
                 await UsageLog.shared.load()
