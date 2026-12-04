@@ -126,10 +126,10 @@ struct TailscaleView: View {
                 if let ips = ts.status.ips, !ips.isEmpty { LabeledContent("本机 tailnet 地址", value: ips.joined(separator: "  ")) }
             } footer: { Text("在 App 内直接加入你的 tailnet，不占用系统 VPN。登录一次后会常驻，回到 App 时自动重连。") }
 
-            Section("设置") {
+            Section {
                 HStack { Text("设备名"); TextField("lunox", text: $ts.hostname).multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled() }
                 HStack { Text("Auth Key"); SecureField("可选，tskey-…", text: $ts.authKey).multilineTextAlignment(.trailing) }
-            } footer: { Text("填 Auth Key 可免网页登录；不填就点“连接”后用上面的按钮网页登录。") }
+            } header: { Text("设置") } footer: { Text("填 Auth Key 可免网页登录；不填就点“连接”后用上面的按钮网页登录。") }
 
             Section {
                 if ts.enabled {
