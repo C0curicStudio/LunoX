@@ -11,7 +11,11 @@ final class AppStore {
     var providerID: UUID?
     var model: String = ""
     var presetID: UUID?
-    var isStreaming = false
+    /// 正在生成回复的对话（可以同时有多个，切换聊天不会中断）
+    var streamingIDs: Set<UUID> = []
+    /// 当前打开的对话是否正在生成
+    var isStreaming: Bool { currentID.map { streamingIDs.contains($0) } ?? false }
+    var anyStreaming: Bool { !streamingIDs.isEmpty }
     var errorText: String?
     var showSettings = false
     var searching = false
@@ -29,18 +33,63 @@ final class AppStore {
     var draftAttachments: [Attachment] = []
     var prefs = Prefs()
     var imageMode = false
+    var videoMode = false
     var voiceTick = 0
+    var browserLive: Bool { browserStore?.current?.webView != nil && browserStore?.current?.url != nil }
     var showBrowser = false
     var showVoiceCall = false
     var voiceMode = false
     var screenSharing = false
     var browserPrompt: String?
+    /// 工具授权请求（等待用户点允许/拒绝）
+    var approval: ApprovalRequest?
+    /// 从“消息导航”跳转到某条消息
+    var scrollTarget: UUID?
+    var showModelPicker = false
+    var pickerEffort = false
+    /// 生成过程中继续发送的消息：排队，工具回合之间或回复结束后自动接上，不中断原任务
+    struct Queued: Identifiable { let id = UUID(); let text: String; let attachments: [Attachment] }
+    var queued: [UUID: [Queued]] = [:]
+    func dropQueued(_ qid: UUID) {
+        guard let id = currentID else { return }
+        queued[id]?.removeAll { $0.id == qid }
+        if queued[id]?.isEmpty == true { queued[id] = nil }
+    }
+    /// 取出并清空某个对话的排队消息
+    private func takeQueued(_ id: UUID) -> [Queued] {
+        let q = queued[id] ?? []
+        queued[id] = nil
+        return q
+    }
+    /// 引用的文字（会作为引用块带进下一条消息）
+    var quote: String?
+    /// 正在查看的词条
+    var entity: EntityRef?
+    var showTools = false
+    /// 侧边栏里的独立功能页
+    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects; var id: String { rawValue } }
+    var hub: Hub?
+    /// 下一个新对话要归入的项目
+    var newProjectID: UUID?
+    var showMiniMap = false
+    @ObservationIgnored var alwaysAllow = Set<String>()
+    @ObservationIgnored private var saveWork: Task<Void, Never>?
+    private static let saveQueue = DispatchQueue(label: "luno.save", qos: .utility)
     var openAIPanel = false
     @ObservationIgnored weak var browserStore: BrowserStore?
     @ObservationIgnored private var agent: BrowserAgent?
     var translatingID: UUID?
 
-    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var bgID: UIBackgroundTaskIdentifier = .invalid
+
+    private func beginBG() {
+        guard bgID == .invalid else { return }
+        bgID = UIApplication.shared.beginBackgroundTask(withName: "chat") { [weak self] in self?.endBG() }
+    }
+    private func endBG() {
+        if bgID != .invalid { UIApplication.shared.endBackgroundTask(bgID); bgID = .invalid }
+    }
     @ObservationIgnored private var pendingVersions: [String]?
     @ObservationIgnored private let fileURL: URL
 
@@ -69,8 +118,13 @@ final class AppStore {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         fileURL = dir.appendingPathComponent("lunochat.json")
-        if let data = try? Data(contentsOf: fileURL),
-           let s = try? JSONDecoder().decode(Snapshot.self, from: data) {
+        let raw = try? Data(contentsOf: fileURL)
+        let decoded = raw.flatMap { try? JSONDecoder().decode(Snapshot.self, from: $0) }
+        if let raw, decoded == nil {
+            // 读不出来时留一份原文件，避免之后被空数据覆盖
+            try? raw.write(to: dir.appendingPathComponent("lunochat.unreadable.json"), options: .atomic)
+        }
+        if let s = decoded {
             providers = s.providers; presets = s.presets; conversations = s.conversations
             currentID = s.currentID; providerID = s.providerID; model = s.model; presetID = s.presetID
             searchConfig = s.searchConfig ?? SearchConfig(); webSearch = s.webSearch ?? false
@@ -85,9 +139,13 @@ final class AppStore {
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             Task { await LocalLLM.shared.unload() }
         }
-        scanLocalDocuments()
+        Task { @MainActor [weak self] in try? await Task.sleep(nanoseconds: 800_000_000); self?.scanLocalDocuments() }
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in if self?.isStreaming != true { await LocalLLM.shared.unload() } }
+            Task { @MainActor in
+                self?.flushNow()
+                UsageLog.shared.writeNow()
+                if self?.anyStreaming != true { await LocalLLM.shared.unload() }
+            }
         }
         NotificationCenter.default.addObserver(forName: .lunoRunPrompt, object: nil, queue: .main) { [weak self] n in
             guard let p = n.object as? String else { return }
@@ -122,17 +180,45 @@ final class AppStore {
         }
     }
 
+    /// 合并短时间内的多次保存，并把编码和写盘放到后台，避免卡主线程。
     func save() {
         HapticGate.enabled = prefs.haptics
+        saveWork?.cancel()
+        saveWork = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            self?.flushNow()
+        }
+    }
+
+    private final class SnapBox: @unchecked Sendable { let v: Snapshot; init(_ v: Snapshot) { self.v = v } }
+
+    /// 把可用的服务商和当前选择同步给键盘、Safari 扩展（经 App Group）。
+    func syncShared() {
         if let p = provider, !p.isOAuth, let m = effectiveModel { SharedConfig.write(.init(kind: p.kind.rawValue, baseURL: p.baseURL, key: p.apiKey, model: m)) } else { SharedConfig.write(nil) }
+        let list = providers.filter { !$0.isOAuth && !$0.keys.isEmpty || (!$0.isOAuth && !$0.baseURL.isEmpty) }.map {
+            SharedConfig.Hub.P(id: $0.id.uuidString, name: $0.name.isEmpty ? "未命名" : $0.name, kind: $0.kind.rawValue, baseURL: $0.baseURL, key: $0.apiKey, models: $0.shownModels)
+        }
+        if list.isEmpty { SharedConfig.writeHub(nil); return }
+        let cur = (provider.flatMap { p in list.first { $0.id == p.id.uuidString } }) ?? list[0]
+        let m = effectiveModel.flatMap { cur.models.contains($0) ? $0 : nil } ?? cur.models.first ?? ""
+        SharedConfig.writeHub(.init(providers: list, pid: cur.id, model: m, effort: prefs.reasoning))
+    }
+
+    func flushNow() {
+        saveWork?.cancel(); saveWork = nil
+        syncShared()
         let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
                          currentID: currentID, providerID: providerID, model: model, presetID: presetID,
                          searchConfig: searchConfig, webSearch: webSearch,
                          localModels: localModels, localSelectedID: localSelectedID, localParams: localParams,
                          hfEndpoint: hfEndpoint, hfToken: hfToken,
                          mcpServers: mcpServers, toolsEnabled: toolsEnabled, worldBook: worldBook, prefs: prefs)
-        if let data = try? JSONEncoder().encode(s) {
-            try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        let box = SnapBox(s), url = fileURL
+        Self.saveQueue.async {
+            if let data = try? JSONEncoder().encode(box.v) {
+                try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            }
         }
     }
 
@@ -141,7 +227,7 @@ final class AppStore {
     var provider: Provider? { providers.first { $0.id == providerID } ?? providers.first }
     var effectiveModel: String? {
         guard let p = provider else { return nil }
-        return p.models.contains(model) ? model : p.models.first
+        return p.models.contains(model) ? model : (p.shownModels.first ?? p.models.first)
     }
     var current: Conversation? { conversations.first { $0.id == currentID } }
     var preset: Preset? { presets.first { $0.id == presetID } }
@@ -152,6 +238,30 @@ final class AppStore {
 
     var localModel: LocalModel? { localSelectedID.flatMap { id in localModels.first { $0.id == id } } }
     var activeModelName: String? { localModel?.name ?? effectiveModel }
+
+    /// 当前模型的能力（本地模型不提供思考档位）
+    var currentCaps: ModelCaps? {
+        if localModel != nil { return nil }
+        guard let m = effectiveModel else { return nil }
+        return ModelCatalog.shared.caps(provider, m)
+    }
+    var pillTitle: String {
+        if let lm = localModel { return lm.name }
+        guard let m = effectiveModel else { return "选择模型" }
+        return ModelCatalog.shared.shortName(provider, m)
+    }
+    /// 选中的思考档位（模型不支持思考时为 nil）
+    var effortLabel: String? {
+        guard let c = currentCaps, c.reasoning else { return nil }
+        let e = ModelCatalog.shared.effective(prefs.reasoning, provider, effectiveModel)
+        return e == 0 ? nil : EffortInfo.name(e)
+    }
+    func isFav(_ p: Provider, _ m: String) -> Bool { prefs.favModels.contains(p.id.uuidString + "|" + m) }
+    func toggleFav(_ p: Provider, _ m: String) {
+        let k = p.id.uuidString + "|" + m
+        if let i = prefs.favModels.firstIndex(of: k) { prefs.favModels.remove(at: i) } else { prefs.favModels.append(k) }
+        save()
+    }
 
     func selectLocal(_ id: UUID) { localSelectedID = id; save() }
 
@@ -180,19 +290,22 @@ final class AppStore {
     }
 
     func newChat() {
-        stop(); currentID = nil; errorText = nil; save()
+        newProjectID = nil
+        currentID = nil; errorText = nil; save()
     }
 
     func open(_ id: UUID) {
-        stop(); currentID = id; errorText = nil; save()
+        mutate(id) { $0.unread = false }
+        currentID = id; errorText = nil; save()
     }
 
     private func removeFiles(_ c: Conversation) {
-        for m in c.messages { m.attachments.forEach(Attachments.remove) }
+        for m in c.messages { m.attachments.forEach(Attachments.remove); m.toolCalls.forEach { Attachments.removeThumb($0.thumb) } }
     }
 
     func delete(_ id: UUID) {
-        if id == currentID { stop(); currentID = nil }
+        tasks[id]?.cancel()
+        if id == currentID { currentID = nil }
         conversations.filter { $0.id == id }.forEach(removeFiles)
         conversations.removeAll { $0.id == id }
         save()
@@ -229,21 +342,27 @@ final class AppStore {
 
     // MARK: 对话
 
-    private func mutate(_ id: UUID, _ body: (inout Conversation) -> Void) {
+    func mutate(_ id: UUID, _ body: (inout Conversation) -> Void) {
         guard let i = conversations.firstIndex(where: { $0.id == id }) else { return }
         body(&conversations[i])
     }
 
     func send(_ raw: String, attachments: [Attachment] = []) {
         let text = applyRegex(raw.trimmingCharacters(in: .whitespacesAndNewlines), user: true)
-        guard !text.isEmpty || !attachments.isEmpty, !isStreaming else { return }
+        guard !text.isEmpty || !attachments.isEmpty else { return }
+        if isStreaming, let cid = currentID {
+            queued[cid, default: []].append(Queued(text: text, attachments: attachments))
+            Haptic.select()
+            return
+        }
         guard localModel != nil || (provider != nil && effectiveModel != nil) else {
             errorText = "请先添加服务商和模型，或下载一个本地模型"
             showSettings = true
             return
         }
         if current == nil {
-            let c = Conversation()
+            var c = Conversation()
+            c.projectID = newProjectID; newProjectID = nil
             conversations.insert(c, at: 0)
             currentID = c.id
         }
@@ -253,7 +372,7 @@ final class AppStore {
             if c.messages.count == 1 { c.title = text.isEmpty ? (attachments.first?.name ?? "新对话") : String(text.prefix(24)) }
             c.updated = Date()
         }
-        if imageMode { runImage(id, prompt: text) } else { run(id) }
+        if videoMode { runVideo(id, prompt: text) } else if imageMode { runImage(id, prompt: text) } else { run(id) }
     }
 
     func regenerate() {
@@ -324,12 +443,41 @@ final class AppStore {
         translatingID = mid
         Task {
             let out = try? await ChatAPI.complete(provider: p, model: md, system: nil,
-                prompt: "把下面的内容翻译成中文（如果已经是中文，就翻译成英文）。只输出译文，不要解释。\n\n\(m.text)")
+                prompt: "把下面的内容翻译成中文（如果已经是中文，就翻译成英文）。只输出译文，不要解释。\n\n\(m.text)", kind: "翻译")
             self.mutate(id) { cc in
                 if let i = cc.messages.firstIndex(where: { $0.id == mid }) { cc.messages[i].translation = out ?? "翻译失败" }
             }
             self.translatingID = nil
             self.save()
+        }
+    }
+
+    private func runVideo(_ id: UUID, prompt: String) {
+        guard let p = provider, !p.videoModel.isEmpty else {
+            errorText = "当前服务商没有设置“视频模型”（设置 › 服务商）"
+            return
+        }
+        errorText = nil
+        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "正在提交视频任务…")) }
+        streamingIDs.insert(id); beginBG()
+        searching = false
+        tasks[id] = Task { [weak self] in
+            do {
+                let data = try await UsageProbe.timed(p, model: p.videoModel, kind: "视频") {
+                    try await MediaGen.video(p, prompt: prompt) { s in
+                        Task { @MainActor in self?.mutate(id) { c in if !c.messages.isEmpty { c.messages[c.messages.count - 1].text = s + "（视频通常需要 1-5 分钟，可以先去做别的）" } } }
+                    }
+                }
+                if let a = Attachments.makeVideo(data, name: "生成的视频") {
+                    self?.mutate(id) { c in
+                        if !c.messages.isEmpty { c.messages[c.messages.count - 1].attachments = [a]; c.messages[c.messages.count - 1].text = "" }
+                    }
+                } else { self?.errorText = "视频文件无法保存" }
+            } catch {
+                if !Task.isCancelled { self?.errorText = error.localizedDescription }
+                self?.mutate(id) { c in if let l = c.messages.last, l.role == .assistant, l.attachments.isEmpty { c.messages[c.messages.count - 1].text = "" } }
+            }
+            self?.finish(id)
         }
     }
 
@@ -340,9 +488,9 @@ final class AppStore {
         }
         errorText = nil
         mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
-        isStreaming = true
+        streamingIDs.insert(id); beginBG()
         searching = false
-        task = Task { [weak self] in
+        tasks[id] = Task { [weak self] in
             do {
                 let data = try await ChatAPI.generateImage(provider: p, prompt: prompt)
                 if let a = Attachments.makeImage(data, name: "生成的图片") {
@@ -360,11 +508,14 @@ final class AppStore {
     private func payloadSnapshot(_ id: UUID) -> [ChatMessage] {
         guard let c = conversations.first(where: { $0.id == id }) else { return [] }
         var msgs = Array(c.messages.dropLast())   // 最后一条是正在生成的占位消息
+        if let k = msgs.lastIndex(where: { $0.role == .system }) { msgs = Array(msgs[(k + 1)...]) }   // “清除上下文”分割线之前的不再发送
+        msgs.removeAll { $0.role == .system }
         // 旧的屏幕/页面截图不再重复发送（省 token）
         for i in msgs.indices where i < msgs.count - 2 {
             msgs[i].attachments.removeAll { $0.name == "屏幕" || $0.name == "页面截图" }
         }
-        if let n = preset?.contextCount, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
+        let limit = preset?.contextCount ?? (prefs.contextCount > 0 ? prefs.contextCount : nil)
+        if let n = limit, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
         return msgs
     }
 
@@ -380,30 +531,44 @@ final class AppStore {
         return "\n\n[背景资料]\n" + hits.map { $0.content }.joined(separator: "\n\n")
     }
 
-    private func run(_ id: UUID) {
+    func run(_ id: UUID) {
         let local = localModel
         let remote = provider
         let remoteModel = effectiveModel
         guard local != nil || (remote != nil && remoteModel != nil),
               let conv = conversations.first(where: { $0.id == id }) else { return }
+        let convTitle = conv.title
         var lparams = local?.params ?? localParams
         let ltemplate = local?.chatTemplate
         if let t = preset?.temperature { lparams.temperature = t }
         if let t = preset?.topP { lparams.topP = t }
         if let t = preset?.maxTokens { lparams.maxTokens = t }
         let lparamsFinal = lparams
-        let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens)
+        let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens, reasoning: ModelCatalog.shared.effective(prefs.reasoning, remote, remoteModel))
         errorText = nil
         let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
         if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }
         let activeAgent: BrowserAgent? = agentOn ? agent : nil
         let browserOpen = showBrowser
         let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
-        let basePrompt = (preset?.prompt ?? "") + worldBookPrompt(conv.messages) + extraSystem(tools: useToolsEarly)
+        var basePrompt = (preset?.prompt ?? "")
+        basePrompt += worldBookPrompt(conv.messages)
+        basePrompt += extraSystem(tools: useToolsEarly)
+        if let pid = conv.projectID, let proj = prefs.projects.first(where: { $0.id == pid }), !proj.instructions.isEmpty {
+            basePrompt += "\n\n[项目指令：\(proj.name)]\n" + proj.instructions
+        }
         let lastImg = conv.messages.last(where: { $0.role == .user })?.attachments.first(where: { $0.kind == .image }).flatMap { Attachments.imageData($0) }
-        let ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
-        let query = webSearch ? conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let cfg = searchConfig
+        var delegateFn: (@Sendable ([String]) async -> String)?
+        if let rp = remote, let rm = remoteModel {
+            delegateFn = { list in await SubAgent.runAll(provider: rp, model: rm, search: cfg, gp: gp, tasks: list) }
+        }
+        var ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
+        ctx.setPlan = { [weak self] items in await MainActor.run { self?.mutate(id) { $0.plan = items }; self?.save() } }
+        ctx.delegate = delegateFn
+        ctx.ops = AgentOps(store: self, chatID: id)
+        let lastUser = conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = prefs.autoSearch && !useToolsEarly && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
         let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
@@ -414,8 +579,8 @@ final class AppStore {
             if let carried { m.versions = carried }
             c.messages.append(m)
         }
-        isStreaming = true
-        task = Task { [weak self] in
+        streamingIDs.insert(id); beginBG()
+        tasks[id] = Task { [weak self] in
             var system = basePrompt
             if let q = query, !q.isEmpty {
                 self?.searching = true
@@ -438,14 +603,12 @@ final class AppStore {
 
             var toolDefs: [ToolDef] = []
             if let a = activeAgent {
-                system += "\n\n你可以用 browser_open、page_read、page_click、page_type、page_scroll、page_press、page_screenshot 等工具，像人一样查看和操作用户手机里的内置浏览器。先 page_read 观察页面，再一步一步操作；每次操作后根据返回结果确认是否成功；页面变化后重新 page_read。遇到登录、支付、验证码或不可逆的操作，先停下来告诉用户，让用户自己完成或明确确认。完成后简要汇报做了什么。"
                 if browserOpen { system += await a.contextBlock() }
             }
             if useTools {
                 let ready = useSandbox
                 toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
                 if ready {
-                    system += (system.isEmpty ? "" : "\n\n") + "你可以用 run_shell 工具在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行命令；需要软件时先用 apk add 安装。命令输出可能被截断，必要时重定向到文件再分段查看。"
                 }
             }
             let schemas = toolDefs.map { $0.schema }
@@ -455,14 +618,32 @@ final class AppStore {
                 guard let self else { return }
                 let payload = self.payloadSnapshot(id)
                 var builders: [Int: ToolCall] = [:]
+                var thinkStart: Date?
+                var thinkDone = false
+                var gotFirst = false
+                let buf = StreamBuf()
+                @MainActor func endThink(_ me: AppStore) {
+                    guard let ts = thinkStart, !thinkDone else { return }
+                    thinkDone = true
+                    let secs = Date().timeIntervalSince(ts)
+                    me.mutate(id) { c in if !c.messages.isEmpty { c.messages[c.messages.count - 1].thinkSecs = secs } }
+                }
                 do {
                     let stream: AsyncThrowingStream<ChatAPI.Event, Error>
                     if let lm = local {
+                        let localIn = Int(payload.reduce(UsageProbe.weight(system)) { $0 + UsageProbe.weight($1.text) + 4 }.rounded())
+                        let localName = lm.name, localTitle = convTitle
                         let ls = LocalLLM.shared.stream(path: lm.url.path, params: lparamsFinal, template: ltemplate, system: system, messages: payload) { stats in
                             Task { @MainActor in
                                 self.mutate(id) { c in
                                     if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = stats.summary }
                                 }
+                                var r = UsageRecord()
+                                r.date = Date().addingTimeInterval(-stats.seconds)
+                                r.provider = "本地模型"; r.model = localName; r.local = true
+                                r.input = localIn; r.output = stats.tokens; r.estimated = true
+                                r.ms = Int(stats.seconds * 1000); r.convID = id; r.convTitle = localTitle
+                                UsageLog.shared.add(r)
                             }
                         }
                         stream = AsyncThrowingStream { cont in
@@ -475,23 +656,26 @@ final class AppStore {
                             cont.onTermination = { _ in t.cancel() }
                         }
                     } else {
-                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gp)
+                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gp,
+                                                usage: UsageTag(kind: "对话", convID: id, convTitle: convTitle))
                     }
                     for try await ev in stream {
                         switch ev {
                         case .text(let d):
-                            self.mutate(id) { c in
-                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].text += d }
-                            }
+                            endThink(self)
+                            if !gotFirst { gotFirst = true; Haptic.tick() }
+                            buf.add(text: d, store: self, id)
                         case .reasoning(let r):
-                            self.mutate(id) { c in
-                                if !c.messages.isEmpty { c.messages[c.messages.count - 1].reasoning += r }
-                            }
+                            if self.prefs.reasoning == 1 { continue }   // 关闭思考：服务端仍返回时也不显示
+                            if thinkStart == nil { thinkStart = Date(); if !gotFirst { gotFirst = true; Haptic.tick() } }
+                            buf.add(reason: r, store: self, id)
                         case .usage(let i, let o):
                             self.mutate(id) { c in
                                 if !c.messages.isEmpty { c.messages[c.messages.count - 1].info = "↑\(i) ↓\(o) tokens" }
                             }
                         case .toolDelta(let i, let tid, let name, let args):
+                            buf.flush(self, id)
+                            endThink(self)
                             var tc = builders[i] ?? ToolCall(id: UUID().uuidString, name: "", arguments: "")
                             if let tid, !tid.isEmpty { tc.id = tid }
                             if let name, !name.isEmpty, name != tc.name { tc.name += name }
@@ -500,29 +684,45 @@ final class AppStore {
                         }
                     }
                 } catch {
+                    buf.flush(self, id)
                     if !Task.isCancelled { self.errorText = error.localizedDescription }
                     break loop
                 }
+                buf.flush(self, id)
+                endThink(self)
                 if Task.isCancelled { break loop }
                 let calls = builders.sorted { $0.key < $1.key }.map { $0.value }.filter { !$0.name.isEmpty }
-                if calls.isEmpty || round >= 8 { break loop }
+                if calls.isEmpty || round >= self.prefs.maxRounds { break loop }
 
                 self.mutate(id) { c in
                     if !c.messages.isEmpty { c.messages[c.messages.count - 1].toolCalls = calls }
                 }
                 for (i, tc) in calls.enumerated() {
                     var out: (text: String, isError: Bool) = ("未知工具：\(tc.name)", true)
-                    if let def = toolDefs.first(where: { $0.name == tc.name }) { out = await def.run(tc.arguments) }
+                    let t0 = Date()
+                    if let def = toolDefs.first(where: { $0.name == tc.name }) {
+                        if await self.authorize(tc) { out = await def.run(tc.arguments) } else { out = ("用户拒绝了这次操作。请不要重试，改为询问用户想怎么做。", true) }
+                    }
+                    let ms = Int(Date().timeIntervalSince(t0) * 1000)
+                    var metaTmp: AgentPageMeta?
+                    if tc.name == "browser" { metaTmp = await activeAgent?.takeMeta() }
+                    let meta = metaTmp
                     self.mutate(id) { c in
                         guard let last = c.messages.indices.last, c.messages[last].toolCalls.indices.contains(i) else { return }
                         c.messages[last].toolCalls[i].result = out.text
                         c.messages[last].toolCalls[i].isError = out.isError
+                        c.messages[last].toolCalls[i].ms = ms
+                        if let m = meta { c.messages[last].toolCalls[i].pageTitle = m.title; c.messages[last].toolCalls[i].pageURL = m.url; c.messages[last].toolCalls[i].thumb = m.thumb }
                     }
+                    out.isError ? Haptic.warning() : Haptic.select()
                     if Task.isCancelled { break loop }
                 }
                 if let d = activeAgent?.takePendingImage(), let att = Attachments.makeImage(d, name: "页面截图") {
                     var m = ChatMessage(role: .user, text: "[当前网页截图]", attachments: [att]); m.hidden = true
                     self.mutate(id) { $0.messages.append(m) }
+                }
+                for q in self.takeQueued(id) {
+                    self.mutate(id) { $0.messages.append(ChatMessage(role: .user, text: q.text, attachments: q.attachments)) }
                 }
                 self.mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
                 round += 1
@@ -536,10 +736,21 @@ final class AppStore {
             if let l = c.messages.last, l.role == .assistant, l.text.isEmpty, l.toolCalls.isEmpty, l.attachments.isEmpty { c.messages.removeLast() }
             c.updated = Date()
         }
-        isStreaming = false
+        streamingIDs.remove(id); tasks[id] = nil
+        if streamingIDs.isEmpty { endBG() }
+        if !voiceMode { Haptic.success() }
         save()
-        if let a = agent { Task { await a.finishActive() } }
+        if streamingIDs.isEmpty, let a = agent { Task { await a.finishActive() } }
         autoTitle(id)
+        if let next = queued[id], !next.isEmpty, errorText == nil {
+            for q in takeQueued(id) {
+                mutate(id) { $0.messages.append(ChatMessage(role: .user, text: q.text, attachments: q.attachments)) }
+            }
+            run(id)
+            return
+        }
+        queued[id] = nil
+        if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }
     }
 
     private func autoTitle(_ id: UUID) {
@@ -550,7 +761,7 @@ final class AppStore {
               let a = c.messages.last(where: { $0.role == .assistant && !$0.text.isEmpty }) else { return }
         Task {
             let t = try? await ChatAPI.complete(provider: p, model: m, system: "用不超过 12 个字概括对话主题。只输出标题本身，不要标点和引号。",
-                                                prompt: "用户：\(u.text.prefix(300))\n助手：\(a.text.prefix(300))")
+                                                prompt: "用户：\(u.text.prefix(300))\n助手：\(a.text.prefix(300))", kind: "标题")
             if let t, !t.isEmpty { self.mutate(id) { $0.title = String(t.prefix(30)) }; self.save() }
         }
     }
@@ -559,7 +770,8 @@ final class AppStore {
         var s = ""
         let inj = prefs.injections.filter { $0.enabled && !$0.text.isEmpty }.map { $0.text }
         if !inj.isEmpty { s += "\n\n" + inj.joined(separator: "\n\n") }
-        if !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
+        // 记忆：开了工具就走 recall_memory 工具按需读取；没开工具才直接带上
+        if !tools, !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
         if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
         let sk = prefs.skills.filter { $0.enabled }
@@ -584,7 +796,7 @@ final class AppStore {
     func deleteFrom(_ mid: UUID) {
         guard !isStreaming, let id = currentID, let c = current,
               let i = c.messages.firstIndex(where: { $0.id == mid }) else { return }
-        c.messages[i...].forEach { $0.attachments.forEach(Attachments.remove) }
+        c.messages[i...].forEach { $0.attachments.forEach(Attachments.remove); $0.toolCalls.forEach { Attachments.removeThumb($0.thumb) } }
         mutate(id) { $0.messages.removeSubrange(i...) }
         save()
     }
@@ -628,6 +840,7 @@ final class AppStore {
     }
 
     func stop() {
-        task?.cancel()
+        if let id = currentID { queued[id] = nil; tasks[id]?.cancel() }
+        approval?.reply(0)
     }
 }

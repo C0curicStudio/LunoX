@@ -55,6 +55,7 @@ targets:
         NSMicrophoneUsageDescription: 用于语音输入
         NSSpeechRecognitionUsageDescription: 用于把语音转成文字
         NSPhotoLibraryUsageDescription: 用于选择图片发送给模型
+        NSPhotoLibraryAddUsageDescription: 用于把图片保存到相册
         NSCalendarsFullAccessUsageDescription: 让助手查看和添加日程
         NSRemindersFullAccessUsageDescription: 让助手查看和添加提醒事项
         NSLocationWhenInUseUsageDescription: 让助手获取你的位置和当地天气
@@ -105,7 +106,10 @@ targets:
   LunoKeyboard:
     type: app-extension
     platform: iOS
-    sources: [KeyboardExtension, Shared]
+    sources:
+      - KeyboardExtension
+      - path: Shared
+        excludes: [Intents.swift]
     info:
       path: KeyboardExtension/Info.plist
       properties:
@@ -129,7 +133,10 @@ targets:
   LunoBroadcast:
     type: app-extension
     platform: iOS
-    sources: [BroadcastExtension, Shared]
+    sources:
+      - BroadcastExtension
+      - path: Shared
+        excludes: [Intents.swift]
     info:
       path: BroadcastExtension/Info.plist
       properties:
@@ -151,7 +158,8 @@ targets:
     platform: iOS
     sources:
       - SafariExtension
-      - Shared
+      - path: Shared
+        excludes: [Intents.swift]
       - path: SafariWebRes
         buildPhase: resources
       - path: Resources/agent.js
@@ -167,6 +175,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.lunox.browser.safari
         SKIP_INSTALL: YES
+    entitlements:
+      path: SafariExtension/Safari.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.lunox.browser]
   LunoWidget:
     type: app-extension
     platform: iOS

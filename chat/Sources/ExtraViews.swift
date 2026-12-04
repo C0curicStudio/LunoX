@@ -14,6 +14,11 @@ struct ToolsView: View {
             } footer: {
                 Text("开启后模型可以自己调用工具：获取时间、联网搜索、抓取网页，以及下面添加的 MCP 服务。需要模型支持函数调用，仅对在线模型有效。")
             }
+            Section {
+                Stepper("连续调用工具最多 \(store.prefs.maxRounds) 轮", value: $store.prefs.maxRounds, in: 2...50)
+            } footer: {
+                Text("一次回答里模型最多可以连续用几轮工具。复杂任务可以调高；列任务清单、并行子任务也在这个轮数内完成。")
+            }
             Section("MCP 服务（HTTP）") {
                 ForEach($store.mcpServers) { $s in
                     NavigationLink {
@@ -40,6 +45,7 @@ struct ToolsView: View {
         .navigationTitle("工具与 MCP")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: store.toolsEnabled) { _, _ in store.save() }
+        .onChange(of: store.prefs.maxRounds) { _, _ in store.save() }
         .onChange(of: store.mcpServers) { _, _ in store.save() }
     }
 }

@@ -13,8 +13,39 @@ enum Attachments {
 
     static func fileURL(_ a: Attachment) -> URL { dir.appendingPathComponent("\(a.id.uuidString).jpg") }
     static func imageData(_ a: Attachment) -> Data? { try? Data(contentsOf: fileURL(a)) }
-    static func uiImage(_ a: Attachment) -> UIImage? { imageData(a).flatMap { UIImage(data: $0) } }
-    static func remove(_ a: Attachment) { if a.kind == .image { try? FileManager.default.removeItem(at: fileURL(a)) } }
+    private static let imgCache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 40; return c }()
+    static func uiImage(_ a: Attachment) -> UIImage? {
+        let k = a.id.uuidString as NSString
+        if let i = imgCache.object(forKey: k) { return i }
+        guard let i = imageData(a).flatMap({ UIImage(data: $0) }) else { return nil }
+        imgCache.setObject(i, forKey: k)
+        return i
+    }
+    static func thumbURL(_ id: String) -> URL { dir.appendingPathComponent("\(id).jpg") }
+    static func removeThumb(_ id: String?) { if let id { try? FileManager.default.removeItem(at: thumbURL(id)) } }
+
+    /// 复制一份图片附件（分叉对话时用，避免删除一边影响另一边）。
+    static func duplicate(_ a: Attachment) -> Attachment {
+        guard a.kind == .image else { return a }
+        var n = a; n.id = UUID()
+        try? FileManager.default.copyItem(at: fileURL(a), to: fileURL(n))
+        return n
+    }
+
+    /// 发送前按服务商的图片预算缩小（只缩不放）
+    static func resized(_ d: Data, maxSide: Int) -> Data {
+        guard let img = UIImage(data: d), max(img.size.width, img.size.height) > CGFloat(maxSide) else { return d }
+        return downscale(img, maxSide: CGFloat(maxSide)).jpegData(compressionQuality: 0.8) ?? d
+    }
+
+    static func videoURL(_ a: Attachment) -> URL { dir.appendingPathComponent("\(a.id.uuidString).mp4") }
+    static func makeVideo(_ data: Data, name: String) -> Attachment? {
+        let a = Attachment(kind: .video, name: name)
+        do { try data.write(to: videoURL(a)) } catch { return nil }
+        return a
+    }
+
+    static func remove(_ a: Attachment) { if a.kind == .video { try? FileManager.default.removeItem(at: videoURL(a)); return }; if a.kind == .image { imgCache.removeObject(forKey: a.id.uuidString as NSString); try? FileManager.default.removeItem(at: fileURL(a)) } }
 
     private static func downscale(_ img: UIImage, maxSide: CGFloat) -> UIImage {
         let m = max(img.size.width, img.size.height)

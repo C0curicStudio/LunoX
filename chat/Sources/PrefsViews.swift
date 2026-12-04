@@ -19,9 +19,14 @@ struct DisplayView: View {
             }
             Section("聊天") {
                 Toggle("渲染 Markdown", isOn: $store.prefs.renderMarkdown)
+                Toggle("自动联网搜索（每条消息）", isOn: $store.prefs.autoSearch)
+                Toggle("词条划线（点开看 AI 分析）", isOn: $store.prefs.entityLinks)
+                Toggle("允许模型输出画板（图表、3D）", isOn: $store.prefs.canvasOutput)
                 Toggle("显示用量与速度", isOn: $store.prefs.showInfo)
                 Toggle("自动生成对话标题", isOn: $store.prefs.autoTitle)
                 Toggle("触感反馈", isOn: $store.prefs.haptics)
+                Toggle("预热网页进程（打开网页更快）", isOn: $store.prefs.launchBrowserWarm)
+                Toggle("敏感工具执行前先询问", isOn: $store.prefs.askBeforeRun)
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)

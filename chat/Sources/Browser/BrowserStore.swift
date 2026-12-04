@@ -136,6 +136,16 @@ final class BrowserStore {
         for t in live.dropLast(1) { t.suspend() }
     }
 
+    /// 浏览器界面没显示、但 agent 还在操作时，让网页在窗口后面实时运行。
+    func parkOffscreen() {
+        guard let w = current?.webView,
+              let win = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.windows.first(where: { $0.isKeyWindow }) else { return }
+        if w.superview == nil || w.superview?.window == nil {
+            w.frame = win.bounds; w.alpha = 0.01; w.isUserInteractionEnabled = false
+            win.insertSubview(w, at: 0)
+        }
+    }
+
     /// 关闭浏览器界面时释放所有网页内存。
     func suspendAll() {
         for t in tabs { t.suspend() }

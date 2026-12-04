@@ -53,7 +53,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         let w = WKWebView(frame: .zero, configuration: cfg)
         w.navigationDelegate = self
         w.uiDelegate = self
-        w.allowsBackForwardNavigationGestures = true
+        w.allowsBackForwardNavigationGestures = false   // 右滑留给“返回聊天”，前进后退用底栏按钮
         w.allowsLinkPreview = true
         w.isInspectable = true
         let rc = UIRefreshControl()

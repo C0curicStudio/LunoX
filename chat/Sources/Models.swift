@@ -36,9 +36,58 @@ struct Provider: Codable, Identifiable, Hashable {
     /// 账号登录（ChatGPT / Grok / Kimi）
     var oauth: OAuthKind?
     var creds: OAuthCreds?
+    /// 在“选择模型”里隐藏的模型
+    var hidden: [String] = []
+    /// 中转站账户余额：系统访问令牌 + 用户 ID（可选）
+    var accountToken: String = ""
+    var accountUserID: String = ""
+    /// 视频生成模型（如 sora-2、veo-3.0-generate-001）
+    var videoModel: String = ""
+    // —— 管理 ——
+    var enabled = true
+    var group = ""
+    /// 多 Key：开启后在多个 Key 之间轮换；关闭只用第一个
+    var multiKey = true
+    /// 0 轮询  1 随机
+    var keyStrategy = 0
+    var disabledKeys: [String] = []
+    /// OpenAI 类型：改用 /responses 接口
+    var useResponses = false
+    /// 发送会话缓存键（prompt_cache_key）
+    var cacheKey = false
+    /// Claude Prompt Caching 与缓存时长（false = 5 分钟，true = 1 小时）
+    var claudeCache = false
+    var cacheLong = false
+    /// 自定义接口路径（空 = 默认的 /chat/completions 或 /messages）
+    var apiPath = ""
+    // —— 余额 ——
+    var balancePath = ""
+    var balanceField = ""
+    // —— 更多 ——
+    /// 图片最长边（0 = 继承默认 1600）
+    var imageMaxSide = 0
+    var proxyOn = false
+    /// 0 HTTP  1 SOCKS5
+    var proxyType = 0
+    var proxyHost = ""
+    var proxyPort = ""
+    var proxyUser = ""
+    var proxyPass = ""
+    var customHeaders = ""
+    var customBody = ""
+    /// 计价：美元 / 百万 token
+    var priceIn = 0.0
+    var priceOut = 0.0
+    /// 模型类型：0 对话 1 生图 2 视频 3 嵌入
+    var modelType: [String: Int] = [:]
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds }
+    enum CodingKeys: String, CodingKey {
+        case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID, videoModel
+        case enabled, group, multiKey, keyStrategy, disabledKeys, useResponses, cacheKey, claudeCache, cacheLong, apiPath
+        case balancePath, balanceField, imageMaxSide, proxyOn, proxyType, proxyHost, proxyPort, proxyUser, proxyPass
+        case customHeaders, customBody, priceIn, priceOut, modelType
+    }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); name = c.get(.name, ""); kind = c.get(.kind, .openai)
@@ -46,7 +95,23 @@ struct Provider: Codable, Identifiable, Hashable {
         imageModel = c.get(.imageModel, ""); showUsage = c.get(.showUsage, true)
         oauth = try? c.decodeIfPresent(OAuthKind.self, forKey: .oauth)
         creds = try? c.decodeIfPresent(OAuthCreds.self, forKey: .creds)
+        hidden = c.get(.hidden, [])
+        accountToken = c.get(.accountToken, ""); accountUserID = c.get(.accountUserID, ""); videoModel = c.get(.videoModel, "")
+        enabled = c.get(.enabled, true); group = c.get(.group, ""); multiKey = c.get(.multiKey, true); keyStrategy = c.get(.keyStrategy, 0)
+        disabledKeys = c.get(.disabledKeys, []); useResponses = c.get(.useResponses, false); cacheKey = c.get(.cacheKey, false)
+        claudeCache = c.get(.claudeCache, false); cacheLong = c.get(.cacheLong, false); apiPath = c.get(.apiPath, "")
+        balancePath = c.get(.balancePath, ""); balanceField = c.get(.balanceField, ""); imageMaxSide = c.get(.imageMaxSide, 0)
+        proxyOn = c.get(.proxyOn, false); proxyType = c.get(.proxyType, 0); proxyHost = c.get(.proxyHost, ""); proxyPort = c.get(.proxyPort, "")
+        proxyUser = c.get(.proxyUser, ""); proxyPass = c.get(.proxyPass, "")
+        customHeaders = c.get(.customHeaders, ""); customBody = c.get(.customBody, "")
+        priceIn = c.get(.priceIn, 0.0); priceOut = c.get(.priceOut, 0.0); modelType = c.get(.modelType, [:])
     }
+
+    /// 选择模型里显示的（去掉被隐藏的）
+    var shownModels: [String] { models.filter { !hidden.contains($0) && (modelType[$0] ?? 0) == 0 } }
+    /// 绘图 / 视频模型：优先用填写的，其次用被标记为该类型的第一个
+    var effectiveImageModel: String { imageModel.isEmpty ? (models.first { modelType[$0] == 1 } ?? "") : imageModel }
+    var effectiveVideoModel: String { videoModel.isEmpty ? (models.first { modelType[$0] == 2 } ?? "") : videoModel }
 
     var keys: [String] {
         apiKey.split(whereSeparator: { ",\n;".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -81,7 +146,7 @@ struct Preset: Codable, Identifiable, Hashable {
 }
 
 struct Attachment: Codable, Identifiable, Hashable {
-    enum Kind: String, Codable { case image, file }
+    enum Kind: String, Codable { case image, file, video }
     var id = UUID()
     var kind: Kind
     var name: String
@@ -94,6 +159,17 @@ struct Source: Codable, Identifiable, Hashable {
     var title: String
     var url: String
     var snippet: String = ""
+
+    /// 解析 web_search 工具返回的文本：“[n] 标题 / 链接 / 摘要”，空行分隔
+    static func parse(_ text: String) -> [Source] {
+        text.components(separatedBy: "\n\n").compactMap { blk in
+            let lines = blk.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+            guard lines.count >= 2, lines[0].hasPrefix("["), lines[1].hasPrefix("http") else { return nil }
+            var title = lines[0]
+            if let r = title.range(of: "] ") { title = String(title[r.upperBound...]) }
+            return Source(title: title, url: lines[1].trimmingCharacters(in: .whitespaces), snippet: lines.count > 2 ? lines[2...].joined(separator: " ") : "")
+        }
+    }
 }
 
 struct ChatMessage: Codable, Identifiable, Hashable {
@@ -111,12 +187,14 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     var versions: [String] = []
     var translation: String = ""
     var hidden = false
+    /// 本条回复的思考用时（秒）
+    var thinkSecs: Double = 0
 
     init(role: Role, text: String, attachments: [Attachment] = []) {
         self.role = role; self.text = text; self.attachments = attachments
     }
 
-    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden }
+    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden, thinkSecs }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -125,6 +203,7 @@ struct ChatMessage: Codable, Identifiable, Hashable {
         date = c.get(.date, Date()); attachments = c.get(.attachments, []); sources = c.get(.sources, [])
         info = c.get(.info, ""); toolCalls = c.get(.toolCalls, []); reasoning = c.get(.reasoning, "")
         versions = c.get(.versions, []); translation = c.get(.translation, ""); hidden = c.get(.hidden, false)
+        thinkSecs = c.get(.thinkSecs, 0)
     }
 }
 
@@ -135,13 +214,18 @@ struct Conversation: Codable, Identifiable, Hashable {
     var updated = Date()
     var pinned = false
     var tag = ""
+    /// 模型用 update_plan 维护的任务清单
+    var plan: [PlanItem] = []
+    /// 所属项目
+    var projectID: UUID?
+    var unread = false
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag }
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
-        updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, "")
+        updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, []); projectID = try? c.decodeIfPresent(UUID.self, forKey: .projectID); unread = c.get(.unread, false)
     }
 }
 
@@ -237,13 +321,35 @@ struct Prefs: Codable, Equatable {
     var asrProviderID: UUID?
     var asrModel = "whisper-1"
     var asrOffline = false
+    /// 思考强度：0 自动 1 关闭 2 低 3 中 4 高
+    var reasoning = 0
+    var disabledTools: [String] = []
+    var launchBrowserWarm = true
+    /// 敏感工具（命令、写日历等）执行前先询问
+    var askBeforeRun = true
+    /// 每次只带最近 N 条消息给模型（0 = 全部）
+    var contextCount = 0
+    /// 收藏的模型（服务商 id|模型名）
+    var favModels: [String] = []
+    /// 回答里的词条划线（点开看 AI 分析）
+    var entityLinks = true
+    /// 每条消息自动联网搜索（太短的消息会跳过）
+    var autoSearch = true
+    /// 允许模型输出画板（HTML / 3D）
+    var canvasOutput = true
+    /// 单次回答里最多连续调用几轮工具
+    var maxRounds = 12
+    var workflows: [Workflow] = Workflow.seeds
+    var scheduled: [ScheduledTask] = []
+    var projects: [Project] = []
 
     init() {}
     enum CodingKeys: String, CodingKey {
-        case colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
+        case projects, maxRounds, workflows, scheduled, favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
+        case reasoning, disabledTools, launchBrowserWarm, askBeforeRun, contextCount
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -261,5 +367,8 @@ struct Prefs: Codable, Equatable {
         toolHome = c.get(.toolHome, true); toolSchedule = c.get(.toolSchedule, true)
         asrCloud = c.get(.asrCloud, false); asrProviderID = try? c.decodeIfPresent(UUID.self, forKey: .asrProviderID)
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
+        reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
+        favModels = c.get(.favModels, []); entityLinks = c.get(.entityLinks, true); autoSearch = c.get(.autoSearch, true); canvasOutput = c.get(.canvasOutput, true)
+        maxRounds = min(max(c.get(.maxRounds, 12), 2), 50); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, []); projects = c.get(.projects, [])
     }
 }

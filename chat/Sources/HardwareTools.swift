@@ -57,27 +57,6 @@ enum HardwareTools {
             })
         }
 
-        if p.toolSchedule {
-            t.append(def("schedule_task", "安排一个定时任务：到点后手机弹出通知，点开通知会自动用这段提示词开启一个新对话并让助手执行。",
-                         ["prompt": ["type": "string", "description": "到点要让助手执行的指令"],
-                          "seconds": ["type": "number", "description": "多少秒后"],
-                          "at": ["type": "string", "description": "具体时间 yyyy-MM-dd HH:mm（本地）"],
-                          "title": ["type": "string"]], req: ["prompt"]) { a in
-                let c = UNUserNotificationCenter.current()
-                guard (try? await c.requestAuthorization(options: [.alert, .sound])) == true else { return ("没有通知权限", true) }
-                var secs = (a["seconds"] as? Double) ?? Double((a["at"] as? Int) ?? 0)
-                if let at = a["at"] as? String, let d = PhoneTools.parseDate(at) { secs = d.timeIntervalSinceNow }
-                guard secs >= 1 else { return ("请提供 seconds 或将来的 at 时间", true) }
-                let prompt = (a["prompt"] as? String) ?? ""
-                let m = UNMutableNotificationContent()
-                m.title = (a["title"] as? String) ?? "LunoChat 定时任务"
-                m.body = String(prompt.prefix(80)); m.sound = .default
-                m.userInfo = ["prompt": prompt]
-                let r = UNNotificationRequest(identifier: UUID().uuidString, content: m, trigger: UNTimeIntervalNotificationTrigger(timeInterval: secs, repeats: false))
-                do { try await c.add(r); return ("已安排，\(Int(secs)) 秒后提醒；点开通知即可执行", false) }
-                catch { return ("安排失败：\(error.localizedDescription)", true) }
-            })
-        }
         return t
     }
 }

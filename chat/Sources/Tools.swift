@@ -8,6 +8,12 @@ struct ToolCall: Codable, Identifiable, Hashable {
     var arguments: String
     var result: String?
     var isError = false
+    /// 耗时（毫秒）
+    var ms: Int?
+    /// 浏览类工具：页面标题 / 网址 / 缩略图（Attachments 目录下的 id.jpg）
+    var pageTitle: String?
+    var pageURL: String?
+    var thumb: String?
 }
 
 struct MCPServer: Codable, Identifiable, Hashable {
@@ -17,6 +23,14 @@ struct MCPServer: Codable, Identifiable, Hashable {
     /// 每行一个 “Header: value”
     var headers: String = ""
     var enabled = true
+    /// 账号登录（OAuth）得到的令牌
+    var oauthToken: String?
+    var oauthRefresh: String?
+    var oauthExpires: Date?
+    var oauthClientID: String?
+    var oauthTokenURL: String?
+    /// 显示 logo 用的网站域名
+    var logo: String?
 }
 
 struct WorldEntry: Codable, Identifiable, Hashable {
@@ -36,6 +50,9 @@ struct ToolContext: @unchecked Sendable {
     var remember: @Sendable (String) async -> Void
     var lastImage: Data? = nil
     var agent: BrowserAgent? = nil
+    var setPlan: (@Sendable ([PlanItem]) async -> Void)? = nil
+    var delegate: (@Sendable ([String]) async -> String)? = nil
+    var ops: AgentOps? = nil
 }
 
 struct ToolDef: @unchecked Sendable {
@@ -51,14 +68,20 @@ enum ToolRegistry {
         tools += memoryAndSkillTools(ctx)
         tools += PhoneTools.build(ctx)
         tools += HardwareTools.build(ctx)
+        tools += AgentTools.build(ctx)
         if let a = ctx.agent { tools += await MainActor.run { a.tools() } }
         if sandbox { tools.append(shellTool()) }
-        for server in mcp where server.enabled && !server.url.isEmpty {
-            let client = MCPClient(server: server)
-            guard let list = try? await client.listTools() else { continue }
-            let prefix = sanitize(server.name.isEmpty ? "mcp" : server.name)
+        let live = mcp.filter { $0.enabled && !$0.url.isEmpty }
+        // 连接器并行取工具列表（有缓存，失败的服务不会拖慢每条消息）
+        let lists: [(MCPServer, [MCPTool])] = await withTaskGroup(of: (Int, MCPServer, [MCPTool]).self) { g in
+            for (i, server) in live.enumerated() { g.addTask { (i, server, await MCPHub.shared.tools(server).tools) } }
+            var r: [(Int, MCPServer, [MCPTool])] = []
+            for await x in g { r.append(x) }
+            return r.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2) }
+        }
+        for (server, list) in lists {
             for t in list {
-                let fname = String((prefix + "_" + sanitize(t.name)).prefix(64))
+                let fname = mcpName(server, t.name)
                 let original = t.name
                 tools.append(ToolDef(
                     name: fname,
@@ -66,14 +89,21 @@ enum ToolRegistry {
                     run: { args in
                         do {
                             let obj = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any] ?? [:]
-                            return (try await client.callTool(name: original, arguments: obj), false)
+                            return (try await MCPHub.shared.call(server, name: original, args: obj), false)
                         } catch {
                             return ("调用失败：\(error.localizedDescription)", true)
                         }
                     }))
             }
         }
+        tools.removeAll { ctx.prefs.disabledTools.contains($0.name) }
         return tools
+    }
+
+    /// 模型看到的 MCP 工具名：服务名_工具名
+    static func mcpName(_ server: MCPServer, _ tool: String) -> String {
+        let prefix = sanitize(server.name.isEmpty ? "mcp" : server.name)
+        return String((prefix + "_" + sanitize(tool)).prefix(64))
     }
 
     private static func sanitize(_ s: String) -> String {
@@ -121,7 +151,7 @@ enum ToolRegistry {
         ToolDef(
             name: "run_shell",
             schema: ["name": "run_shell",
-                     "description": "在手机内的 Alpine Linux 沙盒（ARM64）里执行 shell 命令，返回输出和退出码。可用 apk add 安装软件。",
+                     "description": "在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行 shell 命令，返回输出和退出码；需要软件时先 apk add；输出可能被截断，必要时重定向到文件再分段查看。",
                      "parameters": ["type": "object",
                                     "properties": ["command": ["type": "string", "description": "要执行的 shell 命令"],
                                                    "timeout": ["type": "integer", "description": "超时秒数，默认 60，最大 180"]],
@@ -246,11 +276,12 @@ actor MCPClient {
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 60
+        req.timeoutInterval = method == "tools/call" ? 120 : 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         req.setValue("2025-03-26", forHTTPHeaderField: "MCP-Protocol-Version")
         if let sid = sessionID { req.setValue(sid, forHTTPHeaderField: "Mcp-Session-Id") }
+        if let t = server.oauthToken, !t.isEmpty { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
         for line in server.headers.split(separator: "\n") {
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             if parts.count == 2, !parts[0].isEmpty { req.setValue(parts[1], forHTTPHeaderField: parts[0]) }

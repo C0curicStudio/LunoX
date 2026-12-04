@@ -33,26 +33,79 @@ struct RootView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { v in
-                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                    // 必须明显是横向滑动才响应，竖直滚动或斜着划不会误触
+                    guard !store.showBrowser, abs(v.translation.width) > 36, abs(v.translation.width) > abs(v.translation.height) * 1.8 else { return }
+                    if v.translation.width < -20 { WebPrewarm.warm() }
                     drag = v.translation.width
                 }
                 .onEnded { v in
+                    guard !store.showBrowser else { return }
+                    if !open, v.translation.width < -130, abs(v.translation.width) > abs(v.translation.height) * 2.2 {
+                        Haptic.confirm()
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { drag = 0; store.showBrowser = true }
+                        return
+                    }
                     let end = (open ? 1 : 0) + v.predictedEndTranslation.width / width
+                    let willOpen = end > 0.5
+                    if willOpen != open { Haptic.snap() }
                     withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                        open = end > 0.5
+                        open = willOpen
                         drag = 0
                     }
                 }
         )
         .onOpenURL { store.handleURL($0) }
-        .onAppear { if let a = PendingAction.take() { store.handleAction(a) } }
+        .onAppear {
+            if let a = PendingAction.take() { store.handleAction(a) }
+            // 首屏出来之后再做的事：预热触感引擎和网页进程
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                Haptic.prepare()
+                store.syncShared()
+                Scheduler.sync(store.prefs.scheduled)
+                store.runDueTasks()
+                if store.prefs.launchBrowserWarm { WebPrewarm.warm() }
+                // 用量记录和服务商额度：启动稍后静默加载 / 刷新，打开用量页时就是现成的
+                await UsageLog.shared.load()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                QuotaCenter.shared.autoRefresh(store.providers)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             if let a = PendingAction.take() { store.handleAction(a) }
+            QuotaCenter.shared.autoRefresh(store.providers)
+            store.runDueTasks()
         }
-        .fullScreenCover(isPresented: $store.showBrowser) { BrowserView() }
-        .fullScreenCover(isPresented: $store.showVoiceCall) { VoiceCallView() }
+        .onReceive(NotificationCenter.default.publisher(for: .mcpTokenUpdated)) { n in
+            if let sv = n.userInfo?["server"] as? MCPServer, let i = store.mcpServers.firstIndex(where: { $0.id == sv.id }) {
+                store.mcpServers[i] = sv; store.save()
+            }
+        }
+        .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
+            store.runDueTasks()
+        }
+        .overlay {
+            if store.showBrowser {
+                BrowserView()
+                    .transition(.move(edge: .trailing))
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 30).onEnded { v in
+                            if v.translation.width > 120, abs(v.translation.width) > abs(v.translation.height) * 2.2 {
+                                Haptic.confirm()
+                                withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = false }
+                            }
+                        })
+            }
+        }
+        .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
         .sheet(isPresented: $store.showSettings) {
             SettingsView()
+        }
+        .sheet(item: $store.hub) { h in
+            HubSheet(hub: h)
+        }
+        .sheet(item: $store.entity) { ref in
+            EntitySheet(ref: ref).presentationDetents([.fraction(0.78), .large]).presentationDragIndicator(.visible)
         }
     }
 

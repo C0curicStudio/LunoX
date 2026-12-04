@@ -1,0 +1,121 @@
+import Foundation
+import UIKit
+
+/// 工具授权请求：敏感工具执行前询问用户。
+struct ApprovalRequest: Identifiable {
+    let id = UUID()
+    let tool: String
+    let title: String
+    let detail: String
+    /// 0 拒绝 1 允许一次 2 本次对话始终允许
+    let reply: (Int) -> Void
+}
+
+private final class Once: @unchecked Sendable { var used = false }
+
+extension AppStore {
+    static let sensitiveTools: Set<String> = ["run_shell", "calendar_add_event", "reminders_add", "clipboard_write",
+                                              "schedule_notification", "schedule_task", "scheduled_tasks", "run_workflow", "home_set_power", "open_url"]
+
+    func authorize(_ tc: ToolCall) async -> Bool {
+        guard prefs.askBeforeRun, Self.sensitiveTools.contains(tc.name), !alwaysAllow.contains(tc.name), !voiceMode else { return true }
+        Haptic.warning()
+        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            let once = Once()
+            approval = ApprovalRequest(tool: tc.name, title: ToolMeta.info(tc.name).title, detail: ToolMeta.preview(tc)) { [weak self] r in
+                guard !once.used else { return }
+                once.used = true
+                if r == 2 { self?.alwaysAllow.insert(tc.name) }
+                self?.approval = nil
+                cont.resume(returning: r != 0)
+            }
+        }
+    }
+
+    /// 在当前位置插入“上下文已清除”分割线，之后的提问不再带上之前的对话。
+    func clearContext() {
+        guard !isStreaming, let id = currentID, let c = current, let last = c.messages.last, last.role != .system else { return }
+        mutate(id) { $0.messages.append(ChatMessage(role: .system, text: "ctx")) }
+        Haptic.confirm(); save()
+    }
+
+    /// 从某条消息开始分叉出一个新对话。
+    func fork(from mid: UUID) {
+        guard let c = current, let i = c.messages.firstIndex(where: { $0.id == mid }) else { return }
+        var n = Conversation()
+        n.title = c.title + "（分支）"
+        n.messages = c.messages[...i].map { m in
+            var m = m
+            m.id = UUID()
+            m.attachments = m.attachments.map(Attachments.duplicate)
+            m.toolCalls = m.toolCalls.map { var t = $0; t.thumb = nil; return t }
+            return m
+        }
+        conversations.insert(n, at: 0)
+        currentID = n.id
+        Haptic.confirm(); save()
+    }
+
+    func setText(_ mid: UUID, _ text: String) {
+        guard let id = currentID else { return }
+        mutate(id) { c in
+            if let i = c.messages.firstIndex(where: { $0.id == mid }) { c.messages[i].text = text }
+        }
+        save()
+    }
+
+    func deleteOne(_ mid: UUID) {
+        guard !isStreaming, let id = currentID else { return }
+        mutate(id) { c in
+            if let i = c.messages.firstIndex(where: { $0.id == mid }) {
+                c.messages[i].attachments.forEach(Attachments.remove)
+                c.messages[i].toolCalls.forEach { Attachments.removeThumb($0.thumb) }
+                c.messages.remove(at: i)
+            }
+        }
+        Haptic.confirm(); save()
+    }
+
+    func rename(_ id: UUID, _ title: String) {
+        mutate(id) { $0.title = String(title.prefix(60)) }
+        save()
+    }
+
+    /// 在聊天里跳到某条消息。
+    func jump(to mid: UUID) { scrollTarget = mid }
+}
+
+
+/// 流式文本的合并器：把一串很碎的 token 攒成约 20 帧/秒再写进对话，界面不抖、也更省电。
+@MainActor
+final class StreamBuf {
+    private var text = ""
+    private var reason = ""
+    private var last = Date.distantPast
+    private var scheduled = false
+
+    func add(text t: String = "", reason r: String = "", store: AppStore, _ id: UUID) {
+        text += t; reason += r
+        if Date().timeIntervalSince(last) >= 0.05 {
+            flush(store, id)
+        } else if !scheduled {
+            scheduled = true
+            Task { @MainActor [weak store] in
+                try? await Task.sleep(nanoseconds: 55_000_000)
+                self.scheduled = false
+                if let store { self.flush(store, id) }
+            }
+        }
+    }
+
+    func flush(_ store: AppStore, _ id: UUID) {
+        guard !text.isEmpty || !reason.isEmpty else { return }
+        let t = text, r = reason
+        text = ""; reason = ""; last = Date()
+        store.mutate(id) { c in
+            guard let i = c.messages.indices.last else { return }
+            c.messages[i].text += t
+            c.messages[i].reasoning += r
+        }
+    }
+}

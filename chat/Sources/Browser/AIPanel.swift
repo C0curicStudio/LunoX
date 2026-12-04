@@ -5,6 +5,7 @@ struct AIPanelSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(BrowserStore.self) private var browser
     let initialPrompt: String?
+    var transparent = false
     @State private var text = ""
     @State private var started = false
     @FocusState private var focused: Bool
@@ -47,7 +48,7 @@ struct AIPanelSheet: View {
             .padding(8).glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .padding(.horizontal, 14).padding(.vertical, 10)
         }
-        .background(Theme.bg)
+        .background(transparent ? Color.clear : Theme.bg)
         .onAppear {
             guard !started else { return }
             started = true

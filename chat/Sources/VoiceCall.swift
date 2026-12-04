@@ -208,83 +208,88 @@ final class VoiceCall: NSObject, AVSpeechSynthesizerDelegate {
     }
 }
 
-struct VoiceCallView: View {
+/// 聊天页底部的通话条：通话就在原聊天页里进行，不再单独开一页。
+struct CallBar: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var call = VoiceCall()
+    let call: VoiceCall
     @State private var pip = CallPiP()
     @State private var shareTrigger = 0
     @State private var sharing = false
 
     private var status: String {
         if let e = call.error { return e }
-        if sharing && call.phase == .listening && !call.muted { return "我在听（正在共享屏幕）" }
         switch call.phase {
         case .idle: return "正在连接…"
-        case .listening: return call.muted ? "已静音" : "我在听"
+        case .listening: return call.muted ? "已静音" : (sharing ? "我在听 · 共享屏幕中" : "我在听")
         case .thinking: return "思考中…"
-        case .speaking: return "说话中（直接开口可以打断）"
+        case .speaking: return "说话中"
+        }
+    }
+
+    private var caption: String {
+        switch call.phase {
+        case .listening: return call.userCaption.isEmpty ? "直接说话就行" : call.userCaption
+        case .thinking: return call.userCaption
+        case .speaking: return "直接开口可以打断"
+        case .idle: return ""
         }
     }
 
     var body: some View {
-        ZStack {
-            Theme.bg.ignoresSafeArea()
-            VStack(spacing: 28) {
-                Spacer(minLength: 0)
-                TimelineView(.animation) { ctx in
-                    let t = ctx.date.timeIntervalSinceReferenceDate
-                    let base: Double = switch call.phase {
-                    case .listening: 1 + Double(call.level) * 0.55
-                    case .thinking: 1 + 0.06 * sin(t * 3)
-                    case .speaking: 1 + 0.12 * (sin(t * 6) + sin(t * 9.3 + 1)) / 2
-                    case .idle: 1
-                    }
-                    ZStack {
-                        Circle().fill(Theme.accent.opacity(0.10)).frame(width: 260, height: 260).scaleEffect(base * 1.12)
-                        Circle().fill(Theme.accent.opacity(0.22)).frame(width: 210, height: 210).scaleEffect(base * 1.04)
-                        Circle().fill(Theme.accent).frame(width: 160, height: 160).scaleEffect(base)
-                        SparkLogo(size: 84, spinning: call.phase != .idle, color: Theme.onAccent)
-                    }
-                }
-                .frame(height: 280)
-                Text(status).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-                VStack(spacing: 8) {
-                    if !call.userCaption.isEmpty { Text(call.userCaption).font(.system(size: 16)).foregroundStyle(Theme.secondary).lineLimit(2) }
-                    if !call.assistantCaption.isEmpty { Text(call.assistantCaption).font(.system(size: 18)).foregroundStyle(Theme.text).lineLimit(5) }
-                }
-                .multilineTextAlignment(.center).padding(.horizontal, 28).frame(minHeight: 110, alignment: .top)
-                Spacer(minLength: 0)
-                HStack(spacing: 22) {
-                    Button { shareTrigger += 1 } label: {
-                        Image(systemName: sharing ? "rectangle.on.rectangle.circle.fill" : "rectangle.on.rectangle").font(.system(size: 20)).foregroundStyle(Theme.text)
-                            .frame(width: 58, height: 58).glass(Circle(), interactive: true)
-                    }
-                    Button { pip.start() } label: {
-                        Image(systemName: "pip.enter").font(.system(size: 20)).foregroundStyle(Theme.text)
-                            .frame(width: 58, height: 58).glass(Circle(), interactive: true)
-                    }
-                    Button { call.toggleMute() } label: {
-                        Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill").font(.system(size: 22)).foregroundStyle(Theme.text)
-                            .frame(width: 58, height: 58).glass(Circle(), interactive: true)
-                    }
-                    Button { call.end(); dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 22, weight: .semibold)).foregroundStyle(Theme.onAccent)
-                            .frame(width: 58, height: 58).background(Theme.accent, in: Circle())
-                    }
-                }.buttonStyle(.plain)
-                .padding(.bottom, 24)
+        HStack(spacing: 10) {
+            orb.frame(width: 46, height: 46)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(status).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(caption).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(2)
+                    .animation(.none, value: caption)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button { Haptic.select(); call.toggleMute() } label: {
+                Image(systemName: call.muted ? "mic.slash.fill" : "mic.fill").font(.system(size: 17))
+                    .foregroundStyle(call.muted ? Theme.onAccent : Theme.text)
+                    .frame(width: 42, height: 42)
+                    .background(call.muted ? Color.red : Theme.userBubble, in: Circle())
+            }.buttonStyle(PressStyle(scale: 0.9))
+            Menu {
+                Button { Haptic.tap(); shareTrigger += 1 } label: { Label(sharing ? "共享屏幕（进行中）" : "共享屏幕", systemImage: "rectangle.on.rectangle") }
+                Button { Haptic.tap(); pip.start() } label: { Label("小窗继续通话", systemImage: "pip.enter") }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Theme.text)
+                    .frame(width: 42, height: 42).background(Theme.userBubble, in: Circle())
+            }
+            Button {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { store.showVoiceCall = false }
+            } label: {
+                Image(systemName: "phone.down.fill").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 42, height: 42).background(Color.red, in: Circle())
+            }.buttonStyle(PressStyle(scale: 0.9))
         }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .background(PiPAnchor(call: call, pip: pip))
         .background(BroadcastLauncher(trigger: shareTrigger))
-        .task { await call.start(store: store) }
         .task {
             while !Task.isCancelled {
                 sharing = ScreenFrame.isLive
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
             }
         }
-        .onDisappear { call.end() }
+    }
+
+    private var orb: some View {
+        TimelineView(.animation) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            let base: Double = switch call.phase {
+            case .listening: 1 + Double(call.level) * 0.35
+            case .thinking: 1 + 0.05 * sin(t * 3)
+            case .speaking: 1 + 0.1 * (sin(t * 6) + sin(t * 9.3 + 1)) / 2
+            case .idle: 1
+            }
+            ZStack {
+                Circle().fill(Theme.accent.opacity(0.18)).scaleEffect(base * 1.12)
+                Circle().fill(Theme.accent).scaleEffect(base * 0.82)
+                SparkLogo(size: 22, spinning: call.phase != .idle, color: Theme.onAccent)
+            }
+        }
     }
 }
