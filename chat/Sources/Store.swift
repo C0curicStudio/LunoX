@@ -768,7 +768,7 @@ final class AppStore {
             return
         }
         queued[id] = nil
-        if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }
+        if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }  // 只释放后台标签，当前页保留
     }
 
     private func autoTitle(_ id: UUID) {

@@ -106,7 +106,7 @@ struct BrowserView: View {
         }
         .fullScreenCover(isPresented: $showTabs) { TabSwitcher(isPresented: $showTabs) }
         .onAppear { browser.current?.ensureWebView() }
-        .onDisappear { if store.isStreaming { browser.parkOffscreen() } else { browser.suspendAll() } }
+        .onDisappear { browser.parkOffscreen(force: true); browser.suspendAll() }
         .onChange(of: store.openAIPanel) { _, v in if v { showAI = true; store.openAIPanel = false } }
         .onChange(of: store.browserPrompt) { _, v in
             if let v { aiPrompt = v; showAI = true; store.browserPrompt = nil }

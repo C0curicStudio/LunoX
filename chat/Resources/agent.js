@@ -206,7 +206,12 @@
     } else if (!on) {
       if (glow) { glow.remove(); glow = null; }
       if (banner) { banner.remove(); banner = null; }
-      if (cursor) { cursor.remove(); cursor = null; }
+      // 光标多停一会再淡出，用户切过来还能看到模型刚才点的位置
+      if (cursor) {
+        var c = cursor; cursor = null;
+        c.style.transition += ',opacity .6s'; setTimeout(function () { c.style.opacity = 0; }, 4000);
+        setTimeout(function () { c.remove(); }, 4700);
+      }
     }
     return on ? 'on' : 'off';
   };

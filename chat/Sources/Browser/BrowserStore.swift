@@ -137,18 +137,18 @@ final class BrowserStore {
     }
 
     /// 浏览器界面没显示、但 agent 还在操作时，让网页在窗口后面实时运行。
-    func parkOffscreen() {
+    func parkOffscreen(force: Bool = false) {
         guard let w = current?.webView,
               let win = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.windows.first(where: { $0.isKeyWindow }) else { return }
-        if w.superview == nil || w.superview?.window == nil {
+        if force || w.superview == nil || w.superview?.window == nil {
             w.frame = win.bounds; w.alpha = 0.01; w.isUserInteractionEnabled = false
             win.insertSubview(w, at: 0)
         }
     }
 
-    /// 关闭浏览器界面时释放所有网页内存。
+    /// 释放后台标签的网页内存；当前标签一直保留，下次打开不用重新加载。
     func suspendAll() {
-        for t in tabs { t.suspend() }
+        for t in tabs where t.id != currentID { t.suspend() }
     }
 
     func open(_ input: String, newTab: Bool = false) {
