@@ -32,12 +32,12 @@ struct ComposerBar: View {
 
     private func startDictation() {
         if store.prefs.asrCloud {
-            Task { if let err = await recorder.start() { store.errorText = err } }
+            Task { if let err = await recorder.start() { store.errorText = err; store.voiceIssue = err } }
         } else {
             dictationBase = text.isEmpty ? "" : text + " "
             Task {
                 let err = await speech.start(onDevice: store.prefs.asrOffline) { t in self.text = self.dictationBase + t }
-                if let err { store.errorText = err }
+                if let err { store.errorText = err; store.voiceIssue = err }
             }
         }
     }
@@ -257,7 +257,7 @@ struct ComposerBar: View {
     }
 
     /// 点开输入条才展开模型和强度；失去焦点且没有内容时自动收起。
-    private var expanded: Bool { focused || holding || !text.isEmpty || !pending.isEmpty || store.quote != nil }
+    private var expanded: Bool { focused && !holding && !micOn || !pending.isEmpty || store.quote != nil }
     private var queuedRows: some View {
         let q = store.queued[store.currentID ?? UUID()] ?? []
         return VStack(spacing: 4) {

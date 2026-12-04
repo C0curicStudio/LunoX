@@ -38,6 +38,8 @@ final class AppStore {
     var browserLive: Bool { browserStore?.current?.webView != nil && browserStore?.current?.url != nil }
     var showBrowser = false
     var showVoiceCall = false
+    /// 语音 / 通话没法用时的原因（弹窗提示，可一键打开系统设置）
+    var voiceIssue: String?
     var voiceMode = false
     var screenSharing = false
     var browserPrompt: String?
@@ -516,6 +518,14 @@ final class AppStore {
         for i in msgs.indices where i < msgs.count - 2 {
             msgs[i].attachments.removeAll { $0.name == "屏幕" || $0.name == "页面截图" }
         }
+        // 之前几轮的工具结果只留开头一小段（当前这一轮保持完整），长对话省很多 token
+        if let lu = msgs.lastIndex(where: { $0.role == .user && !$0.hidden }) {
+            for i in 0..<lu where !msgs[i].toolCalls.isEmpty {
+                for j in msgs[i].toolCalls.indices {
+                    if let r = msgs[i].toolCalls[j].result, r.count > 320 { msgs[i].toolCalls[j].result = String(r.prefix(320)) + "…（已省略）" }
+                }
+            }
+        }
         let limit = preset?.contextCount ?? (prefs.contextCount > 0 ? prefs.contextCount : nil)
         if let n = limit, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
         return msgs
@@ -574,6 +584,7 @@ final class AppStore {
         let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
+        let smart = prefs.smartTools
         let carried = pendingVersions
         pendingVersions = nil
         mutate(id) { c in
@@ -604,20 +615,25 @@ final class AppStore {
             if Task.isCancelled { self?.finish(id); return }
 
             var toolDefs: [ToolDef] = []
+            var router: ToolRouter?
             if let a = activeAgent {
                 if browserOpen { system += await a.contextBlock() }
             }
             if useTools {
                 let ready = useSandbox
-                toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
-                if ready {
-                }
+                let built = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
+                let userText = conv.messages.filter { $0.role == .user && !$0.hidden }.suffix(2).map(\.text).joined(separator: " ")
+                let used = Set(conv.messages.flatMap { $0.toolCalls.map(\.name) })
+                let hasImg = conv.messages.last(where: { $0.role == .user })?.attachments.contains { $0.kind == .image } ?? false
+                let r = ToolRouter.make(tools: built, text: userText, used: used, hasImage: hasImg, browserOpen: browserOpen, forceAll: !smart)
+                router = r
+                toolDefs = r.allTools
             }
-            let schemas = toolDefs.map { $0.schema }
 
             var round = 0
             loop: while true {
                 guard let self else { return }
+                let schemas = router?.schemas() ?? []
                 let payload = self.payloadSnapshot(id)
                 var builders: [Int: ToolCall] = [:]
                 var thinkStart: Date?
@@ -774,6 +790,10 @@ final class AppStore {
         if !inj.isEmpty { s += "\n\n" + inj.joined(separator: "\n\n") }
         // 记忆：开了工具就走 recall_memory 工具按需读取；没开工具才直接带上
         if !tools, !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
+        if tools {
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd EEEE"; f.locale = Locale(identifier: "zh_CN")
+            s += "\n\n今天是 \(f.string(from: Date()))（\(TimeZone.current.identifier)）。"
+        }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
         if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
         return s

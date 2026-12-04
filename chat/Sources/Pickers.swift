@@ -437,6 +437,7 @@ struct ToolsSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("工具").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text).frame(maxWidth: .infinity).padding(.top, 14).padding(.bottom, 8)
                 toggleRow("wrench.and.screwdriver", "启用工具调用", "允许模型调用下面的工具、MCP 与沙盒", $store.toolsEnabled)
+                toggleRow("sparkles", "智能挑选工具", "只带和问题相关的工具，省 token、少绕弯", Binding(get: { store.prefs.smartTools }, set: { store.prefs.smartTools = $0; store.save() }))
 
                 header("本地工具", "\(catalog.filter(enabled).count)/\(catalog.count)", $localOpen)
                 if localOpen {

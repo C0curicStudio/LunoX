@@ -114,6 +114,10 @@ struct RootView: View {
         .background(Color.clear.sheet(item: $store.entity) { ref in
             EntitySheet(ref: ref).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         })
+        .alert("语音功能不可用", isPresented: Binding(get: { store.voiceIssue != nil }, set: { if !$0 { store.voiceIssue = nil } })) {
+            Button("打开系统设置") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+            Button("好", role: .cancel) {}
+        } message: { Text((store.voiceIssue ?? "") + "\n\n请检查：设置 › LunoX 里的“麦克风”“语音识别”是否开启，以及系统听写 / Siri 是否可用。") }
         .overlay {
             if showSplash { SplashView().transition(.opacity).zIndex(10) }
         }

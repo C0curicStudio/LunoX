@@ -59,6 +59,8 @@ struct ToolDef: @unchecked Sendable {
     let name: String
     let schema: [String: Any]            // OpenAI "function" 对象
     let run: @Sendable (String) async -> (text: String, isError: Bool)
+    /// 连接器工具所属的服务名（用来按需启用）
+    var group: String? = nil
 }
 
 enum ToolRegistry {
@@ -93,7 +95,7 @@ enum ToolRegistry {
                         } catch {
                             return ("调用失败：\(error.localizedDescription)", true)
                         }
-                    }))
+                    }, group: server.name.isEmpty ? "连接器" : server.name))
             }
         }
         tools.removeAll { ctx.prefs.disabledTools.contains($0.name) }
@@ -220,7 +222,7 @@ enum ToolRegistry {
                 }),
             ToolDef(
                 name: "fetch_url",
-                schema: ["name": "fetch_url", "description": "抓取网页并返回正文文字（最多约 8000 字）",
+                schema: ["name": "fetch_url", "description": "抓取网页并返回正文文字（最多约 5000 字）",
                          "parameters": ["type": "object",
                                         "properties": ["url": ["type": "string", "description": "网页地址"]],
                                         "required": ["url"]]],
@@ -236,7 +238,7 @@ enum ToolRegistry {
                         t = t.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
                         t = t.replacingOccurrences(of: "&nbsp;", with: " ").replacingOccurrences(of: "&amp;", with: "&")
                         t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-                        return (String(t.prefix(8000)), false)
+                        return (String(t.prefix(5000)), false)
                     } catch { return ("抓取失败：\(error.localizedDescription)", true) }
                 }),
         ]
