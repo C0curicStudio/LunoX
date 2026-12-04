@@ -41,9 +41,11 @@ struct Provider: Codable, Identifiable, Hashable {
     /// 中转站账户余额：系统访问令牌 + 用户 ID（可选）
     var accountToken: String = ""
     var accountUserID: String = ""
+    /// 视频生成模型（如 sora-2、veo-3.0-generate-001）
+    var videoModel: String = ""
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID }
+    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID, videoModel }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); name = c.get(.name, ""); kind = c.get(.kind, .openai)
@@ -52,7 +54,7 @@ struct Provider: Codable, Identifiable, Hashable {
         oauth = try? c.decodeIfPresent(OAuthKind.self, forKey: .oauth)
         creds = try? c.decodeIfPresent(OAuthCreds.self, forKey: .creds)
         hidden = c.get(.hidden, [])
-        accountToken = c.get(.accountToken, ""); accountUserID = c.get(.accountUserID, "")
+        accountToken = c.get(.accountToken, ""); accountUserID = c.get(.accountUserID, ""); videoModel = c.get(.videoModel, "")
     }
 
     /// 选择模型里显示的（去掉被隐藏的）
@@ -91,7 +93,7 @@ struct Preset: Codable, Identifiable, Hashable {
 }
 
 struct Attachment: Codable, Identifiable, Hashable {
-    enum Kind: String, Codable { case image, file }
+    enum Kind: String, Codable { case image, file, video }
     var id = UUID()
     var kind: Kind
     var name: String

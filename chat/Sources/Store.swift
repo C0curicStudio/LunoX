@@ -33,6 +33,7 @@ final class AppStore {
     var draftAttachments: [Attachment] = []
     var prefs = Prefs()
     var imageMode = false
+    var videoMode = false
     var voiceTick = 0
     var browserLive: Bool { browserStore?.current?.webView != nil && browserStore?.current?.url != nil }
     var showBrowser = false
@@ -371,7 +372,7 @@ final class AppStore {
             if c.messages.count == 1 { c.title = text.isEmpty ? (attachments.first?.name ?? "新对话") : String(text.prefix(24)) }
             c.updated = Date()
         }
-        if imageMode { runImage(id, prompt: text) } else { run(id) }
+        if videoMode { runVideo(id, prompt: text) } else if imageMode { runImage(id, prompt: text) } else { run(id) }
     }
 
     func regenerate() {
@@ -448,6 +449,35 @@ final class AppStore {
             }
             self.translatingID = nil
             self.save()
+        }
+    }
+
+    private func runVideo(_ id: UUID, prompt: String) {
+        guard let p = provider, !p.videoModel.isEmpty else {
+            errorText = "当前服务商没有设置“视频模型”（设置 › 服务商）"
+            return
+        }
+        errorText = nil
+        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "正在提交视频任务…")) }
+        streamingIDs.insert(id); beginBG()
+        searching = false
+        tasks[id] = Task { [weak self] in
+            do {
+                let data = try await UsageProbe.timed(p, model: p.videoModel, kind: "视频") {
+                    try await MediaGen.video(p, prompt: prompt) { s in
+                        Task { @MainActor in self?.mutate(id) { c in if !c.messages.isEmpty { c.messages[c.messages.count - 1].text = s + "（视频通常需要 1-5 分钟，可以先去做别的）" } } }
+                    }
+                }
+                if let a = Attachments.makeVideo(data, name: "生成的视频") {
+                    self?.mutate(id) { c in
+                        if !c.messages.isEmpty { c.messages[c.messages.count - 1].attachments = [a]; c.messages[c.messages.count - 1].text = "" }
+                    }
+                } else { self?.errorText = "视频文件无法保存" }
+            } catch {
+                if !Task.isCancelled { self?.errorText = error.localizedDescription }
+                self?.mutate(id) { c in if let l = c.messages.last, l.role == .assistant, l.attachments.isEmpty { c.messages[c.messages.count - 1].text = "" } }
+            }
+            self?.finish(id)
         }
     }
 

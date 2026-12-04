@@ -134,9 +134,13 @@ struct ProviderEditView: View {
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 TextField("API Key（多个用逗号或换行分隔，轮流使用）", text: $draft.apiKey, axis: .vertical)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                if draft.kind == .openai {
-                    TextField("绘图模型（可选，如 dall-e-3）", text: $draft.imageModel)
+                if draft.kind != .anthropic {
+                    TextField("绘图模型（可选，如 dall-e-3、gemini-2.5-flash-image）", text: $draft.imageModel)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("视频模型（可选，如 sora-2、veo-3.0-generate-001）", text: $draft.videoModel)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                if draft.kind == .openai {
                     Toggle("显示 token 用量", isOn: $draft.showUsage)
                     TextField("账户余额：系统访问令牌（中转站，可选）", text: $draft.accountToken)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()

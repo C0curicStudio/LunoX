@@ -32,7 +32,14 @@ enum Attachments {
         return n
     }
 
-    static func remove(_ a: Attachment) { if a.kind == .image { imgCache.removeObject(forKey: a.id.uuidString as NSString); try? FileManager.default.removeItem(at: fileURL(a)) } }
+    static func videoURL(_ a: Attachment) -> URL { dir.appendingPathComponent("\(a.id.uuidString).mp4") }
+    static func makeVideo(_ data: Data, name: String) -> Attachment? {
+        let a = Attachment(kind: .video, name: name)
+        do { try data.write(to: videoURL(a)) } catch { return nil }
+        return a
+    }
+
+    static func remove(_ a: Attachment) { if a.kind == .video { try? FileManager.default.removeItem(at: videoURL(a)); return }; if a.kind == .image { imgCache.removeObject(forKey: a.id.uuidString as NSString); try? FileManager.default.removeItem(at: fileURL(a)) } }
 
     private static func downscale(_ img: UIImage, maxSide: CGFloat) -> UIImage {
         let m = max(img.size.width, img.size.height)

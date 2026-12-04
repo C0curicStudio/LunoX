@@ -440,7 +440,8 @@ struct ToolsSheet: View {
 
                 header("本地工具", "\(catalog.filter(enabled).count)/\(catalog.count)", $localOpen)
                 if localOpen {
-                    toggleRow("paintpalette", "图像生成", "选择默认生图模型", $store.imageMode)
+                    toggleRow("paintpalette", "图像生成", "用服务商的绘图模型出图", Binding(get: { store.imageMode }, set: { store.imageMode = $0; if $0 { store.videoMode = false } }))
+                    toggleRow("film", "视频生成", "用服务商的视频模型出片", Binding(get: { store.videoMode }, set: { store.videoMode = $0; if $0 { store.imageMode = false } }))
                     ForEach(catalog, id: \.self) { n in
                         let i = ToolMeta.info(n)
                         toggleRow(i.icon, i.title, nil, binding(n))

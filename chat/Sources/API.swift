@@ -536,7 +536,16 @@ enum ChatAPI {
     // MARK: 图片生成 / 语音合成（OpenAI 兼容）
 
     static func generateImage(provider p: Provider, prompt: String) async throws -> Data {
-        try await UsageProbe.timed(p, model: p.imageModel, kind: "图像") { try await generateImageRaw(provider: p, prompt: prompt) }
+        try await UsageProbe.timed(p, model: p.imageModel, kind: "图像") {
+            if p.imageModel.isEmpty { throw APIError(message: "请先在服务商设置里填写“绘图模型”") }
+            if p.kind == .gemini { return try await MediaGen.geminiImage(p, prompt: prompt) }
+            do { return try await generateImageRaw(provider: p, prompt: prompt) }
+            catch {
+                // 不是标准绘图接口：试试走对话接口出图（OpenRouter 等）
+                if let d = try? await MediaGen.chatImage(p, prompt: prompt) { return d }
+                throw error
+            }
+        }
     }
 
     private static func generateImageRaw(provider p: Provider, prompt: String) async throws -> Data {

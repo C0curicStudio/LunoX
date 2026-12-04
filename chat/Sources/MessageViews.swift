@@ -577,8 +577,9 @@ struct TurnView: View {
     private func extras(_ m: ChatMessage) -> some View {
         if !m.attachments.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) { ForEach(m.attachments) { TappableChip(att: $0, size: 240) } }
+                HStack(spacing: 8) { ForEach(m.attachments.filter { $0.kind != .video }) { TappableChip(att: $0, size: 240) } }
             }
+            ForEach(m.attachments.filter { $0.kind == .video }) { VideoCard(att: $0) }
         }
         if !m.sources.isEmpty { SourcesChip(sources: m.sources) }
         if !m.translation.isEmpty {
