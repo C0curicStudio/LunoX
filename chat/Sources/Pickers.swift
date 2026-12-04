@@ -563,12 +563,11 @@ struct MiniMapSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
-    private struct Item: Identifiable { let id: UUID; let target: UUID; let user: Bool; let text: String; let n: Int }
+    private struct Item: Identifiable { let id: UUID; let target: UUID; let user: Bool; let text: String; let date: Date }
 
     private var items: [Item] {
         guard let c = store.current else { return [] }
         var out: [Item] = []
-        var n = 0
         var head: UUID?
         var prevAssistant = false
         for m in c.messages where !m.hidden && m.role != .system {
@@ -577,61 +576,94 @@ struct MiniMapSheet: View {
                 prevAssistant = true
             } else { prevAssistant = false }
             let text = (m.role == .assistant ? ThinkSplit.split(m.text).body : m.text).trimmingCharacters(in: .whitespacesAndNewlines)
-            if m.role == .user { n += 1 }
             if text.isEmpty { continue }
-            if query.isEmpty { if m.role == .user { out.append(Item(id: m.id, target: m.id, user: true, text: text, n: n)) } }
-            else if text.localizedCaseInsensitiveContains(query) {
-                out.append(Item(id: m.id, target: m.role == .user ? m.id : (head ?? m.id), user: m.role == .user, text: text, n: n))
-            }
+            if !query.isEmpty && !text.localizedCaseInsensitiveContains(query) { continue }
+            out.append(Item(id: m.id, target: m.role == .user ? m.id : (head ?? m.id), user: m.role == .user, text: text, date: m.date))
         }
         return out
     }
 
+    private static let fmt: DateFormatter = {
+        let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 ahh:mm"; return f
+    }()
+
+    private var modelName: String { store.activeModelName ?? "模型" }
+
     var body: some View {
-        NavigationStack {
-            let list = items
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if list.isEmpty {
-                        Text(query.isEmpty ? "还没有消息" : "没有找到相关内容").font(.system(size: 15)).foregroundStyle(Theme.secondary).padding(.top, 50)
-                    }
-                    ForEach(list) { it in
-                        Button {
-                            Haptic.tap(); dismiss(); store.jump(to: it.target)
-                        } label: {
-                            HStack(alignment: .top, spacing: 12) {
-                                if query.isEmpty {
-                                    Text("\(it.n)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
-                                        .frame(width: 24, height: 24).background(Theme.accent.opacity(0.12), in: Circle())
-                                } else {
-                                    Image(systemName: it.user ? "person.fill" : "sparkle").font(.system(size: 12)).foregroundStyle(Theme.secondary).frame(width: 24, height: 24)
-                                }
-                                Text(snippet(it.text)).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.vertical, 11).padding(.horizontal, 16).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 52)
-                    }
-                }
-            }
-            .background(Theme.bg)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "在对话中查找")
-            .navigationTitle(query.isEmpty ? "消息导航" : "查找结果 \(list.count)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+        let list = items
+        VStack(spacing: 14) {
+            ZStack {
+                Text("对话大纲").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
+                HStack {
+                    Button { Haptic.tap(); dismiss() } label: {
+                        Image(systemName: "xmark").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text)
+                            .frame(width: 46, height: 46).glass(Circle(), interactive: true).contentShape(Circle())
+                    }.buttonStyle(PressStyle(scale: 0.92))
+                    Spacer()
                     Menu {
                         Button { dismiss(); store.clearContext() } label: { Label("清除上下文", systemImage: "scissors") }
                         if let c = store.current {
                             ShareLink(item: store.markdown(c)) { Label("导出为 Markdown", systemImage: "square.and.arrow.up") }
                         }
-                    } label: { Image(systemName: "ellipsis.circle") }
+                    } label: {
+                        Image(systemName: "ellipsis").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text)
+                            .frame(width: 46, height: 46).glass(Circle(), interactive: true).contentShape(Circle())
+                    }
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 18)
+
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Theme.text)
+                TextField("消息中的字词", text: $query).font(.system(size: 17))
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondary) }.buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16).frame(height: 48)
+            .background(Theme.surface, in: Capsule()).overlay(Capsule().stroke(Theme.hairline, lineWidth: 0.5))
+            .padding(.horizontal, 16)
+
+            ScrollView {
+                if list.isEmpty {
+                    Text(query.isEmpty ? "还没有消息" : "没有找到相关内容").font(.system(size: 15)).foregroundStyle(Theme.secondary).padding(.top, 40)
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(list.enumerated()), id: \.element.id) { i, it in
+                            Button { Haptic.tap(); dismiss(); store.jump(to: it.target) } label: {
+                                HStack(alignment: .top, spacing: 12) {
+                                    avatar(it.user)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(it.user ? "你" : modelName).font(.system(size: 15)).foregroundStyle(Theme.secondary).lineLimit(1)
+                                        Text(snippet(it.text)).font(.system(size: 17)).foregroundStyle(Theme.text)
+                                            .lineLimit(3).multilineTextAlignment(.leading)
+                                        Text(Self.fmt.string(from: it.date)).font(.system(size: 14)).foregroundStyle(Theme.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.vertical, 14).padding(.horizontal, 16)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            if i < list.count - 1 { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 64).padding(.trailing, 16) }
+                        }
+                    }
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .padding(.horizontal, 16).padding(.bottom, 20)
                 }
             }
         }
+        .background(Theme.bg.ignoresSafeArea())
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder private func avatar(_ user: Bool) -> some View {
+        if user {
+            Image(systemName: "person.fill").font(.system(size: 17)).foregroundStyle(Theme.secondary)
+                .frame(width: 38, height: 38).background(Theme.userBubble, in: Circle())
+        } else {
+            BrandIcon(name: store.activeModelName ?? "", fallback: (store.provider?.name ?? "") + " " + (store.provider?.baseURL ?? ""), size: 38)
+        }
     }
 
     /// 查找时截取命中词附近的片段。
