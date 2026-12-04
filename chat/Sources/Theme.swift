@@ -27,17 +27,22 @@ enum Theme {
 
 private struct GlassModifier<S: Shape>: ViewModifier {
     let shape: S
+    let interactive: Bool
     func body(content: Content) -> some View {
-        content
-            .background(Theme.surface, in: shape)
-            .overlay(shape.stroke(Theme.hairline, lineWidth: 0.5))
+        if #available(iOS 26.0, *) {
+            content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        } else {
+            content
+                .background(.regularMaterial, in: shape)
+                .overlay(shape.stroke(Theme.hairline, lineWidth: 0.5))
+        }
     }
 }
 
 extension View {
-    /// 统一的原生卡片底（扁平，不再使用玻璃效果）。
+    /// 系统液态玻璃（iOS 26），低版本用材质代替。用在按钮、输入栏、浏览器工具栏等浮动控件上。
     func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
-        modifier(GlassModifier(shape: shape))
+        modifier(GlassModifier(shape: shape, interactive: interactive))
     }
 }
 

@@ -254,10 +254,12 @@ struct Prefs: Codable, Equatable {
     var askBeforeRun = true
     /// 每次只带最近 N 条消息给模型（0 = 全部）
     var contextCount = 0
+    /// 收藏的模型（服务商 id|模型名）
+    var favModels: [String] = []
 
     init() {}
     enum CodingKeys: String, CodingKey {
-        case colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
+        case favModels, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
@@ -280,5 +282,6 @@ struct Prefs: Codable, Equatable {
         asrCloud = c.get(.asrCloud, false); asrProviderID = try? c.decodeIfPresent(UUID.self, forKey: .asrProviderID)
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
         reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
+        favModels = c.get(.favModels, [])
     }
 }

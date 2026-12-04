@@ -50,9 +50,175 @@ enum ModelSeries {
     }
 }
 
+enum PickerPage: Hashable { case effort, more }
+
+/// 选择模型：常用模型 + 思考强度 + 更多模型（和 Claude App 一样放在一起）。
 struct ModelPickerSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @State private var path: [PickerPage] = []
+
+    private struct Item: Identifiable {
+        let id: String
+        let provider: Provider?
+        let model: String
+        let local: LocalModel?
+    }
+
+    private var items: [Item] {
+        var out: [Item] = []
+        func add(_ p: Provider, _ m: String) {
+            let id = p.id.uuidString + "|" + m
+            if !out.contains(where: { $0.id == id }) { out.append(Item(id: id, provider: p, model: m, local: nil)) }
+        }
+        if let lm = store.localModel { out.append(Item(id: "local|\(lm.id)", provider: nil, model: lm.name, local: lm)) }
+        else if let p = store.provider, let m = store.effectiveModel { add(p, m) }
+        for k in store.prefs.favModels {
+            let parts = k.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let p = store.providers.first(where: { $0.id.uuidString == parts[0] }), p.shownModels.contains(parts[1]) else { continue }
+            add(p, parts[1])
+        }
+        if out.count < 4, let p = store.provider { for m in p.shownModels where out.count < 4 { add(p, m) } }
+        return Array(out.prefix(6))
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(spacing: 14) {
+                    if items.isEmpty {
+                        Text("还没有模型").font(.system(size: 15)).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 30)
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(items) { it in quickRow(it) }
+                        }
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    }
+                    if let c = store.currentCaps, c.reasoning {
+                        navRow("思考强度", value: EffortInfo.name(ModelCatalog.shared.effective(store.prefs.reasoning, store.provider, store.effectiveModel))) { path.append(.effort) }
+                    }
+                    navRow("更多模型", value: nil) { path.append(.more) }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+            .background(Theme.bg)
+            .navigationTitle("选择模型").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                }
+            }
+            .navigationDestination(for: PickerPage.self) { pg in
+                switch pg {
+                case .effort: EffortPage()
+                case .more: AllModelsView(close: { dismiss() })
+                }
+            }
+            .onAppear {
+                if store.pickerEffort { store.pickerEffort = false; path = [.effort] }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func quickRow(_ it: Item) -> some View {
+        let selected = it.local != nil ? store.localSelectedID == it.local?.id : (store.localSelectedID == nil && store.provider?.id == it.provider?.id && store.effectiveModel == it.model)
+        let caps = it.provider.map { ModelCatalog.shared.caps($0, it.model) }
+        var sub = it.provider?.name.isEmpty == false ? it.provider!.name : (it.local != nil ? "本地模型" : "")
+        if let caps {
+            var tags: [String] = []
+            if caps.reasoning { tags.append("思考") }
+            if caps.vision { tags.append("识图") }
+            if caps.context > 0 { tags.append(CapChips.size(caps.context)) }
+            if !tags.isEmpty { sub += (sub.isEmpty ? "" : " · ") + tags.joined(separator: " · ") }
+        }
+        return Button {
+            Haptic.select()
+            if let lm = it.local { store.selectLocal(lm.id) } else if let p = it.provider { store.select(p, it.model) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { dismiss() }
+        } label: {
+            HStack(spacing: 12) {
+                BrandIcon(name: it.model, fallback: (it.provider?.name ?? "") + " " + (it.provider?.baseURL ?? ""), size: 34)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(ModelCatalog.shared.shortName(it.provider, it.model)).font(.system(size: 17)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(sub).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if selected { Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.accent) }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { if it.id != items.last?.id { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 64) } }
+    }
+
+    private func navRow(_ title: String, value: String?, _ action: @escaping () -> Void) -> some View {
+        Button { Haptic.tap(); action() } label: {
+            HStack {
+                Text(title).font(.system(size: 17)).foregroundStyle(Theme.text)
+                Spacer()
+                if let value { Text(value).font(.system(size: 17)).foregroundStyle(Theme.secondary) }
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.secondary.opacity(0.7))
+            }
+            .padding(.horizontal, 18).frame(height: 54)
+            .background(Theme.surface, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle(scale: 0.98))
+    }
+}
+
+/// 思考强度：只列出当前模型真正支持的档位（来自服务商返回或按模型系列推断）。
+struct EffortPage: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        let levels = store.currentCaps?.levels ?? [0]
+        let cur = ModelCatalog.shared.effective(store.prefs.reasoning, store.provider, store.effectiveModel)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(spacing: 0) {
+                    ForEach(levels, id: \.self) { n in
+                        Button {
+                            Haptic.select()
+                            withAnimation(.snappy) { store.prefs.reasoning = n }
+                        } label: {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 8) {
+                                        Text(EffortInfo.name(n)).font(.system(size: 17)).foregroundStyle(Theme.text)
+                                        if n == 3 { Text("推荐").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondary)
+                                            .padding(.horizontal, 8).frame(height: 22).background(Theme.userBubble, in: Capsule()) }
+                                    }
+                                    Text(EffortInfo.sub(n)).font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                                }
+                                Spacer()
+                                if n == cur { Image(systemName: "checkmark").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.accent) }
+                            }
+                            .padding(.horizontal, 18).padding(.vertical, 13)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .overlay(alignment: .bottom) { if n != levels.last { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 18) } }
+                    }
+                }
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                Text("档位来自服务商返回的模型信息，没有返回时按模型系列推断。投入程度越高，回复越详尽，但耗时越长，也更耗额度。")
+                    .font(.system(size: 13)).foregroundStyle(Theme.secondary).padding(.horizontal, 6)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+        }
+        .background(Theme.bg)
+        .navigationTitle("思考强度").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// 全部模型（按服务商、系列折叠），带品牌图标、能力标签和收藏。
+struct AllModelsView: View {
+    @Environment(AppStore.self) private var store
+    let close: () -> Void
     @State private var query = ""
     /// "all" / "local" / 服务商 id
     @State private var tab = "all"
@@ -65,7 +231,7 @@ struct ModelPickerSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        Group {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     tabs
@@ -74,7 +240,7 @@ struct ModelPickerSheet: View {
                         if !locals.isEmpty {
                             group("本地模型", icon: "iphone") {
                                 ForEach(locals) { lm in
-                                    row(lm.name, selected: store.localSelectedID == lm.id, tags: false) {
+                                    row(lm.name, p: nil, selected: store.localSelectedID == lm.id, tags: false) {
                                         store.selectLocal(lm.id); done()
                                     }
                                 }
@@ -88,7 +254,7 @@ struct ModelPickerSheet: View {
                         Text("还没有模型").font(.system(size: 15)).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     Button {
-                        Haptic.tap(); dismiss()
+                        Haptic.tap(); close()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { store.showSettings = true }
                     } label: {
                         Label("管理服务商与模型", systemImage: "slider.horizontal.3")
@@ -101,12 +267,10 @@ struct ModelPickerSheet: View {
             }
             .background(Theme.bg)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索模型")
-            .navigationTitle("选择模型")
+            .navigationTitle("更多模型")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { openSelected() }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 
     // MARK: 服务商标签
@@ -150,7 +314,7 @@ struct ModelPickerSheet: View {
     @ViewBuilder
     private func seriesView(_ p: Provider, _ name: String, _ models: [String]) -> some View {
         if models.count == 1, let m = models.first {
-            row(m, selected: isSelected(p, m), tags: true) { store.select(p, m); done() }
+            row(m, p: p, selected: isSelected(p, m), tags: true) { store.select(p, m); done() }
         } else {
             let key = p.id.uuidString + "|" + name
             let expanded = !query.isEmpty || open.contains(key)
@@ -176,7 +340,7 @@ struct ModelPickerSheet: View {
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 14) }
             if expanded {
                 ForEach(models, id: \.self) { m in
-                    row(m, selected: isSelected(p, m), tags: true, indent: true) { store.select(p, m); done() }
+                    row(m, p: p, selected: isSelected(p, m), tags: true, indent: true) { store.select(p, m); done() }
                         .transition(.opacity)
                 }
             }
@@ -192,7 +356,7 @@ struct ModelPickerSheet: View {
 
     private func done() {
         Haptic.select()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { dismiss() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { close() }
     }
 
     private func chip(_ t: String, on: Bool, _ action: @escaping () -> Void) -> some View {
@@ -214,90 +378,34 @@ struct ModelPickerSheet: View {
         }
     }
 
-    private func row(_ name: String, selected: Bool, tags: Bool, indent: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Text(name).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1)
-                if tags {
-                    if ModelTags.vision(name) { Image(systemName: "eye").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
-                    if ModelTags.reasoning(name) { Image(systemName: "lightbulb").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
-                }
-                Spacer(minLength: 8)
-                if selected { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accent).transition(.scale) }
-            }
-            .padding(.leading, indent ? 34 : 14).padding(.trailing, 14).frame(minHeight: 46)
-            .background(selected ? Theme.accent.opacity(0.08) : Color.clear)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, indent ? 34 : 14) }
-    }
-}
-
-// MARK: 思考强度
-
-struct ReasoningSheet: View {
-    @Environment(AppStore.self) private var store
-
-    private let levels: [(name: String, sub: String)] = [
-        ("自动", "由模型自行决定是否思考"),
-        ("关闭", "不做额外推理，回答最快"),
-        ("低", "使用少量推理来回答问题"),
-        ("中", "在速度和推理深度之间平衡"),
-        ("高", "深入推理，适合复杂问题"),
-    ]
-
-    private var level: Int { min(max(store.prefs.reasoning, 0), levels.count - 1) }
-
-    var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: level == 1 ? "lightbulb.slash" : "lightbulb").font(.system(size: 18))
-                    .contentTransition(.symbolEffect(.replace))
-                Text(levels[level].name).font(.system(size: 21, weight: .semibold)).contentTransition(.numericText())
-            }
-            .foregroundStyle(Theme.accent)
-            Text(levels[level].sub).font(.system(size: 14)).foregroundStyle(Theme.secondary).contentTransition(.opacity)
-            slider.padding(.horizontal, 24).padding(.top, 14)
-        }
-        .padding(.top, 14).padding(.bottom, 30)
-        .frame(maxWidth: .infinity)
-        .animation(.snappy(duration: 0.25), value: level)
-        .presentationDetents([.height(250)])
-        .presentationDragIndicator(.visible)
-    }
-
-    private var slider: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h: CGFloat = 60, pad: CGFloat = 28
-            let step = (w - 2 * pad) / CGFloat(levels.count - 1)
-            let x = pad + CGFloat(level) * step
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.gray.opacity(0.18)).frame(height: h)
-                Capsule()
-                    .fill(LinearGradient(colors: [Theme.accent.opacity(0.35), Theme.accent.opacity(0.85)], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: x + 30, height: h)
-                ForEach(0..<levels.count, id: \.self) { i in
-                    Circle().fill(i <= level ? Color.white.opacity(0.9) : Color.gray.opacity(0.55)).frame(width: 9, height: 9)
-                        .position(x: pad + CGFloat(i) * step, y: h / 2)
-                }
-                Circle().fill(Color.white).frame(width: 48, height: 48)
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-                    .position(x: x, y: h / 2)
-            }
-            .frame(height: h)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0).onChanged { v in
-                    let i = min(max(Int(((v.location.x - pad) / step).rounded()), 0), levels.count - 1)
-                    if i != store.prefs.reasoning {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { store.prefs.reasoning = i }
-                        Haptic.select()
+    private func row(_ name: String, p: Provider?, selected: Bool, tags: Bool, indent: Bool = false, _ action: @escaping () -> Void) -> some View {
+        let caps = p.map { ModelCatalog.shared.caps($0, name) }
+        return HStack(spacing: 6) {
+            Button(action: action) {
+                HStack(spacing: 10) {
+                    BrandIcon(name: name, fallback: (p?.name ?? "") + " " + (p?.baseURL ?? ""), size: 30)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                        if tags, let caps { CapChips(caps: caps) }
                     }
-                }.onEnded { _ in store.save() }
-            )
+                    Spacer(minLength: 8)
+                    if selected { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.accent).transition(.scale) }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let p {
+                let fav = store.isFav(p, name)
+                Button { Haptic.select(); withAnimation(.snappy) { store.toggleFav(p, name) } } label: {
+                    Image(systemName: fav ? "heart.fill" : "heart").font(.system(size: 17))
+                        .foregroundStyle(fav ? Theme.accent : Theme.secondary).frame(width: 34, height: 40)
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .frame(height: 60)
+        .padding(.leading, indent ? 28 : 14).padding(.trailing, 8).padding(.vertical, 8).frame(minHeight: 54)
+        .background(selected ? Theme.accent.opacity(0.08) : Color.clear)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, indent ? 28 : 14) }
     }
 }
 

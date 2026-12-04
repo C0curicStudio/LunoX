@@ -45,7 +45,7 @@ final class AppStore {
     /// 从“消息导航”跳转到某条消息
     var scrollTarget: UUID?
     var showModelPicker = false
-    var showReasoning = false
+    var pickerEffort = false
     var showTools = false
     var showMiniMap = false
     @ObservationIgnored var alwaysAllow = Set<String>()
@@ -214,6 +214,30 @@ final class AppStore {
 
     var localModel: LocalModel? { localSelectedID.flatMap { id in localModels.first { $0.id == id } } }
     var activeModelName: String? { localModel?.name ?? effectiveModel }
+
+    /// 当前模型的能力（本地模型不提供思考档位）
+    var currentCaps: ModelCaps? {
+        if localModel != nil { return nil }
+        guard let m = effectiveModel else { return nil }
+        return ModelCatalog.shared.caps(provider, m)
+    }
+    var pillTitle: String {
+        if let lm = localModel { return lm.name }
+        guard let m = effectiveModel else { return "选择模型" }
+        return ModelCatalog.shared.shortName(provider, m)
+    }
+    /// 选中的思考档位（模型不支持思考时为 nil）
+    var effortLabel: String? {
+        guard let c = currentCaps, c.reasoning else { return nil }
+        let e = ModelCatalog.shared.effective(prefs.reasoning, provider, effectiveModel)
+        return e == 0 ? nil : EffortInfo.name(e)
+    }
+    func isFav(_ p: Provider, _ m: String) -> Bool { prefs.favModels.contains(p.id.uuidString + "|" + m) }
+    func toggleFav(_ p: Provider, _ m: String) {
+        let k = p.id.uuidString + "|" + m
+        if let i = prefs.favModels.firstIndex(of: k) { prefs.favModels.remove(at: i) } else { prefs.favModels.append(k) }
+        save()
+    }
 
     func selectLocal(_ id: UUID) { localSelectedID = id; save() }
 
@@ -459,7 +483,7 @@ final class AppStore {
         if let t = preset?.topP { lparams.topP = t }
         if let t = preset?.maxTokens { lparams.maxTokens = t }
         let lparamsFinal = lparams
-        let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens, reasoning: prefs.reasoning)
+        let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens, reasoning: ModelCatalog.shared.effective(prefs.reasoning, remote, remoteModel))
         errorText = nil
         let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
         if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }

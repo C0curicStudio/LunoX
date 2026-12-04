@@ -168,10 +168,10 @@ struct BrowserBar: View {
                 Spacer()
                 barButton("ellipsis", enabled: true) { showMenu = true }
             }
-            .padding(.horizontal, 22)
+            .padding(.horizontal, 22).frame(height: 48)
+            .glass(Capsule(), interactive: true)
         }
         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
-        .background(.bar)
     }
 
     private func addressText(_ t: BrowserTab?) -> String {

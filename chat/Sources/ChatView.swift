@@ -135,7 +135,6 @@ struct ChatView: View {
             if store.showVoiceCall { startCall() }
         }
         .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet() }
-        .sheet(isPresented: $store.showReasoning) { ReasoningSheet() }
         .sheet(isPresented: $store.showTools) { ToolsSheet() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet() }
         .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c) } }
@@ -399,16 +398,30 @@ struct ChatView: View {
             if !pending.isEmpty { pendingRow }
             inputField
             HStack(spacing: 2) {
-                toolbarIcon("cpu", on: false) { Haptic.tap(); store.showModelPicker = true }
+                Button { Haptic.tap(); store.showModelPicker = true } label: {
+                    BrandIcon(name: store.activeModelName ?? "", fallback: (store.provider?.name ?? "") + " " + (store.provider?.baseURL ?? ""), size: 26)
+                        .frame(width: 36, height: 36)
+                }.buttonStyle(PressStyle(scale: 0.9))
                 toolbarIcon("globe", on: store.webSearch) {
                     Haptic.select(); bounceSearch += 1
                     withAnimation(.snappy) { store.webSearch.toggle() }
                     store.save()
                 }
                 .symbolEffect(.bounce, value: bounceSearch)
-                toolbarIcon(reasoningIcon, on: store.prefs.reasoning >= 2) { Haptic.tap(); store.showReasoning = true }
+                if store.currentCaps?.reasoning == true {
+                    toolbarIcon(reasoningIcon, on: (store.effortLabel ?? "") != "" && store.effortLabel != "关闭") { Haptic.tap(); store.pickerEffort = true; store.showModelPicker = true }
+                }
                 toolbarIcon("wrench.and.screwdriver", on: store.toolsEnabled || store.imageMode) { Haptic.tap(); store.showTools = true }
                 Spacer(minLength: 0)
+                Button { Haptic.tap(); store.showModelPicker = true } label: {
+                    HStack(spacing: 5) {
+                        Text(store.pillTitle).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                        if let e = store.effortLabel { Text(e).font(.system(size: 14)).foregroundStyle(Theme.secondary) }
+                    }
+                    .padding(.horizontal, 13).frame(height: 34)
+                    .background(Theme.userBubble, in: Capsule())
+                    .frame(maxWidth: 190)
+                }.buttonStyle(PressStyle(scale: 0.95))
                 Menu {
                     Button { showPhotos = true } label: { Label("相册图片", systemImage: "photo") }
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {

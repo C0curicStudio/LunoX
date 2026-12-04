@@ -6,7 +6,7 @@ struct GenParams {
     var maxTokens: Int?
     /// 0 自动 1 关闭 2 低 3 中 4 高
     var reasoning = 0
-    var effort: String? { reasoning >= 2 && reasoning <= 4 ? ["low", "medium", "high"][reasoning - 2] : nil }
+    var effort: String? { reasoning >= 2 && reasoning <= 5 ? ["low", "medium", "high", "xhigh"][reasoning - 2] : nil }
 }
 
 /// 多服务商接口：OpenAI 兼容 / Claude / Gemini。
@@ -353,7 +353,7 @@ enum ChatAPI {
         if let t = gp.temperature { body["temperature"] = min(t, 1.0) }
         if let t = gp.topP, gp.temperature == nil { body["top_p"] = t }
         if gp.reasoning >= 2, tools.isEmpty {   // 带工具循环时需回传 thinking 签名，这里不支持，故仅无工具时开启
-            let budget = [2048, 8192, 24000][gp.reasoning - 2]
+            let budget = [2048, 8192, 24000, 48000][min(gp.reasoning - 2, 3)]
             body["thinking"] = ["type": "enabled", "budget_tokens": budget]
             body["max_tokens"] = max(gp.maxTokens ?? 4096, budget + 2048)
             body.removeValue(forKey: "temperature"); body.removeValue(forKey: "top_p")
@@ -446,7 +446,7 @@ enum ChatAPI {
         if let t = gp.topP { gc["topP"] = t }
         if let t = gp.maxTokens { gc["maxOutputTokens"] = t }
         if gp.reasoning == 1 { gc["thinkingConfig"] = ["thinkingBudget": model.lowercased().contains("pro") ? 128 : 0, "includeThoughts": false] }
-        if gp.reasoning >= 2 { gc["thinkingConfig"] = ["thinkingBudget": [1024, 8192, 24576][gp.reasoning - 2], "includeThoughts": true] }
+        if gp.reasoning >= 2 { gc["thinkingConfig"] = ["thinkingBudget": [1024, 8192, 24576, 32768][min(gp.reasoning - 2, 3)], "includeThoughts": true] }
         if !gc.isEmpty { body["generationConfig"] = gc }
         if !tools.isEmpty {
             body["tools"] = [["functionDeclarations": tools.map { cleanSchema($0) }]]
@@ -519,6 +519,8 @@ enum ChatAPI {
         }
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw APIError(message: "返回格式无法识别") }
         if p.kind == .gemini, let arr = obj["models"] as? [[String: Any]] {
+            let meta = ModelCatalog.parse(.gemini, arr), prov = p
+            Task { @MainActor in ModelCatalog.shared.ingest(prov, meta) }
             return arr.compactMap { d in
                 guard let n = d["name"] as? String else { return nil }
                 if let methods = d["supportedGenerationMethods"] as? [String], !methods.contains("generateContent") { return nil }
@@ -526,6 +528,8 @@ enum ChatAPI {
             }.sorted()
         }
         guard let arr = obj["data"] as? [[String: Any]] else { throw APIError(message: "返回格式无法识别") }
+        let meta = ModelCatalog.parse(p.kind, arr), prov = p
+        Task { @MainActor in ModelCatalog.shared.ingest(prov, meta) }
         return arr.compactMap { $0["id"] as? String }.sorted()
     }
 

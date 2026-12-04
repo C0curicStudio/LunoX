@@ -94,12 +94,11 @@ struct FloatingAssistant: View {
                         winDrag = .zero
                     }
             )
-            AIPanelSheet(initialPrompt: nil)
+            AIPanelSheet(initialPrompt: nil, transparent: true)
         }
         .frame(width: w, height: h)
-        .background(Theme.bg)
+        .glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Theme.hairline, lineWidth: 0.8))
         .shadow(color: .black.opacity(0.22), radius: 18, y: 6)
         .position(x: o.x + w / 2, y: o.y + h / 2)
         .transition(.scale(scale: 0.85, anchor: .bottomTrailing).combined(with: .opacity))
