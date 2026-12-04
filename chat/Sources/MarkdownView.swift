@@ -55,10 +55,49 @@ enum MD {
         return t.allSatisfy { "|-: ".contains($0) }
     }
 
+    private static let imgMD = try? NSRegularExpression(pattern: "!\\[[^\\]]*\\]\\(\\s*<?([^)\\s>]+)>?(?:\\s+(?:\"[^\"]*\"|'[^']*'))?\\s*\\)")
+    private static let imgWrap = try? NSRegularExpression(pattern: "\\[(!\\[[^\\]]*\\]\\([^)]*\\))\\]\\([^)]*\\)")
+    private static let imgTag = try? NSRegularExpression(pattern: "<img\\b[^>]*?\\bsrc=[\"']([^\"']+)[\"'][^>]*>", options: [.caseInsensitive])
+    private static let imgBare = try? NSRegularExpression(pattern: "^https?://\\S+\\.(?:png|jpe?g|gif|webp|svg|bmp)(?:\\?\\S*)?$", options: [.caseInsensitive])
+
+    /// 模型常把图片写在句子中间、列表里、带标题、套链接、或写成 <img>、裸链接：统一拆成独占一行的 ![](url)，由下面按块渲染。
+    private static func expandImages(_ lines: [String]) -> [String] {
+        var out: [String] = []
+        var fence = false
+        for line in lines {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("```") { fence.toggle(); out.append(line); continue }
+            if fence || (!t.contains("![") && !t.lowercased().contains("<img") && imgBare?.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) == nil) { out.append(line); continue }
+            var cur = line
+            if let w = imgWrap { cur = w.stringByReplacingMatches(in: cur, range: NSRange(cur.startIndex..., in: cur), withTemplate: "$1") }
+            if imgBare?.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { out += ["", "![](\(t))", ""]; continue }
+            var hits: [(NSRange, String)] = []
+            let ns = cur as NSString, full = NSRange(location: 0, length: ns.length)
+            for re in [imgMD, imgTag] {
+                for m in re?.matches(in: cur, range: full) ?? [] where m.numberOfRanges > 1 { hits.append((m.range, ns.substring(with: m.range(at: 1)))) }
+            }
+            if hits.isEmpty { out.append(line); continue }
+            hits.sort { $0.0.location < $1.0.location }
+            var pos = 0
+            func text(_ r: NSRange) {
+                let x = ns.substring(with: r).trimmingCharacters(in: .whitespaces)
+                if !x.isEmpty, !["-", "*", "+", ">", "•"].contains(x) { out.append(x) }
+            }
+            for (r, u) in hits where r.location >= pos {
+                text(NSRange(location: pos, length: r.location - pos))
+                let url = u.hasPrefix("//") ? "https:" + u : u
+                out += ["", "![](\(url))", ""]
+                pos = r.location + r.length
+            }
+            text(NSRange(location: pos, length: ns.length - pos))
+        }
+        return out
+    }
+
     private static func parseRaw(_ s: String) -> [MDBlock] {
         var blocks: [MDBlock] = []
         var para: [String] = []
-        let lines = s.components(separatedBy: "\n")
+        let lines = expandImages(s.components(separatedBy: "\n"))
         var i = 0
 
         func flush() {
