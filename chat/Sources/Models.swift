@@ -104,6 +104,17 @@ struct Source: Codable, Identifiable, Hashable {
     var title: String
     var url: String
     var snippet: String = ""
+
+    /// 解析 web_search 工具返回的文本：“[n] 标题 / 链接 / 摘要”，空行分隔
+    static func parse(_ text: String) -> [Source] {
+        text.components(separatedBy: "\n\n").compactMap { blk in
+            let lines = blk.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
+            guard lines.count >= 2, lines[0].hasPrefix("["), lines[1].hasPrefix("http") else { return nil }
+            var title = lines[0]
+            if let r = title.range(of: "] ") { title = String(title[r.upperBound...]) }
+            return Source(title: title, url: lines[1].trimmingCharacters(in: .whitespaces), snippet: lines.count > 2 ? lines[2...].joined(separator: " ") : "")
+        }
+    }
 }
 
 struct ChatMessage: Codable, Identifiable, Hashable {

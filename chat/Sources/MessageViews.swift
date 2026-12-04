@@ -53,12 +53,16 @@ struct SourcesChip: View {
 
     var body: some View {
         Button { Haptic.tap(); open = true } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "globe").font(.system(size: 12))
+            HStack(spacing: 8) {
+                HStack(spacing: -6) {
+                    ForEach(Array(sources.prefix(3).enumerated()), id: \.offset) { _, s in
+                        SiteLogo(domain: SiteLogo.domain(of: s.url), size: 18)
+                    }
+                }
                 Text(label).lineLimit(1)
             }
             .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.secondary)
-            .padding(.horizontal, 12).frame(height: 30)
+            .padding(.horizontal, 10).frame(height: 30)
             .background(Theme.userBubble, in: Capsule())
         }
         .buttonStyle(PressStyle(scale: 0.95))
@@ -107,8 +111,11 @@ struct SourceRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 12) {
-                Text(String(index)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accent)
-                    .frame(width: 22, height: 22).background(Theme.accent.opacity(0.12), in: Circle())
+                ZStack(alignment: .bottomTrailing) {
+                    SiteLogo(domain: SiteLogo.domain(of: source.url), size: 30)
+                    Text(String(index)).font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.onAccent)
+                        .frame(minWidth: 14, minHeight: 14).background(Theme.accent, in: Circle()).offset(x: 4, y: 4)
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2)
                     Text(host).font(.system(size: 12)).foregroundStyle(Theme.accent).lineLimit(1)
@@ -517,6 +524,12 @@ struct TurnView: View {
     private var target: ChatMessage {
         msgs.last(where: { !ThinkSplit.split($0.text).body.isEmpty }) ?? msgs[msgs.count - 1]
     }
+    /// 模型自己调用联网搜索得到的来源（去重）
+    private var toolSources: [Source] {
+        var seen = Set<String>(); var out: [Source] = []
+        for m in msgs { for tc in m.toolCalls where tc.name == "web_search" { out += Source.parse(tc.result ?? "") } }
+        return out.filter { seen.insert($0.url).inserted }
+    }
     private var targetBody: String { store.applyRegex(ThinkSplit.split(target.text).body, user: false) }
 
     private var waiting: Bool {
@@ -540,6 +553,7 @@ struct TurnView: View {
                 else { TypingDots() }
             }
             if !streaming, !blocks.isEmpty {
+                if !toolSources.isEmpty { SourcesChip(sources: toolSources) }
                 let links = LinkFetcher.urls(in: targetBody)
                 if !links.isEmpty { LinkCards(urls: links) }
                 ForEach(LinkFetcher.modelURLs(in: targetBody), id: \.self) { Model3DCard(url: $0) }
