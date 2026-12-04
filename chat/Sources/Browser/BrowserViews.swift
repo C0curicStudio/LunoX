@@ -597,12 +597,30 @@ struct BrowserSettingsView: View {
                 Toggle("底栏显示 AI 按钮", isOn: $browser.prefs.showAIButton)
             } footer: { Text("页面完全由手机直连网站，不经过任何中转；拦截选项需要重新打开标签页后生效。") }
             Section {
+                Picker("默认伪装地区", selection: $browser.prefs.region) {
+                    Text("关闭").tag("")
+                    ForEach(EnvSpoof.profiles) { Text($0.name).tag($0.id) }
+                }
+                ForEach(browser.prefs.siteRegions.sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
+                    HStack { Text(k); Spacer(); Text(EnvSpoof.profile(v)?.name ?? v).foregroundStyle(Theme.secondary) }
+                }
+                .onDelete { idx in
+                    let keys = browser.prefs.siteRegions.keys.sorted()
+                    for i in idx { browser.prefs.siteRegions[keys[i]] = nil }
+                }
+            } header: { Text("环境伪装") } footer: {
+                Text("被网站按地区拦截时，让页面读到的语言、时区、定位变成目标地区；IP 不变。AI 遇到拦截页会自己按网站开启，这里可以查看、左滑删除。验证码、支付、登录页面不受影响。")
+            }
+            Section {
                 Button("清除浏览数据", role: .destructive) { confirmClear = true }
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("浏览器").navigationBarTitleDisplayMode(.inline)
-        .onChange(of: browser.prefs) { _, _ in browser.save() }
+        .onChange(of: browser.prefs) { old, new in
+            browser.save()
+            if old.region != new.region || old.siteRegions != new.siteRegions { browser.tabs.forEach { $0.applyEnv(reload: false) } }
+        }
         .confirmationDialog("清除历史、Cookie 和网站数据？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) { Task { await browser.clearData() } }
         }

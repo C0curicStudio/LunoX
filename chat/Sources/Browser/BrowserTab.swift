@@ -52,6 +52,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         cfg.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
         cfg.defaultWebpagePreferences.preferredContentMode = desktop ? .desktop : .mobile
         if let list = store?.blocker.list, store?.prefs.blockTrackers == true { cfg.userContentController.add(list) }
+        if let sp = store.flatMap({ EnvSpoof.userScript(prefs: $0.prefs) }) { cfg.userContentController.addUserScript(sp) }
 
         let w = WKWebView(frame: .zero, configuration: cfg)
         w.navigationDelegate = self
@@ -110,13 +111,33 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     // MARK: 操作
 
+    /// 带上伪装地区的 Accept-Language（页面里的请求由注入脚本处理，这里管导航本身）
+    private func request(_ u: URL) -> URLRequest {
+        var r = URLRequest(url: u)
+        if let p = store.flatMap({ EnvSpoof.region(for: u, prefs: $0.prefs) }) { r.setValue(p.acceptLanguage, forHTTPHeaderField: "Accept-Language") }
+        return r
+    }
+
+    /// 环境伪装设置变了：重装脚本并重新加载当前页
+    func applyEnv(reload: Bool = true) {
+        guard let w = webView else { return }
+        let ucc = w.configuration.userContentController
+        ucc.removeAllUserScripts()
+        if let sp = store.flatMap({ EnvSpoof.userScript(prefs: $0.prefs) }) { ucc.addUserScript(sp) }
+        if reload, let u = w.url ?? url { w.load(request(u)) }
+    }
+
     func load(_ u: URL) {
         url = u; failed = false
-        if let w = webView { w.load(URLRequest(url: u)) } else { pendingURL = u; restoreState = nil; ensureWebView() }
+        if let w = webView { w.load(request(u)) } else { pendingURL = u; restoreState = nil; ensureWebView() }
     }
     func goBack() { webView?.goBack() }
     func goForward() { webView?.goForward() }
-    func reload() { if webView?.url == nil, let u = url { load(u) } else { webView?.reload() } }
+    func reload() {
+        if webView?.url == nil, let u = url { load(u) }
+        else if let w = webView, let u = w.url, store.flatMap({ EnvSpoof.region(for: u, prefs: $0.prefs) }) != nil { w.load(request(u)) }
+        else { webView?.reload() }
+    }
     func stop() { webView?.stopLoading() }
     @objc private func pulled() { reload(); webView?.scrollView.refreshControl?.endRefreshing() }
 

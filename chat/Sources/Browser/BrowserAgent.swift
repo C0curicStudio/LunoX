@@ -53,8 +53,18 @@ final class BrowserAgent {
             try? await Task.sleep(nanoseconds: 350_000_000)
             await tab.waitForLoad(timeout: 10)
         }
-        if let s = r as? String { return (s, s.hasPrefix("错误")) }
+        if var s = r as? String {
+            if expr.hasPrefix("snapshot") || expr.hasPrefix("text"), Self.looksBlocked(s) { s += Self.blockHint }
+            return (s, s.hasPrefix("错误"))
+        }
         return (String(describing: r ?? "(无返回)"), r == nil)
+    }
+
+    private static let blockHint = "\n\n[提示] 这个页面像是被地区或风控拦住了。可以用 browser 的 set_region（如 US、JP、SG）把本机的语言、时区、定位伪装成目标地区后会自动重新加载，IP 不变。"
+    private static func looksBlocked(_ t: String) -> Bool {
+        let head = String(t.prefix(3000)).lowercased()
+        let keys = ["所在的地区", "所在地区", "你所在的国家", "地区不支持", "地区限制", "not available in your", "isn't available in your", "unavailable in your", "not supported in your", "your region", "your country", "country or region", "access denied", "不提供服务", "无法在你所在"]
+        return keys.contains { head.contains($0) }
     }
 
     func contextBlock() async -> String {
@@ -86,7 +96,8 @@ final class BrowserAgent {
     func tools() -> [ToolDef] {
         let me = self
         let props: [String: Any] = [
-            "action": ["type": "string", "enum": ["open", "new_tab", "snapshot", "extract", "screenshot", "click", "type", "select_option", "press", "scroll", "wait", "back", "forward", "reload", "list_tabs", "switch_tab", "close_tab"]],
+            "action": ["type": "string", "enum": ["open", "new_tab", "snapshot", "extract", "screenshot", "click", "type", "select_option", "press", "scroll", "wait", "back", "forward", "reload", "list_tabs", "switch_tab", "close_tab", "set_region"]],
+            "region": ["type": "string", "description": "set_region：US JP SG TW HK KR GB DE FR，或 off 关闭；只对当前网站生效"],
             "url": ["type": "string", "description": "完整网址，或要搜索的关键词（open / new_tab）"],
             "ref": ["type": "integer", "description": "snapshot 返回的元素编号"],
             "text": ["type": "string", "description": "type 要输入的文字"],
@@ -142,6 +153,23 @@ final class BrowserAgent {
             let s = min(max((a["seconds"] as? Double) ?? 1, 0.2), 10)
             try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000))
             return ("已等待 \(s) 秒", false)
+        case "set_region":
+            let tab = await prepare()
+            let code = ((a["region"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
+            let key = EnvSpoof.siteKey(tab.url?.host)
+            guard !key.isEmpty else { return ("当前没有打开网页，先 open 一个地址", true) }
+            if code.lowercased() == "off" || code.isEmpty {
+                browser.prefs.siteRegions[key] = nil
+                browser.save(); tab.applyEnv()
+                await tab.waitForLoad(timeout: 15)
+                return ("已关闭 \(key) 的环境伪装并重新加载", false)
+            }
+            guard let p = EnvSpoof.profile(code) else { return ("没有这个地区：\(code)。可用：" + EnvSpoof.profiles.map(\.id).joined(separator: " "), true) }
+            browser.prefs.siteRegions[key] = p.id
+            browser.save(); tab.applyEnv()
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            await tab.waitForLoad(timeout: 15)
+            return ("已把 \(key) 的环境伪装成\(p.name)（语言 \(p.lang)、时区 \(p.tz)、定位）并重新加载。IP 没变；如果还是被拦，说明对方按 IP 判断，换别的方案。", false)
         case "back": return await nav { $0.goBack() }
         case "forward": return await nav { $0.goForward() }
         case "reload": return await nav { $0.reload() }
