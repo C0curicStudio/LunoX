@@ -206,17 +206,18 @@ struct MarkdownView: View {
                         .padding(.top, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 case .list:
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 9) {
                         ForEach(Array(b.rows.enumerated()), id: \.offset) { _, r in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(r[0]).font(.system(size: store.prefs.fontSize)).foregroundStyle(Theme.secondary)
-                                    .frame(minWidth: 18, alignment: .trailing)
-                                Text(MD.inline(r[1])).font(.system(size: store.prefs.fontSize)).lineSpacing(4)
+                            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                Text(r[0]).font(.system(size: r[0] == "•" ? store.prefs.fontSize + 3 : store.prefs.fontSize, weight: r[0] == "•" ? .bold : .regular))
+                                    .foregroundStyle(r[0] == "•" ? Theme.text.opacity(0.55) : Theme.secondary)
+                                    .frame(minWidth: 16, alignment: .trailing)
+                                Text(MD.inline(r[1])).font(.system(size: store.prefs.fontSize)).lineSpacing(5)
                                     .foregroundStyle(Theme.text)
                                     .modifier(SelectIf(on: !live))
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .padding(.leading, CGFloat(Int(r[2]) ?? 0) * 18)
+                            .padding(.leading, CGFloat(Int(r[2]) ?? 0) * 20)
                         }
                     }
                 case .code:

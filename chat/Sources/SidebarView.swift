@@ -166,16 +166,27 @@ struct SidebarView: View {
         }.buttonStyle(.plain)
     }
 
+    /// 长按预览：宽高固定且不大于系统给长按预览留的空间，否则系统会把内容裁掉一块。
     private func preview(_ c: Conversation) -> some View {
         let last = c.messages.last(where: { $0.role == .assistant && !ThinkSplit.split($0.text).body.isEmpty })
-        let body = String(ThinkSplit.split(last?.text ?? "").body.prefix(700))
+        var body = ThinkSplit.split(last?.text ?? "").body
+        // 去掉块级标记，列表符号换成圆点，预览里只看文字
+        body = body.split(separator: "\n", omittingEmptySubsequences: false).map { l -> String in
+            var t = String(l)
+            if let r = t.range(of: "^\\s*#{1,6}\\s+", options: .regularExpression) { t.removeSubrange(r) }
+            if let r = t.range(of: "^\\s*[-*+]\\s+", options: .regularExpression) { t.replaceSubrange(r, with: "• ") }
+            return t
+        }.joined(separator: "\n").replacingOccurrences(of: "```", with: "")
+        body = String(body.prefix(500))
         let attr = (try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(body)
-        return VStack(alignment: .leading, spacing: 12) {
-            Text(c.title).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
-            Text(body.isEmpty ? AttributedString("还没有回复") : attr).font(.system(size: 15)).foregroundStyle(Theme.text).lineSpacing(3)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(c.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+            Text(body.isEmpty ? AttributedString("还没有回复") : attr).font(.system(size: 14)).foregroundStyle(Theme.text).lineSpacing(3)
+                .lineLimit(11).multilineTextAlignment(.leading)
         }
-        .padding(20)
-        .frame(width: 340, alignment: .topLeading)
+        .padding(16)
+        .frame(width: 270, height: 300, alignment: .topLeading)
+        .clipped()
         .background(Theme.surface)
     }
 
