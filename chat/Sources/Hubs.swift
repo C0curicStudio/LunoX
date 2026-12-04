@@ -63,6 +63,7 @@ struct HubSheet: View {
                 case .workflows: WorkflowsHub()
                 case .connectors: ConnectorsHub()
                 case .projects: ProjectsHub()
+                case .plugins: PluginsHub()
                 }
             }
             .toolbar {
@@ -365,7 +366,7 @@ struct WorkflowEditor: View {
 
 // MARK: 连接器（MCP）
 
-private struct ConnectorRow: View {
+struct ConnectorRow: View {
     let s: MCPServer
     let status: (count: Int, error: String?)?
 
@@ -517,7 +518,7 @@ struct ConnectorsHub: View {
     }
 }
 
-private struct TokenSheet: View {
+struct TokenSheet: View {
     @Environment(\.dismiss) private var dismiss
     let entry: MCPCatalogEntry
     let done: (String) -> Void
@@ -544,7 +545,7 @@ private struct TokenSheet: View {
     }
 }
 
-private struct ImportSheet: View {
+struct ImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     let done: ([MCPServer]) -> Void
     @State private var text = ""

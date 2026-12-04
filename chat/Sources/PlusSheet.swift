@@ -72,8 +72,8 @@ struct PlusSheet: View {
                         navRow("bolt", "权限", value: store.prefs.askBeforeRun ? "每次询问" : "自动") { path.append("perm") }
                     }
                     card {
-                        navRow("puzzlepiece.extension", "连接器", value: store.mcpServers.isEmpty ? nil : "\(store.mcpServers.filter { $0.enabled }.count)") {
-                            dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .connectors }
+                        navRow("puzzlepiece.extension", "插件", value: "\(store.mcpServers.filter { $0.enabled }.count + store.activeSkills(model: "").count)") {
+                            dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .plugins }
                         }
                         navRow("list.bullet.clipboard", "工作流", value: nil) {
                             dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .workflows }

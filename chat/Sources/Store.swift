@@ -67,8 +67,10 @@ final class AppStore {
     var entity: EntityRef?
     var showTools = false
     /// 侧边栏里的独立功能页
-    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects; var id: String { rawValue } }
+    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins; var id: String { rawValue } }
     var hub: Hub?
+    /// 待用户确认安装的技能链接（由模型 / 外部触发）
+    var pendingImport: String?
     /// 下一个新对话要归入的项目
     var newProjectID: UUID?
     var showMiniMap = false
@@ -563,7 +565,7 @@ final class AppStore {
         if let rp = remote, let rm = remoteModel {
             delegateFn = { list in await SubAgent.runAll(provider: rp, model: rm, search: cfg, gp: gp, tasks: list) }
         }
-        var ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
+        var ctx = ToolContext(prefs: prefs, skills: activeSkills(model: remoteModel ?? ""), remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
         ctx.setPlan = { [weak self] items in await MainActor.run { self?.mutate(id) { $0.plan = items }; self?.save() } }
         ctx.delegate = delegateFn
         ctx.ops = AgentOps(store: self, chatID: id)
@@ -774,10 +776,6 @@ final class AppStore {
         if !tools, !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
         if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
-        let sk = prefs.skills.filter { $0.enabled }
-        if tools, !sk.isEmpty {
-            s += "\n\n[可用技能]（需要时调用 load_skill 读取详细说明）\n" + sk.map { "- \($0.name)：\($0.summary)" }.joined(separator: "\n")
-        }
         return s
     }
 

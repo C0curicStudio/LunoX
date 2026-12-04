@@ -15,6 +15,7 @@ enum ToolMeta {
         "get_current_time": .init(title: "时间信息", icon: "clock"),
         "remember": .init(title: "记住", icon: "brain"),
         "load_skill": .init(title: "读取技能", icon: "book"),
+        "plugin_store": .init(title: "查找插件", icon: "puzzlepiece.extension"),
         "calendar_list_events": .init(title: "查询日历", icon: "calendar"),
         "calendar_add_event": .init(title: "创建日程", icon: "calendar.badge.plus"),
         "reminders_list": .init(title: "查询提醒", icon: "checklist"),

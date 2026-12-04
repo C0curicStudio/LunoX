@@ -130,16 +130,45 @@ enum ToolRegistry {
         ]
         if !ctx.skills.isEmpty {
             let skills = ctx.skills
+            let names = skills.map(\.name).joined(separator: "、")
             out.append(ToolDef(
                 name: "load_skill",
-                schema: ["name": "load_skill", "description": "读取某个技能的完整说明",
+                schema: ["name": "load_skill", "description": "读取技能的完整说明。技能是现成的做事方法，遇到匹配的任务先读取再动手。可用：\(names)。file 可读它附带的参考文件。",
                          "parameters": ["type": "object",
-                                        "properties": ["name": ["type": "string", "description": "技能名称"]],
+                                        "properties": ["name": ["type": "string", "description": "技能名称"],
+                                                       "file": ["type": "string", "description": "可选：附带文件名"]],
                                         "required": ["name"]]],
                 run: { args in
-                    let n = ((try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any])?["name"] as? String ?? ""
-                    if let s = skills.first(where: { $0.name == n }) { return (s.content, false) }
-                    return ("没有这个技能：\(n)", true)
+                    let a = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any] ?? [:]
+                    let n = (a["name"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+                    let k = n.lowercased()
+                    guard let s = skills.first(where: { $0.name.lowercased() == k }) ?? skills.first(where: { $0.name.lowercased().contains(k) || k.contains($0.name.lowercased()) })
+                        ?? skills.first(where: { $0.summary.lowercased().contains(k) }) else { return ("没有这个技能：\(n)。可用：\(names)", true) }
+                    if let f = a["file"] as? String, !f.isEmpty {
+                        if let t = s.files[f] { return (t, false) }
+                        return ("没有这个文件。可用：" + s.files.keys.sorted().joined(separator: "、"), true)
+                    }
+                    var t = s.content
+                    if !s.source.isEmpty {
+                        t += "\n\n[适配说明] 这是外部技能：文中的 Bash 对应 run_shell（沙盒），WebSearch 对应 web_search，WebFetch 对应 fetch_url，浏览器对应 browser。"
+                        if !s.files.isEmpty { t += "\n附带文件（用 file 参数读取）：" + s.files.keys.sorted().joined(separator: "、") + "。需要运行脚本时，把内容写进沙盒再执行。" }
+                    }
+                    return (t, false)
+                }))
+        }
+        if let ops = ctx.ops {
+            out.append(ToolDef(
+                name: "plugin_store",
+                schema: ["name": "plugin_store", "description": "查找或安装新的技能 / 连接器。search：在 GitHub 和 MCP 注册表搜索；install：给出 GitHub 链接，打开安装确认页，由用户确认后安装。只在现有能力不够用时使用。",
+                         "parameters": ["type": "object",
+                                        "properties": ["action": ["type": "string", "enum": ["search", "install"]],
+                                                       "query": ["type": "string", "description": "search 的关键词"],
+                                                       "url": ["type": "string", "description": "install 的 GitHub 链接或 用户名/仓库"]],
+                                        "required": ["action"]]],
+                run: { args in
+                    let a = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any] ?? [:]
+                    if (a["action"] as? String) == "install" { return await ops.openInstall((a["url"] as? String) ?? "") }
+                    return await ops.searchPlugins((a["query"] as? String) ?? "")
                 }))
         }
         return out

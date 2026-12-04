@@ -270,6 +270,30 @@ struct Skill: Codable, Identifiable, Hashable {
     var summary: String = ""
     var content: String = ""
     var enabled = true
+    /// 图标：gh:用户名（GitHub 头像）/ domain:域名（网站图标）/ sf:系统符号
+    var icon: String = ""
+    /// 来源地址（GitHub 等）
+    var source: String = ""
+    /// 适用的模型关键词，逗号分隔；为空表示所有模型
+    var models: String = ""
+    /// 技能附带的参考文件（文件名 → 文本）
+    var files: [String: String] = [:]
+    var builtin = false
+
+    init() {}
+    enum CodingKeys: String, CodingKey { case id, name, summary, content, enabled, icon, source, models, files }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = c.get(.id, UUID()); name = c.get(.name, ""); summary = c.get(.summary, ""); content = c.get(.content, "")
+        enabled = c.get(.enabled, true); icon = c.get(.icon, ""); source = c.get(.source, ""); models = c.get(.models, "")
+        files = c.get(.files, [:])
+    }
+
+    /// 当前模型是否适用
+    func fits(model: String) -> Bool {
+        let ks = models.split(whereSeparator: { ",，、 \n".contains($0) }).map { $0.lowercased() }
+        return ks.isEmpty || ks.contains { model.lowercased().contains($0) }
+    }
 }
 
 struct CloudConfig: Codable, Hashable {
@@ -342,10 +366,12 @@ struct Prefs: Codable, Equatable {
     var workflows: [Workflow] = Workflow.seeds
     var scheduled: [ScheduledTask] = []
     var projects: [Project] = []
+    /// 被关掉的内置技能（按名称）
+    var disabledBuiltin: [String] = []
 
     init() {}
     enum CodingKeys: String, CodingKey {
-        case projects, maxRounds, workflows, scheduled, favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
+        case disabledBuiltin, projects, maxRounds, workflows, scheduled, favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
@@ -369,6 +395,6 @@ struct Prefs: Codable, Equatable {
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
         reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
         favModels = c.get(.favModels, []); entityLinks = c.get(.entityLinks, true); autoSearch = c.get(.autoSearch, true); canvasOutput = c.get(.canvasOutput, true)
-        maxRounds = min(max(c.get(.maxRounds, 12), 2), 50); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, []); projects = c.get(.projects, [])
+        maxRounds = min(max(c.get(.maxRounds, 12), 2), 50); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, []); projects = c.get(.projects, []); disabledBuiltin = c.get(.disabledBuiltin, [])
     }
 }
