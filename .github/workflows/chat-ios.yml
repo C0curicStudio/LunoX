@@ -68,6 +68,10 @@ jobs:
           test -n "$X"
           mv "$X" ../llama.xcframework
           cd .. && rm -rf tmp
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
       - name: Build built-in Tailscale (Go tsnet -> static lib)
         working-directory: chat/TS
         run: |
