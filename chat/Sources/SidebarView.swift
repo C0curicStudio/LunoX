@@ -93,7 +93,7 @@ struct SidebarView: View {
             }
 
             Button {
-                Haptic.tap(); close(); store.showSettings = true
+                Haptic.tap(); close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { store.showSettings = true }
             } label: {
                 Label("设置", systemImage: "gearshape")
                     .foregroundStyle(Theme.text)

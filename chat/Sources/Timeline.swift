@@ -147,15 +147,41 @@ enum ThumbCache {
 
 struct StepsCard: View {
     let steps: [TStep]
+    @State private var collapsed = false
+
+    private var running: Bool {
+        steps.contains { st in
+            switch st {
+            case .think(_, _, _, let live): return live
+            case .tool(let c): return c.result == nil
+            case .browse(let g): return g.contains { $0.result == nil }
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(steps.enumerated()), id: \.element.id) { i, st in
-                StepRow(step: st, last: i == steps.count - 1)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+            Button { Haptic.select(); withAnimation(.snappy(duration: 0.28)) { collapsed.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: running ? "gearshape.2" : "checkmark.circle")
+                        .font(.system(size: 14)).foregroundStyle(running ? Theme.accent : Theme.secondary)
+                        .symbolEffect(.pulse, isActive: running)
+                    Text(running ? "正在执行 · \(steps.count) 步" : "已执行 \(steps.count) 步")
+                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.secondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.secondary)
+                        .rotationEffect(.degrees(collapsed ? -90 : 0))
+                }
+                .padding(.bottom, collapsed ? 6 : 10).frame(minHeight: 28).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if !collapsed {
+                ForEach(Array(steps.enumerated()), id: \.element.id) { i, st in
+                    StepRow(step: st, last: i == steps.count - 1)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
         }
-        .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6)
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
         .background(Theme.surface.opacity(0.75), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
         .animation(.snappy(duration: 0.3), value: steps.count)

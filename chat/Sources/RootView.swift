@@ -5,6 +5,9 @@ struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var open = false
     @State private var drag: CGFloat = 0
+    /// 本次手势的方向：0 未定 1 横向 2 竖向（竖向滚动时侧边栏和浏览器手势都不响应）
+    @State private var axis = 0
+    @State private var showSplash = true
     private let width: CGFloat = 310
 
     private var progress: CGFloat { min(1, max(0, (open ? 1 : 0) + drag / width)) }
@@ -33,14 +36,21 @@ struct RootView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { v in
-                    // 必须明显是横向滑动才响应，竖直滚动或斜着划不会误触
-                    guard !store.showBrowser, abs(v.translation.width) > 36, abs(v.translation.width) > abs(v.translation.height) * 1.8 else { return }
+                    let w = abs(v.translation.width), h = abs(v.translation.height)
+                    // 一开始就锁定方向：明显横向才算侧边栏 / 浏览器手势，其余（滚动、斜着划）一律不管
+                    if axis == 0 { axis = (w > h * 2.4 && w > 30) ? 1 : 2 }
+                    guard axis == 1, !store.showBrowser else { return }
                     if v.translation.width < -20 { WebPrewarm.warm() }
                     drag = v.translation.width
                 }
                 .onEnded { v in
-                    guard !store.showBrowser else { return }
-                    if !open, v.translation.width < -130, abs(v.translation.width) > abs(v.translation.height) * 2.2 {
+                    let horizontal = axis == 1
+                    axis = 0
+                    guard horizontal, !store.showBrowser else {
+                        if drag != 0 { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { drag = 0 } }
+                        return
+                    }
+                    if !open, v.translation.width < -130 {
                         Haptic.confirm()
                         withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { drag = 0; store.showBrowser = true }
                         return
@@ -98,14 +108,18 @@ struct RootView: View {
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
-        .sheet(isPresented: $store.showSettings) {
-            SettingsView()
-        }
-        .sheet(item: $store.hub) { h in
-            HubSheet(hub: h)
-        }
-        .sheet(item: $store.entity) { ref in
+        // 几个弹层各挂在自己的空视图上，避免同一个视图上挂多个 sheet 时偶发的“点了不弹”
+        .background(Color.clear.sheet(isPresented: $store.showSettings) { SettingsView() })
+        .background(Color.clear.sheet(item: $store.hub) { h in HubSheet(hub: h) })
+        .background(Color.clear.sheet(item: $store.entity) { ref in
             EntitySheet(ref: ref).presentationDetents([.fraction(0.78), .large]).presentationDragIndicator(.visible)
+        })
+        .overlay {
+            if showSplash { SplashView().transition(.opacity).zIndex(10) }
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            withAnimation(.easeOut(duration: 0.35)) { showSplash = false }
         }
     }
 
@@ -114,5 +128,15 @@ struct RootView: View {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { open = v; drag = 0 }
+    }
+}
+
+/// 开屏：和系统启动画面同色，中间是 LunoX 自己的标志。
+struct SplashView: View {
+    var body: some View {
+        ZStack {
+            Theme.bg.ignoresSafeArea()
+            SparkLogo(size: 84, spinning: true, color: Theme.secondary.opacity(0.55))
+        }
     }
 }

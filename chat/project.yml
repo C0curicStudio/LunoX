@@ -47,7 +47,8 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: LunoX
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBG
         UIRequiresFullScreen: false
         UIFileSharingEnabled: true
         UIBackgroundModes: [audio]

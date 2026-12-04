@@ -17,6 +17,9 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var thumbnail: UIImage? { _ = thumbRevision; return ThumbStore.load(id) }
     var aiConversationID: UUID?
     var failed = false
+    /// 向下滚动时底栏收成药丸
+    var compactBar = false
+    @ObservationIgnored private var lastY: CGFloat = 0
     let isPrivate: Bool
 
     @ObservationIgnored weak var store: BrowserStore?
@@ -59,6 +62,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         let rc = UIRefreshControl()
         rc.addTarget(self, action: #selector(pulled), for: .valueChanged)
         w.scrollView.refreshControl = rc
+        w.scrollView.contentInset.bottom = 88
+        w.scrollView.verticalScrollIndicatorInsets.bottom = 88
 
         observers = [
             w.observe(\.estimatedProgress) { [weak self] w, _ in let v = w.estimatedProgress; Task { @MainActor in self?.progress = v } },
@@ -67,6 +72,10 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             w.observe(\.canGoBack) { [weak self] w, _ in let v = w.canGoBack; Task { @MainActor in self?.canGoBack = v } },
             w.observe(\.canGoForward) { [weak self] w, _ in let v = w.canGoForward; Task { @MainActor in self?.canGoForward = v } },
             w.observe(\.isLoading) { [weak self] w, _ in let v = w.isLoading; Task { @MainActor in self?.isLoading = v } },
+            w.scrollView.observe(\.contentOffset) { [weak self] sv, _ in
+                let y = sv.contentOffset.y, drag = sv.isDragging || sv.isDecelerating
+                Task { @MainActor in self?.scrolled(y, dragging: drag) }
+            },
             w.observe(\.hasOnlySecureContent) { [weak self] w, _ in let v = w.hasOnlySecureContent; Task { @MainActor in self?.secure = v } },
         ]
         webView = w
@@ -74,6 +83,15 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         else if let u = pendingURL { w.load(URLRequest(url: u)) }
         pendingURL = nil
         return w
+    }
+
+    private func scrolled(_ y: CGFloat, dragging: Bool) {
+        let d = y - lastY
+        lastY = y
+        guard dragging else { return }
+        if y <= 4 { if compactBar { compactBar = false } }
+        else if d > 8, y > 60 { if !compactBar { compactBar = true } }
+        else if d < -8 { if compactBar { compactBar = false } }
     }
 
     /// 释放后台标签的 WebView 以省内存，保留历史和滚动位置。

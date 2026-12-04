@@ -46,7 +46,7 @@ struct BrowserView: View {
                 if tab.url == nil && !tab.isLoading {
                     StartPageView(openSearch: { showSearch = true }, askAI: { aiPrompt = nil; showAI = true })
                 } else {
-                    WebHost(tab: tab).id(tab.id)
+                    WebHost(tab: tab).id(tab.id).ignoresSafeArea(.container, edges: .bottom)
                         .overlay(alignment: .top) {
                             if tab.isLoading && tab.progress < 1 {
                                 ProgressView(value: tab.progress).tint(Theme.text).scaleEffect(x: 1, y: 0.6)
@@ -55,12 +55,6 @@ struct BrowserView: View {
                         }
                 }
             }
-        }
-        .overlay(alignment: .topLeading) {
-            Button { store.showBrowser = false } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-                    .frame(width: 36, height: 36).glass(Circle(), interactive: true)
-            }.buttonStyle(.plain).padding(.leading, 14).padding(.top, 4)
         }
         .overlay(alignment: .top) {
             if store.isStreaming {
@@ -74,14 +68,18 @@ struct BrowserView: View {
             }
         }
         .animation(.snappy, value: store.isStreaming)
-        .overlay {
-            if browser.prefs.floatBall && !showAI && !showSearch && !showTabs { FloatingAssistant() }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
                 if showFind, let tab = browser.current { FindBar(tab: tab) { showFind = false } }
-                BrowserBar(showSearch: $showSearch, showTabs: $showTabs, showMenu: $showMenu, showAI: $showAI)
+                if browser.current?.compactBar == true && !showFind {
+                    CompactBar(showAI: $showAI) { browser.current?.compactBar = false }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    BrowserBar(showSearch: $showSearch, showTabs: $showTabs, showMenu: $showMenu, showAI: $showAI)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(.snappy(duration: 0.28), value: browser.current?.compactBar)
         }
         .sheet(isPresented: $showSearch) {
             SearchSheet(askAI: { q in showSearch = false; aiPrompt = q; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showAI = true } })
@@ -185,6 +183,38 @@ struct BrowserBar: View {
             Image(systemName: icon).font(.system(size: 18, weight: .medium))
                 .foregroundStyle(enabled ? Theme.text : Theme.secondary.opacity(0.4)).frame(width: 36, height: 36)
         }.buttonStyle(.plain).disabled(!enabled)
+    }
+}
+
+/// 向下滚动后收成一颗药丸：显示域名，点一下展开；右边保留 AI 入口。
+struct CompactBar: View {
+    @Environment(AppStore.self) private var store
+    @Environment(BrowserStore.self) private var browser
+    @Binding var showAI: Bool
+    let expand: () -> Void
+
+    var body: some View {
+        let tab = browser.current
+        HStack(spacing: 0) {
+            Button { Haptic.tap(); expand() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: tab?.secure == true ? "lock.fill" : "globe").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+                    Text(URLResolver.displayHost(tab?.url).isEmpty ? "LunoX" : URLResolver.displayHost(tab?.url))
+                        .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+                .padding(.leading, 16).padding(.trailing, browser.prefs.showAIButton ? 10 : 16).frame(height: 40).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if browser.prefs.showAIButton {
+                Button { Haptic.tap(); showAI = true } label: {
+                    SparkLogo(size: 18, spinning: store.isStreaming, color: Theme.onAccent)
+                        .frame(width: 38, height: 30).background(Theme.accent, in: Capsule())
+                        .padding(.trailing, 5).frame(height: 40).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+        .glass(Capsule(), interactive: true)
+        .frame(maxWidth: 260)
+        .padding(.bottom, 8)
     }
 }
 
@@ -546,7 +576,6 @@ struct BrowserSettingsView: View {
                 Toggle("拦截弹窗", isOn: $browser.prefs.blockPopups)
                 Toggle("启动时恢复标签页", isOn: $browser.prefs.restoreTabs)
                 Toggle("记录浏览历史", isOn: $browser.prefs.saveHistory)
-                Toggle("悬浮球（点开小窗，和 AI 快速对话）", isOn: $browser.prefs.floatBall)
                 Toggle("底栏显示 AI 按钮", isOn: $browser.prefs.showAIButton)
             } footer: { Text("页面完全由手机直连网站，不经过任何中转；拦截选项需要重新打开标签页后生效。") }
             Section {
