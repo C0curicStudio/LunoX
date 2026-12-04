@@ -9,6 +9,8 @@ final class ToolRouter: @unchecked Sendable {
     private struct Rule { let label: String; let names: [String]; let pattern: String }
 
     private static let rules: [Rule] = [
+        Rule(label: "联网搜索", names: ["web_search", "fetch_url"], pattern: "搜|查|最新|新闻|近期|今天|今日|昨天|明天|目前|价格|股价|多少钱|官网|网址|http|www|发布|排名|比分|汇率|报道|资料|2025|2026"),
+        Rule(label: "记忆", names: ["remember", "recall_memory"], pattern: "记住|记得|别忘|以后|我的|我是|偏好|之前|上次|记忆"),
         Rule(label: "日历", names: ["calendar_list_events", "calendar_add_event"], pattern: "日历|日程|会议|行程|安排|calendar"),
         Rule(label: "提醒与通知", names: ["reminders_list", "reminders_add", "schedule_notification"], pattern: "提醒|待办|通知|闹钟|提示我|remind|todo"),
         Rule(label: "位置与天气", names: ["get_location", "geocode", "get_weather"], pattern: "位置|在哪|附近|地图|天气|气温|下雨|温度|定位|路线|多远|导航|地址"),
@@ -33,6 +35,7 @@ final class ToolRouter: @unchecked Sendable {
         Rule(label: "插件", names: ["plugin_store"], pattern: "插件|技能|安装|连接器|mcp|skill|github|扩展"),
     ]
 
+    private static let coreWhenLong = ["web_search", "fetch_url", "load_skill"]
     private static let caps: [String: Int] = ["web_search": 3, "fetch_url": 3]
 
     private let lock = NSLock()
@@ -42,13 +45,14 @@ final class ToolRouter: @unchecked Sendable {
     private var counts: [String: Int] = [:]
     private var meta: ToolDef?
 
-    static func make(tools: [ToolDef], text: String, used: Set<String>, hasImage: Bool, browserOpen: Bool, forceAll: Bool) -> ToolRouter {
+    static func make(tools: [ToolDef], text: String, used: Set<String>, hasImage: Bool, browserOpen: Bool, skillNames: [String], forceAll: Bool) -> ToolRouter {
         let r = ToolRouter()
-        r.setup(tools: tools, text: text.lowercased(), used: used, hasImage: hasImage, browserOpen: browserOpen, forceAll: forceAll)
+        r.setup(tools: tools, text: text.lowercased(), used: used, hasImage: hasImage, browserOpen: browserOpen, skillNames: skillNames.map { $0.lowercased() }, forceAll: forceAll)
         return r
     }
 
-    private func setup(tools: [ToolDef], text: String, used: Set<String>, hasImage: Bool, browserOpen: Bool, forceAll: Bool) {
+    private func setup(tools: [ToolDef], text: String, used: Set<String>, hasImage: Bool, browserOpen: Bool, skillNames: [String], forceAll: Bool) {
+        let long = text.count > 40
         // 限制搜索 / 读网页次数
         var list = tools.map { t -> ToolDef in
             guard let cap = Self.caps[t.name] else { return t }
@@ -65,8 +69,15 @@ final class ToolRouter: @unchecked Sendable {
         var act = Set<String>()
         var hid: [(String, [String])] = []
 
+        // 技能：提到技能名或“技能”，或问题比较长时才带 load_skill
+        if present.contains("load_skill") {
+            claimed.insert("load_skill")
+            if forceAll || long || used.contains("load_skill") || text.contains("技能") || text.contains("skill") || skillNames.contains(where: { text.contains($0) }) {
+                act.insert("load_skill")
+            } else { hid.append(("技能", ["load_skill"])) }
+        }
         for rule in Self.rules {
-            let names = rule.names.filter { present.contains($0) }
+            let names = rule.names.filter { present.contains($0) && !claimed.contains($0) }
             guard !names.isEmpty else { continue }
             claimed.formUnion(names)
             let hit = forceAll
@@ -74,6 +85,7 @@ final class ToolRouter: @unchecked Sendable {
                 || !used.isDisjoint(with: names)
                 || (rule.label == "图片识别" && hasImage)
                 || (rule.label == "浏览器操作" && browserOpen)
+                || (long && Self.coreWhenLong.contains { names.contains($0) })
             if hit { act.formUnion(names) } else { hid.append((rule.label, names)) }
         }
 
@@ -83,7 +95,7 @@ final class ToolRouter: @unchecked Sendable {
         for (g, ts) in groups.sorted(by: { $0.key < $1.key }) {
             let names = ts.map(\.name)
             claimed.formUnion(names)
-            let hit = forceAll || mcp.count <= 8 || text.contains(g.lowercased()) || !used.isDisjoint(with: names)
+            let hit = forceAll || (mcp.count <= 8 && long) || text.contains(g.lowercased()) || !used.isDisjoint(with: names)
             if hit { act.formUnion(names) } else { hid.append((g, names)) }
         }
         // 没归类的（以后新增的工具）一律带上
@@ -91,7 +103,8 @@ final class ToolRouter: @unchecked Sendable {
 
         active = act; hidden = hid
 
-        if !hid.isEmpty {
+        // 简单问题（没有任何工具被选中）：什么工具都不带，直接回答，也不留“启用工具”入口
+        if !act.isEmpty && !hid.isEmpty {
             let me = self
             meta = ToolDef(
                 name: "enable_tools",
@@ -133,6 +146,7 @@ final class ToolRouter: @unchecked Sendable {
     /// 本轮要发给模型的工具说明（每一轮重新取，启用后立刻生效）
     func schemas() -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
+        guard !active.isEmpty else { return [] }
         var out = allTools.filter { active.contains($0.name) }.map(\.schema)
         if !hidden.isEmpty, let m = meta {
             var s = m.schema

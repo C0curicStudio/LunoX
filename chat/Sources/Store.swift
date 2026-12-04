@@ -625,7 +625,7 @@ final class AppStore {
                 let userText = conv.messages.filter { $0.role == .user && !$0.hidden }.suffix(2).map(\.text).joined(separator: " ")
                 let used = Set(conv.messages.flatMap { $0.toolCalls.map(\.name) })
                 let hasImg = conv.messages.last(where: { $0.role == .user })?.attachments.contains { $0.kind == .image } ?? false
-                let r = ToolRouter.make(tools: built, text: userText, used: used, hasImage: hasImg, browserOpen: browserOpen, forceAll: !smart)
+                let r = ToolRouter.make(tools: built, text: userText, used: used, hasImage: hasImg, browserOpen: browserOpen, skillNames: ctx.skills.map(\.name), forceAll: !smart)
                 router = r
                 toolDefs = r.allTools
             }
