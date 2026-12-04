@@ -28,7 +28,7 @@ struct Workflow: Codable, Identifiable, Hashable {
     }
 
     func prompt(input: String) -> String {
-        var s = "请按下面的工作流完成任务。开始前先调用 update_plan 把步骤列成任务清单，每做完一步就更新状态；需要查资料时用 web_search / fetch_url，互不依赖的资料可以用 delegate 并行收集。\n\n工作流：\(name)\n"
+        var s = "请按下面的工作流完成任务（任务清单已经列好，做完一步就用 update_plan 更新状态）。\n\n工作流：\(name)\n"
         for (i, t) in stepList.enumerated() { s += "\(i + 1). \(t)\n" }
         let x = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if !x.isEmpty { s += "\n用户输入：\(x)\n" }
@@ -241,42 +241,46 @@ enum AgentTools {
                 }))
         }
 
-        if let add = ctx.addTask, ctx.prefs.toolSchedule {
+        if let ops = ctx.ops {
             out.append(ToolDef(
-                name: "create_scheduled_task",
-                schema: ["name": "create_scheduled_task",
-                         "description": "创建定时任务：到点后 App 会自动新开一个对话，让 AI 按 prompt 执行。需要用户打开 App 时才会运行（到点会推送通知提醒）。",
+                name: "run_workflow",
+                schema: ["name": "run_workflow",
+                         "description": "拉起用户保存的工作流模板：会在新对话里自动开始执行（带任务清单），在后台运行。不传 name 时列出可用工作流。",
                          "parameters": ["type": "object",
-                                        "properties": ["title": ["type": "string"],
-                                                       "prompt": ["type": "string", "description": "到点要执行的完整指令"],
-                                                       "repeat": ["type": "string", "enum": ["once", "daily", "weekly"]],
-                                                       "time": ["type": "string", "description": "HH:mm，如 08:30"],
-                                                       "weekday": ["type": "number", "description": "weekly 时用：1 周日 … 7 周六"],
-                                                       "date": ["type": "string", "description": "once 时用：yyyy-MM-dd"]],
-                                        "required": ["title", "prompt", "repeat", "time"]]],
+                                        "properties": ["name": ["type": "string", "description": "工作流名称（不传则列出全部）"],
+                                                       "input": ["type": "string", "description": "工作流需要的输入，如主题、链接"]]]],
                 run: { args in
                     let a = obj(args)
-                    var t = ScheduledTask()
-                    t.title = (a["title"] as? String) ?? "任务"
-                    t.prompt = (a["prompt"] as? String) ?? ""
-                    let hm = ((a["time"] as? String) ?? "08:00").split(separator: ":").compactMap { Int($0) }
-                    if hm.count >= 2 { t.hour = min(max(hm[0], 0), 23); t.minute = min(max(hm[1], 0), 59) }
-                    switch (a["repeat"] as? String) ?? "daily" {
-                    case "once":
-                        t.repeatKind = 0
-                        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
-                        let ds = (a["date"] as? String) ?? ""
-                        guard let d = f.date(from: "\(ds) \(String(format: "%02d:%02d", t.hour, t.minute))"), d > Date() else { return ("once 需要将来的 date（yyyy-MM-dd）", true) }
-                        t.once = d
-                    case "weekly":
-                        t.repeatKind = 2
-                        t.weekday = min(max(Int((a["weekday"] as? Double) ?? 2), 1), 7)
-                    default: t.repeatKind = 1
-                    }
-                    guard !t.prompt.isEmpty else { return ("prompt 不能为空", true) }
-                    await add(t)
-                    return ("已创建定时任务：\(t.title)（\(t.scheduleText)）", false)
+                    let n = (a["name"] as? String) ?? ""
+                    if n.isEmpty { return (await ops.workflows(), false) }
+                    return await ops.runWorkflow(name: n, input: (a["input"] as? String) ?? "")
                 }))
+            if ctx.prefs.toolSchedule {
+                out.append(ToolDef(
+                    name: "scheduled_tasks",
+                    schema: ["name": "scheduled_tasks",
+                             "description": "管理定时任务：到点 App 会自动新开对话执行 prompt（需要用户打开 App 时才会运行，到点会推送通知）。action：list / create / update / delete / enable / disable / run（立即执行一次）。",
+                             "parameters": ["type": "object",
+                                            "properties": ["action": ["type": "string", "enum": ["list", "create", "update", "delete", "enable", "disable", "run"]],
+                                                           "id": ["type": "string", "description": "任务 id（list 返回的前 8 位）或标题关键词"],
+                                                           "title": ["type": "string"], "new_title": ["type": "string", "description": "update 时的新标题"],
+                                                           "prompt": ["type": "string", "description": "到点要执行的完整指令"],
+                                                           "repeat": ["type": "string", "enum": ["once", "daily", "weekly"]],
+                                                           "time": ["type": "string", "description": "HH:mm，如 08:30"],
+                                                           "weekday": ["type": "number", "description": "weekly：1 周日 … 7 周六"],
+                                                           "date": ["type": "string", "description": "once：yyyy-MM-dd"]],
+                                            "required": ["action"]]],
+                    run: { args in await ops.tasks(obj(args)) }))
+            }
+            out.append(ToolDef(
+                name: "projects",
+                schema: ["name": "projects",
+                         "description": "管理“项目”（把相关聊天归在一起并共享指令）。action：list / create（name、instructions）/ add_current_chat（把当前聊天加入 name 项目）/ delete。",
+                         "parameters": ["type": "object",
+                                        "properties": ["action": ["type": "string", "enum": ["list", "create", "add_current_chat", "delete"]],
+                                                       "name": ["type": "string"], "instructions": ["type": "string"]],
+                                        "required": ["action"]]],
+                run: { args in await ops.projects(obj(args)) }))
         }
         return out
     }

@@ -37,7 +37,9 @@ enum ToolMeta {
         "schedule_task": .init(title: "定时任务", icon: "clock.badge"),
         "update_plan": .init(title: "任务清单", icon: "checklist"),
         "delegate": .init(title: "并行子任务", icon: "square.stack.3d.up"),
-        "create_scheduled_task": .init(title: "创建定时任务", icon: "clock.badge.checkmark"),
+        "scheduled_tasks": .init(title: "定时任务", icon: "clock.badge.checkmark"),
+        "run_workflow": .init(title: "运行工作流", icon: "list.bullet.clipboard"),
+        "projects": .init(title: "项目", icon: "folder"),
     ]
 
     static func info(_ name: String) -> Info { table[name] ?? Info(title: name, icon: "wrench.and.screwdriver") }
@@ -46,7 +48,7 @@ enum ToolMeta {
     static let catalog: [String] = [
         "get_current_time", "web_search", "fetch_url", "browser", "browse_page", "open_url", "clipboard_read", "clipboard_write",
         "calendar_list_events", "calendar_add_event", "reminders_list", "reminders_add", "get_location", "geocode", "get_weather",
-        "ocr_image", "classify_image", "text_analyze", "health_summary", "device_info", "schedule_notification", "create_scheduled_task", "update_plan", "delegate",
+        "ocr_image", "classify_image", "text_analyze", "health_summary", "device_info", "schedule_notification", "scheduled_tasks", "run_workflow", "projects", "update_plan", "delegate",
         "bluetooth_scan", "nfc_read", "home_list", "home_set_power", "remember",
     ]
 

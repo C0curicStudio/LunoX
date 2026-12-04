@@ -15,7 +15,7 @@ private final class Once: @unchecked Sendable { var used = false }
 
 extension AppStore {
     static let sensitiveTools: Set<String> = ["run_shell", "calendar_add_event", "reminders_add", "clipboard_write",
-                                              "schedule_notification", "schedule_task", "create_scheduled_task", "home_set_power", "open_url"]
+                                              "schedule_notification", "schedule_task", "scheduled_tasks", "run_workflow", "home_set_power", "open_url"]
 
     func authorize(_ tc: ToolCall) async -> Bool {
         guard prefs.askBeforeRun, Self.sensitiveTools.contains(tc.name), !alwaysAllow.contains(tc.name), !voiceMode else { return true }

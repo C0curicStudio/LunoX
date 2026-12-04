@@ -52,7 +52,7 @@ struct ToolContext: @unchecked Sendable {
     var agent: BrowserAgent? = nil
     var setPlan: (@Sendable ([PlanItem]) async -> Void)? = nil
     var delegate: (@Sendable ([String]) async -> String)? = nil
-    var addTask: (@Sendable (ScheduledTask) async -> Void)? = nil
+    var ops: AgentOps? = nil
 }
 
 struct ToolDef: @unchecked Sendable {

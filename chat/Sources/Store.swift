@@ -566,7 +566,7 @@ final class AppStore {
         var ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
         ctx.setPlan = { [weak self] items in await MainActor.run { self?.mutate(id) { $0.plan = items }; self?.save() } }
         ctx.delegate = delegateFn
-        ctx.addTask = { [weak self] t in await MainActor.run { self?.addScheduled(t) } }
+        ctx.ops = AgentOps(store: self, chatID: id)
         let lastUser = conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = prefs.autoSearch && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
         let useTools = (toolsEnabled || showBrowser) && local == nil
@@ -609,7 +609,6 @@ final class AppStore {
             if useTools {
                 let ready = useSandbox
                 toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
-                system += (system.isEmpty ? "" : "\n\n") + "复杂任务（3 步以上）开始前，先调用 update_plan 列出任务清单，每完成一步再调用一次更新状态；互不依赖的调研类子任务可用 delegate 并行完成。简单问题不要用。"
                 if ready {
                     system += (system.isEmpty ? "" : "\n\n") + "你可以用 run_shell 工具在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行命令；需要软件时先用 apk add 安装。命令输出可能被截断，必要时重定向到文件再分段查看。"
                 }
