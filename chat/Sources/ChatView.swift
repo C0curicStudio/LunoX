@@ -427,7 +427,7 @@ struct ChatView: View {
                     Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(Theme.secondary)
                     Text(m.text.isEmpty ? "（附件）" : m.text).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(1)
                     Spacer(minLength: 0)
-                    Button { withAnimation(.snappy) { store.dropQueued(m.id) } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondary) }.buttonStyle(.plain)
+                    Button { withAnimation(.snappy) { store.dropQueued(m.id) } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondary).frame(width: 36, height: 32).contentShape(Rectangle()) }.buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12).padding(.top, 6)
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -443,7 +443,7 @@ struct ChatView: View {
                     RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent.opacity(0.6)).frame(width: 3)
                     Text(q).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(3)
                     Spacer(minLength: 0)
-                    Button { withAnimation(.snappy) { store.quote = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondary) }.buttonStyle(.plain)
+                    Button { withAnimation(.snappy) { store.quote = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondary).frame(width: 36, height: 32).contentShape(Rectangle()) }.buttonStyle(.plain)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12).padding(.top, 8)

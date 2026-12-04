@@ -71,21 +71,36 @@
   function ensureCursor() {
     if (cursor) return cursor;
     cursor = document.createElement('div');
-    cursor.style.cssText = 'position:fixed;z-index:2147483647;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(255,255,255,.95);box-shadow:0 0 0 2px #000,0 4px 14px rgba(0,0,0,.35);pointer-events:none;transition:left .28s ease,top .28s ease,transform .15s;left:50%;top:50%';
+    cursor.style.cssText = 'position:fixed;z-index:2147483647;width:0;height:0;pointer-events:none;transition:left .5s cubic-bezier(.22,.8,.3,1),top .5s cubic-bezier(.22,.8,.3,1);left:62%;top:58%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.38))';
+    cursor.innerHTML = '<svg id="lunoArrow" width="26" height="26" viewBox="0 0 24 24" style="position:absolute;left:-3px;top:-2px;transition:transform .12s;transform-origin:4px 2px"><path d="M4 2l15 8.5-6.6 1.9L9.6 19z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>' +
+      '<div style="position:absolute;left:16px;top:22px;white-space:nowrap;padding:2px 8px;border-radius:99px;background:#111;color:#fff;font:600 11px -apple-system,system-ui,sans-serif">LunoX</div>';
     document.documentElement.appendChild(cursor);
     return cursor;
   }
+  function press() {
+    var c = ensureCursor(), ar = c.firstChild;
+    if (ar && ar.style) { ar.style.transform = 'scale(.8)'; setTimeout(function () { ar.style.transform = 'scale(1)'; }, 140); }
+    var r = c.getBoundingClientRect();
+    var ring = document.createElement('div');
+    ring.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid #111;box-shadow:0 0 0 2px #fff;left:' + r.left + 'px;top:' + r.top + 'px;transition:transform .5s ease-out,opacity .5s ease-out;transform:scale(.6);opacity:1';
+    document.documentElement.appendChild(ring);
+    requestAnimationFrame(function () { ring.style.transform = 'scale(3.2)'; ring.style.opacity = 0; });
+    setTimeout(function () { ring.remove(); }, 650);
+  }
+  function moveToPoint(x, y) {
+    var c = ensureCursor();
+    c.style.left = x + 'px'; c.style.top = y + 'px';
+    return new Promise(function (res) { setTimeout(res, 520); });
+  }
   function moveTo(el) {
     var r = el.getBoundingClientRect();
-    var c = ensureCursor();
-    c.style.left = (r.left + r.width / 2) + 'px';
-    c.style.top = (r.top + Math.min(r.height / 2, 40)) + 'px';
+    var p = moveToPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 40));
     var ring = document.createElement('div');
-    ring.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border-radius:8px;border:2px solid #000;box-shadow:0 0 0 2px #fff,0 0 18px rgba(0,0,0,.4);transition:opacity .5s;left:' + (r.left - 3) + 'px;top:' + (r.top - 3) + 'px;width:' + (r.width + 6) + 'px;height:' + (r.height + 6) + 'px';
+    ring.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border-radius:8px;border:2px solid #111;box-shadow:0 0 0 2px #fff,0 0 18px rgba(0,0,0,.4);transition:opacity .5s;left:' + (r.left - 3) + 'px;top:' + (r.top - 3) + 'px;width:' + (r.width + 6) + 'px;height:' + (r.height + 6) + 'px';
     document.documentElement.appendChild(ring);
-    setTimeout(function () { ring.style.opacity = 0; }, 450);
-    setTimeout(function () { ring.remove(); }, 1000);
-    return new Promise(function (res) { setTimeout(res, 300); });
+    setTimeout(function () { ring.style.opacity = 0; }, 700);
+    setTimeout(function () { ring.remove(); }, 1200);
+    return p;
   }
   function fire(el, type, init) {
     var Ctor = type.indexOf('pointer') === 0 && window.PointerEvent ? PointerEvent : MouseEvent;
@@ -97,6 +112,7 @@
     if (!el) return '错误：元素 ' + id + ' 已失效，请先重新读取页面（page_read）。';
     el.scrollIntoView({ block: 'center', inline: 'center' });
     await moveTo(el);
+    press();
     if (el.tagName === 'A' && el.target === '_blank') el.target = '_self';
     var r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     var o = { clientX: x, clientY: y, button: 0 };
@@ -112,6 +128,7 @@
     if (!el) return '错误：元素 ' + id + ' 已失效，请先重新读取页面（page_read）。';
     el.scrollIntoView({ block: 'center' });
     await moveTo(el);
+    press();
     el.focus();
     if (el.isContentEditable) {
       document.execCommand('selectAll', false, null);
@@ -146,6 +163,7 @@
   };
 
   A.scroll = function (dir, amount) {
+    moveToPoint(innerWidth * 0.7, innerHeight * (dir === 'up' || dir === 'top' ? 0.35 : 0.65));
     var h = innerHeight, d = amount || Math.round(h * 0.8);
     if (dir === 'top') scrollTo(0, 0);
     else if (dir === 'bottom') scrollTo(0, document.documentElement.scrollHeight);
@@ -166,6 +184,7 @@
   };
 
   A.setActive = function (on) {
+    if (on) ensureCursor();
     if (on && !glow) {
       glow = document.createElement('div');
       glow.style.cssText = 'position:fixed;inset:0;z-index:2147483645;pointer-events:none;box-shadow:inset 0 0 0 3px rgba(255,255,255,.9),inset 0 0 28px 6px rgba(120,120,120,.55);animation:lunoPulse 1.6s ease-in-out infinite';

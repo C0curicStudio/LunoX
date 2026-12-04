@@ -33,13 +33,14 @@ struct RootView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { v in
-                    guard !store.showBrowser, abs(v.translation.width) > abs(v.translation.height) else { return }
+                    // 必须明显是横向滑动才响应，竖直滚动或斜着划不会误触
+                    guard !store.showBrowser, abs(v.translation.width) > 36, abs(v.translation.width) > abs(v.translation.height) * 1.8 else { return }
                     if v.translation.width < -20 { WebPrewarm.warm() }
                     drag = v.translation.width
                 }
                 .onEnded { v in
                     guard !store.showBrowser else { return }
-                    if !open, v.translation.width < -90, abs(v.translation.width) > abs(v.translation.height) * 1.4 {
+                    if !open, v.translation.width < -130, abs(v.translation.width) > abs(v.translation.height) * 2.2 {
                         Haptic.confirm()
                         withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { drag = 0; store.showBrowser = true }
                         return
@@ -89,7 +90,7 @@ struct RootView: View {
                     .transition(.move(edge: .trailing))
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 30).onEnded { v in
-                            if v.translation.width > 90, abs(v.translation.width) > abs(v.translation.height) * 1.4 {
+                            if v.translation.width > 120, abs(v.translation.width) > abs(v.translation.height) * 2.2 {
                                 Haptic.confirm()
                                 withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = false }
                             }

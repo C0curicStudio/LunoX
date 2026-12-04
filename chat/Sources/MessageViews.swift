@@ -591,7 +591,7 @@ struct TurnView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 0) {
             if !target.versions.isEmpty {
                 HStack(spacing: 6) {
                     Button { Haptic.select(); store.rotateVersion(target.id, forward: false) } label: { Image(systemName: "chevron.left") }
@@ -618,10 +618,11 @@ struct TurnView: View {
                 }
                 Divider()
                 Button(role: .destructive) { store.deleteOne(target.id) } label: { Label("删除此条", systemImage: "trash") }
-            } label: { Image(systemName: "ellipsis") }
+            } label: { Image(systemName: "ellipsis").frame(minWidth: 40, minHeight: 36).contentShape(Rectangle()) }
         }
         .font(.system(size: 15))
         .foregroundStyle(Theme.secondary)
-        .buttonStyle(PressStyle(scale: 0.85))
+        .buttonStyle(IconBtnStyle())
+        .padding(.leading, -10)
     }
 }

@@ -35,6 +35,18 @@ enum Haptic {
 }
 
 /// 按下缩放的按钮样式：给图标按钮一点手感。
+/// 小图标按钮：保证至少 40×36 的可点区域，避免点不到
+struct IconBtnStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minWidth: 40, minHeight: 36)
+            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed ? 0.85 : 1)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
 struct PressStyle: ButtonStyle {
     var scale: CGFloat = 0.88
     func makeBody(configuration: Configuration) -> some View {
