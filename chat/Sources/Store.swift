@@ -66,8 +66,10 @@ final class AppStore {
     var entity: EntityRef?
     var showTools = false
     /// 侧边栏里的独立功能页
-    enum Hub: String, Identifiable { case schedule, workflows, connectors, library; var id: String { rawValue } }
+    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects; var id: String { rawValue } }
     var hub: Hub?
+    /// 下一个新对话要归入的项目
+    var newProjectID: UUID?
     var showMiniMap = false
     @ObservationIgnored var alwaysAllow = Set<String>()
     @ObservationIgnored private var saveWork: Task<Void, Never>?
@@ -287,6 +289,7 @@ final class AppStore {
     }
 
     func newChat() {
+        newProjectID = nil
         currentID = nil; errorText = nil; save()
     }
 
@@ -356,7 +359,8 @@ final class AppStore {
             return
         }
         if current == nil {
-            let c = Conversation()
+            var c = Conversation()
+            c.projectID = newProjectID; newProjectID = nil
             conversations.insert(c, at: 0)
             currentID = c.id
         }
@@ -516,12 +520,18 @@ final class AppStore {
         let activeAgent: BrowserAgent? = agentOn ? agent : nil
         let browserOpen = showBrowser
         let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
-        let basePrompt = (preset?.prompt ?? "") + worldBookPrompt(conv.messages) + extraSystem(tools: useToolsEarly)
+        var basePrompt = (preset?.prompt ?? "")
+        basePrompt += worldBookPrompt(conv.messages)
+        basePrompt += extraSystem(tools: useToolsEarly)
+        if let pid = conv.projectID, let proj = prefs.projects.first(where: { $0.id == pid }), !proj.instructions.isEmpty {
+            basePrompt += "\n\n[项目指令：\(proj.name)]\n" + proj.instructions
+        }
         let lastImg = conv.messages.last(where: { $0.role == .user })?.attachments.first(where: { $0.kind == .image }).flatMap { Attachments.imageData($0) }
         let cfg = searchConfig
-        let delegateFn: (@Sendable ([String]) async -> String)? = (remote != nil && remoteModel != nil) ? { [remote, remoteModel] list in
-            await SubAgent.runAll(provider: remote!, model: remoteModel!, search: cfg, gp: gp, tasks: list)
-        } : nil
+        var delegateFn: (@Sendable ([String]) async -> String)?
+        if let rp = remote, let rm = remoteModel {
+            delegateFn = { list in await SubAgent.runAll(provider: rp, model: rm, search: cfg, gp: gp, tasks: list) }
+        }
         var ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
         ctx.setPlan = { [weak self] items in await MainActor.run { self?.mutate(id) { $0.plan = items }; self?.save() } }
         ctx.delegate = delegateFn

@@ -124,14 +124,8 @@ struct SidebarView: View {
     private var navRows: some View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
-            nav("paintpalette", "图像", store.imageMode ? "已开启" : nil) {
-                store.imageMode = true; store.newChat(); close()
-            }
             nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
-            nav("list.bullet.clipboard", "工作流", nil) { close(); store.hub = .workflows }
-            nav("puzzlepiece.extension", "连接器", store.mcpServers.isEmpty ? nil : "\(store.mcpServers.filter { $0.enabled }.count)") { close(); store.hub = .connectors }
-            nav("books.vertical", "资料库", nil) { close(); store.hub = .library }
-            nav("safari", "探索", nil) { close(); store.showBrowser = true }
+            nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }
     }
@@ -180,6 +174,14 @@ struct SidebarView: View {
             Button { renameText = c.title; renameTarget = c.id } label: { Label("重命名", systemImage: "pencil") }
             Button { store.togglePin(c.id) } label: { Label(c.pinned ? "取消置顶" : "置顶", systemImage: "pin") }
             Button { tagText = c.tag; tagTarget = c.id } label: { Label("设置标签", systemImage: "tag") }
+            if !store.prefs.projects.isEmpty {
+                Menu {
+                    ForEach(store.prefs.projects) { p in
+                        Button { store.mutate(c.id) { $0.projectID = p.id }; store.save() } label: { Label(p.name.isEmpty ? "未命名项目" : p.name, systemImage: c.projectID == p.id ? "checkmark" : "folder") }
+                    }
+                    if c.projectID != nil { Button(role: .destructive) { store.mutate(c.id) { $0.projectID = nil }; store.save() } label: { Label("移出项目", systemImage: "minus.circle") } }
+                } label: { Label("加入项目", systemImage: "folder.badge.plus") }
+            }
             ShareLink(item: store.markdown(c)) { Label("导出为 Markdown", systemImage: "square.and.arrow.up") }
             Button(role: .destructive) { Haptic.warning(); withAnimation(.snappy) { store.delete(c.id) } } label: { Label("删除", systemImage: "trash") }
         }

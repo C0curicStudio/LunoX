@@ -138,6 +138,12 @@ struct ProviderEditView: View {
                     TextField("绘图模型（可选，如 dall-e-3）", text: $draft.imageModel)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Toggle("显示 token 用量", isOn: $draft.showUsage)
+                    TextField("账户余额：系统访问令牌（中转站，可选）", text: $draft.accountToken)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !draft.accountToken.isEmpty {
+                        TextField("用户 ID（站点个人设置里可见）", text: $draft.accountUserID)
+                            .keyboardType(.numberPad)
+                    }
                 }
             }
             }

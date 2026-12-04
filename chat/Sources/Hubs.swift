@@ -62,7 +62,7 @@ struct HubSheet: View {
                 case .schedule: ScheduleHub()
                 case .workflows: WorkflowsHub()
                 case .connectors: ConnectorsHub()
-                case .library: LibraryHub()
+                case .projects: ProjectsHub()
                 }
             }
             .toolbar {
@@ -365,6 +365,31 @@ struct WorkflowEditor: View {
 
 // MARK: 连接器（MCP）
 
+private struct ConnectorRow: View {
+    let s: MCPServer
+    let status: (count: Int, error: String?)?
+
+    private var needsLogin: Bool { (status?.error ?? "").contains("401") && s.oauthToken == nil }
+
+    private var subtitle: String {
+        guard let st = status else { return SiteLogo.domain(of: s.url) }
+        if st.error == nil { return "\(st.count) 个工具" + (s.oauthToken != nil ? " · 已登录" : "") }
+        return needsLogin ? "需要登录账号" : "连接失败"
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SiteLogo(domain: s.logo ?? SiteLogo.domain(of: s.url), size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.name.isEmpty ? "未命名" : s.name).foregroundStyle(Theme.text)
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(needsLogin ? Color.orange : Theme.secondary).lineLimit(1)
+            }
+            Spacer()
+            if !s.enabled { Text("已停用").font(.system(size: 12)).foregroundStyle(Theme.secondary) }
+        }
+    }
+}
+
 struct ConnectorsHub: View {
     @Environment(AppStore.self) private var store
     @State private var status: [UUID: (count: Int, error: String?)] = [:]
@@ -372,65 +397,38 @@ struct ConnectorsHub: View {
     @State private var tokenFor: MCPCatalogEntry?
     @State private var showImport = false
     @State private var newServer: UUID?
+    @State private var loginError: String?
 
     var body: some View {
         @Bindable var store = store
         List {
-            hubHeader("连接器", "用 MCP 把外部服务接给 AI：文档、搜索、代码仓库、地图等。工具会自动汇总，模型按需调用。")
+            hubHeader("连接器", "连接一个平台，登录一次账号，AI 就能替你查资料、管任务。工具自动汇总，按需调用。")
             Section {
                 Toggle("启用工具调用", isOn: $store.toolsEnabled)
             } footer: { Text("总开关。关闭后模型不会调用任何连接器、浏览器或手机工具。") }
 
-            Section("我的连接器") {
-                if store.mcpServers.isEmpty {
-                    Text("还没有连接器，从下面的热门列表一键添加。").font(.system(size: 14)).foregroundStyle(Theme.secondary)
-                }
-                ForEach($store.mcpServers) { $s in
-                    NavigationLink {
-                        ConnectorDetail(server: $s)
-                    } label: {
-                        HStack(spacing: 10) {
-                            Circle().fill(dot(s)).frame(width: 9, height: 9)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.name.isEmpty ? "未命名" : s.name).foregroundStyle(Theme.text)
-                                Text(sub(s)).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
-                            }
-                            Spacer()
-                            if !s.enabled { Text("已停用").font(.system(size: 12)).foregroundStyle(Theme.secondary) }
+            if !store.mcpServers.isEmpty {
+                Section("已连接") {
+                    ForEach($store.mcpServers) { $s in
+                        NavigationLink {
+                            ConnectorDetail(server: $s, onChange: { Task { await refresh(force: true) } })
+                        } label: {
+                            ConnectorRow(s: s, status: status[s.id])
                         }
+                        .listRowBackground(Theme.surface)
                     }
-                    .listRowBackground(Theme.surface)
+                    .onDelete { store.mcpServers.remove(atOffsets: $0) }
                 }
-                .onDelete { store.mcpServers.remove(atOffsets: $0) }
             }
 
-            Section("热门连接器") {
+            Section("添加连接器") {
                 ForEach(MCPCatalogEntry.all) { e in
-                    let added = store.mcpServers.contains { $0.name == e.name }
-                    HStack(spacing: 12) {
-                        Image(systemName: e.icon).font(.system(size: 17)).foregroundStyle(Theme.accent).frame(width: 26)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(e.name).foregroundStyle(Theme.text)
-                            Text(e.summary).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(2)
-                        }
-                        Spacer()
-                        if added {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
-                        } else {
-                            Button {
-                                Haptic.select()
-                                if e.tokenHint != nil { tokenFor = e } else { add(e.make(token: "")) }
-                            } label: {
-                                Image(systemName: "plus.circle.fill").font(.system(size: 24)).foregroundStyle(Theme.accent)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    .listRowBackground(Theme.surface)
+                    catalogRow(e)
                 }
-            } footer: { Text("Notion、Sentry 等需要网页授权（OAuth）的服务暂不支持；可以在下面用令牌方式手动添加。") }
+            }
 
             Section {
-                Button { let s = MCPServer(); store.mcpServers.append(s); newServer = s.id } label: { Label("手动添加", systemImage: "plus") }
+                Button { let s = MCPServer(); store.mcpServers.append(s); newServer = s.id } label: { Label("自定义连接器（填地址）", systemImage: "plus") }
                     .listRowBackground(Theme.surface)
                 Button { showImport = true } label: { Label("从 JSON 配置导入", systemImage: "square.and.arrow.down") }
                     .listRowBackground(Theme.surface)
@@ -448,35 +446,65 @@ struct ConnectorsHub: View {
         .task { await refresh(force: false) }
         .onChange(of: store.mcpServers) { _, _ in store.save() }
         .sheet(item: $tokenFor) { e in
-            TokenSheet(entry: e) { token in add(e.make(token: token)) }
+            TokenSheet(entry: e) { token in add(e.make(token: token), login: false) }
                 .presentationDetents([.height(300)])
         }
         .sheet(isPresented: $showImport) {
-            ImportSheet { servers in
-                for s in servers { add(s) }
-            }
+            ImportSheet { servers in for s in servers { add(s, login: false) } }
         }
         .navigationDestination(item: $newServer) { id in
-            if let i = store.mcpServers.firstIndex(where: { $0.id == id }) { ConnectorDetail(server: $store.mcpServers[i]) }
+            if let i = store.mcpServers.firstIndex(where: { $0.id == id }) {
+                ConnectorDetail(server: $store.mcpServers[i], onChange: { Task { await refresh(force: true) } })
+            }
         }
+        .alert("登录失败", isPresented: Binding(get: { loginError != nil }, set: { if !$0 { loginError = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: { Text(loginError ?? "") }
     }
 
-    private func dot(_ s: MCPServer) -> Color {
-        guard s.enabled else { return .gray.opacity(0.5) }
-        guard let st = status[s.id] else { return .gray.opacity(0.5) }
-        return st.error == nil ? .green : .orange
+    private func catalogRow(_ e: MCPCatalogEntry) -> some View {
+        let added = store.mcpServers.contains { $0.name == e.name }
+        return HStack(spacing: 12) {
+            SiteLogo(domain: e.domain, size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(e.name).foregroundStyle(Theme.text)
+                Text(e.summary).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(2)
+            }
+            Spacer()
+            if added {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+            } else {
+                Button {
+                    Haptic.select()
+                    if e.login { add(e.make(token: ""), login: true) }
+                    else if e.tokenHint != nil { tokenFor = e }
+                    else { add(e.make(token: ""), login: false) }
+                } label: {
+                    Text(e.login ? "登录" : "添加").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.onAccent)
+                        .padding(.horizontal, 14).padding(.vertical, 6).background(Theme.accent, in: Capsule())
+                }.buttonStyle(.plain)
+            }
+        }
+        .listRowBackground(Theme.surface)
     }
 
-    private func sub(_ s: MCPServer) -> String {
-        if let st = status[s.id] { return st.error == nil ? "\(st.count) 个工具 · " + (URL(string: s.url)?.host() ?? "") : "连接失败：" + (st.error ?? "") }
-        return URL(string: s.url)?.host() ?? s.url
-    }
-
-    private func add(_ s: MCPServer) {
+    private func add(_ s: MCPServer, login: Bool) {
         store.mcpServers.append(s)
         store.toolsEnabled = true
         store.save()
-        Task { await refresh(force: false) }
+        if login { Task { await signIn(s.id) } } else { Task { await refresh(force: false) } }
+    }
+
+    private func signIn(_ id: UUID) async {
+        guard let i = store.mcpServers.firstIndex(where: { $0.id == id }) else { return }
+        do {
+            let n = try await MCPOAuth.login(store.mcpServers[i])
+            if let j = store.mcpServers.firstIndex(where: { $0.id == id }) { store.mcpServers[j] = n }
+            store.save(); Haptic.success()
+        } catch {
+            loginError = error.localizedDescription
+        }
+        await refresh(force: true)
     }
 
     private func refresh(force: Bool) async {
@@ -501,7 +529,7 @@ private struct TokenSheet: View {
                 Section {
                     SecureField(entry.tokenHint ?? "令牌", text: $token)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                } footer: { Text(entry.tokenRequired ? "需要令牌才能使用。令牌只保存在本机。" : "可以留空，之后在连接器详情里补充。") }
+                } footer: { Text(entry.tokenRequired ? "这个平台用令牌连接（不支持网页登录）。令牌只保存在本机。" : "可以留空，之后在连接器详情里补充。") }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("添加 " + entry.name).navigationBarTitleDisplayMode(.inline)
@@ -551,13 +579,33 @@ private struct ImportSheet: View {
 struct ConnectorDetail: View {
     @Environment(AppStore.self) private var store
     @Binding var server: MCPServer
+    var onChange: () -> Void = {}
     @State private var tools: [MCPTool] = []
     @State private var error: String?
     @State private var loading = false
+    @State private var signing = false
+    @State private var loginError: String?
 
     var body: some View {
-        @Bindable var store = store
         Form {
+            Section {
+                HStack(spacing: 12) {
+                    SiteLogo(domain: server.logo ?? SiteLogo.domain(of: server.url), size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(server.name.isEmpty ? "连接器" : server.name).font(.system(size: 17, weight: .semibold))
+                        Text(server.oauthToken != nil ? "已登录账号" : "未登录").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer()
+                    if signing {
+                        ProgressView()
+                    } else if server.oauthToken != nil {
+                        Button("退出登录") { server = MCPOAuth.logout(server); store.save(); onChange() }.font(.system(size: 14))
+                    } else {
+                        Button("登录账号") { Task { await signIn() } }.font(.system(size: 14, weight: .semibold))
+                    }
+                }
+                if let loginError { Text(loginError).font(.footnote).foregroundStyle(.orange) }
+            } footer: { Text("点“登录账号”会打开该平台的网页授权，登录一次后自动保持。只有不支持网页授权的服务才需要在下方填令牌。") }
             Section {
                 TextField("名称", text: $server.name)
                 TextField("地址，如 https://example.com/mcp", text: $server.url)
@@ -568,24 +616,12 @@ struct ConnectorDetail: View {
                 TextEditor(text: $server.headers).frame(minHeight: 64)
                     .font(.system(size: 14, design: .monospaced))
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-            } header: { Text("请求头（每行一个）") } footer: { Text("例如：Authorization: Bearer xxxx") }
+            } header: { Text("请求头（令牌方式，每行一个）") } footer: { Text("例如：Authorization: Bearer xxxx") }
             Section {
                 if loading { HStack { ProgressView(); Text("正在连接…").foregroundStyle(Theme.secondary) } }
-                if let error { Text("连接失败：" + error).font(.footnote).foregroundStyle(.orange) }
+                if let error { Text(error.contains("401") ? "需要登录账号" : "连接失败：" + error).font(.footnote).foregroundStyle(.orange) }
                 ForEach(tools, id: \.name) { t in
-                    let n = ToolRegistry.mcpName(server, t.name)
-                    Toggle(isOn: Binding(
-                        get: { !store.prefs.disabledTools.contains(n) },
-                        set: { on in
-                            if on { store.prefs.disabledTools.removeAll { $0 == n } }
-                            else if !store.prefs.disabledTools.contains(n) { store.prefs.disabledTools.append(n) }
-                            store.save()
-                        })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.name).font(.system(size: 15))
-                            if !t.description.isEmpty { Text(t.description).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(2) }
-                        }
-                    }
+                    toolToggle(t)
                 }
             } header: {
                 HStack { Text("工具（\(tools.count)）"); Spacer(); Button("重新连接") { Task { await load(force: true) } }.font(.footnote) }
@@ -597,6 +633,30 @@ struct ConnectorDetail: View {
         .onChange(of: server) { _, _ in store.save() }
     }
 
+    private func toolToggle(_ t: MCPTool) -> some View {
+        let n = ToolRegistry.mcpName(server, t.name)
+        return Toggle(isOn: Binding(
+            get: { !store.prefs.disabledTools.contains(n) },
+            set: { on in
+                if on { store.prefs.disabledTools.removeAll { $0 == n } }
+                else if !store.prefs.disabledTools.contains(n) { store.prefs.disabledTools.append(n) }
+                store.save()
+            })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.name).font(.system(size: 15))
+                if !t.description.isEmpty { Text(t.description).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(2) }
+            }
+        }
+    }
+
+    private func signIn() async {
+        signing = true; loginError = nil
+        do { server = try await MCPOAuth.login(server); store.save(); Haptic.success() }
+        catch { loginError = error.localizedDescription }
+        signing = false
+        await load(force: true); onChange()
+    }
+
     private func load(force: Bool) async {
         guard !server.url.isEmpty else { return }
         loading = true; error = nil
@@ -605,21 +665,161 @@ struct ConnectorDetail: View {
     }
 }
 
-// MARK: 资料库
+// MARK: 项目（聊天聚合）
 
-struct LibraryHub: View {
+struct Project: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name = ""
+    /// 项目指令：项目里的每个聊天都会带上
+    var instructions = ""
+    var created = Date()
+}
+
+struct ProjectsHub: View {
+    @Environment(AppStore.self) private var store
+    @State private var selected: UUID?
+
+    private func count(_ p: Project) -> Int { store.conversations.filter { $0.projectID == p.id }.count }
+
+    private func ago(_ d: Date) -> String {
+        let f = RelativeDateTimeFormatter(); f.locale = Locale(identifier: "zh_CN"); f.unitsStyle = .short
+        return f.localizedString(for: d, relativeTo: Date())
+    }
+
     var body: some View {
         List {
-            hubHeader("资料库", "AI 会参考的个人资料：记忆、世界书、技能和快捷短语。")
-            Section {
-                NavigationLink { StringListView(title: "记忆", footer: "模型会在每次对话里参考这些内容。开启工具调用后，模型也会自己添加。", placeholder: "例如：我是初三学生，在学法语", keyPath: \.memories) } label: { Label("记忆", systemImage: "brain") }
-                NavigationLink { WorldBookView() } label: { Label("世界书", systemImage: "book.closed") }
-                NavigationLink { SkillsView() } label: { Label("技能", systemImage: "sparkles") }
-                NavigationLink { StringListView(title: "快捷短语", footer: "在输入栏的“＋”菜单里一键插入。", placeholder: "例如：请用简洁的语言回答", keyPath: \.quickPhrases) } label: { Label("快捷短语", systemImage: "text.badge.plus") }
+            hubHeader("项目", "把相关的聊天归在一起，并给整个项目设定统一的指令。")
+            ForEach(store.prefs.projects) { p in
+                NavigationLink(value: p.id) {
+                    HStack(spacing: 14) {
+                        Image(systemName: "folder").font(.system(size: 17)).foregroundStyle(Theme.secondary)
+                            .frame(width: 34, height: 34).background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.name.isEmpty ? "未命名项目" : p.name).font(.system(size: 17)).foregroundStyle(Theme.text)
+                            Text("\(count(p)) 个聊天 · \(ago(p.created))").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                        }
+                    }
+                }
+                .listRowBackground(Theme.surface)
+                .swipeActions {
+                    Button(role: .destructive) { remove(p) } label: { Label("删除", systemImage: "trash") }
+                }
             }
-            .listRowBackground(Theme.surface)
+            if store.prefs.projects.isEmpty {
+                Text("还没有项目。点下面的“新建项目”。").font(.system(size: 14)).foregroundStyle(Theme.secondary).listRowBackground(Color.clear)
+            }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: UUID.self) { id in ProjectDetail(projectID: id) }
+        .navigationDestination(item: $selected) { id in ProjectDetail(projectID: id) }
+        .safeAreaInset(edge: .bottom) {
+            BottomButton(title: "新建项目", icon: "plus") {
+                let p = Project(); store.prefs.projects.insert(p, at: 0); store.save(); selected = p.id
+            }
+        }
+    }
+
+    private func remove(_ p: Project) {
+        for i in store.conversations.indices where store.conversations[i].projectID == p.id { store.conversations[i].projectID = nil }
+        store.prefs.projects.removeAll { $0.id == p.id }
+        store.save()
+    }
+}
+
+struct ProjectDetail: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let projectID: UUID
+    @State private var adding = false
+
+    private var idx: Int? { store.prefs.projects.firstIndex { $0.id == projectID } }
+    private var chats: [Conversation] { store.conversations.filter { $0.projectID == projectID }.sorted { $0.updated > $1.updated } }
+
+    var body: some View {
+        if let i = idx {
+            List {
+                Section {
+                    TextField("项目名称", text: Binding(get: { store.prefs.projects[i].name }, set: { store.prefs.projects[i].name = $0 }))
+                    TextEditor(text: Binding(get: { store.prefs.projects[i].instructions }, set: { store.prefs.projects[i].instructions = $0 }))
+                        .frame(minHeight: 90)
+                        .overlay(alignment: .topLeading) {
+                            if store.prefs.projects[i].instructions.isEmpty {
+                                Text("项目指令（可选），如：你是我的错题练习助手…").foregroundStyle(.tertiary).padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
+                            }
+                        }
+                } header: { Text("设置") }
+                Section {
+                    ForEach(chats) { c in
+                        Button {
+                            store.open(c.id); store.hub = nil
+                        } label: {
+                            HStack {
+                                Text(c.title).foregroundStyle(Theme.text).lineLimit(1)
+                                Spacer()
+                                if store.streamingIDs.contains(c.id) { ProgressView().controlSize(.mini) }
+                            }
+                        }
+                        .listRowBackground(Theme.surface)
+                        .swipeActions {
+                            Button { store.mutate(c.id) { $0.projectID = nil }; store.save() } label: { Label("移出", systemImage: "minus.circle") }.tint(.orange)
+                        }
+                    }
+                    Button { adding = true } label: { Label("添加已有聊天", systemImage: "plus.bubble") }.listRowBackground(Theme.surface)
+                    Button {
+                        store.newChat(); store.newProjectID = projectID; store.hub = nil
+                    } label: { Label("在项目里新建聊天", systemImage: "square.and.pencil") }.listRowBackground(Theme.surface)
+                } header: { Text("聊天（\(chats.count)）") }
+            }
+            .scrollContentBackground(.hidden).background(Theme.bg)
+            .navigationTitle(store.prefs.projects[i].name.isEmpty ? "项目" : store.prefs.projects[i].name)
+            .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: store.prefs.projects) { _, _ in store.save() }
+            .sheet(isPresented: $adding) { AddChatsSheet(projectID: projectID) }
+        } else {
+            Color.clear.onAppear { dismiss() }
+        }
+    }
+}
+
+private struct AddChatsSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let projectID: UUID
+    @State private var picked = Set<UUID>()
+
+    private var candidates: [Conversation] {
+        store.conversations.filter { $0.projectID != projectID }.sorted { $0.updated > $1.updated }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(candidates) { c in
+                Button {
+                    Haptic.select()
+                    if picked.contains(c.id) { picked.remove(c.id) } else { picked.insert(c.id) }
+                } label: {
+                    HStack {
+                        Image(systemName: picked.contains(c.id) ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(picked.contains(c.id) ? Theme.accent : Theme.secondary)
+                        Text(c.title).foregroundStyle(Theme.text).lineLimit(1)
+                        Spacer()
+                        if c.projectID != nil { Text("在其他项目").font(.system(size: 12)).foregroundStyle(Theme.secondary) }
+                    }
+                }
+                .listRowBackground(Theme.surface)
+            }
+            .scrollContentBackground(.hidden).background(Theme.bg)
+            .navigationTitle("选择聊天").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("加入（\(picked.count)）") {
+                        for id in picked { store.mutate(id) { $0.projectID = projectID } }
+                        store.save(); Haptic.success(); dismiss()
+                    }.disabled(picked.isEmpty)
+                }
+            }
+        }
     }
 }

@@ -288,15 +288,18 @@ struct MCPCatalogEntry: Identifiable {
     var id: String { name }
     let name: String
     let summary: String
-    let icon: String
+    /// 官方网站域名（用来显示真实 logo）
+    let domain: String
     /// 地址；含 {token} 时把令牌填进地址
     let url: String
     /// nil = 不需要令牌；否则为令牌说明
-    let tokenHint: String?
+    var tokenHint: String? = nil
     var tokenRequired = false
     /// 令牌放在哪个请求头（nil = 放在地址里）
     var header: String? = "Authorization"
     var prefix: String = "Bearer "
+    /// 连接时登录平台账号（网页授权）
+    var login = false
 
     func make(token: String) -> MCPServer {
         let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -305,21 +308,27 @@ struct MCPCatalogEntry: Identifiable {
         if url.contains("{token}") {
             if t.isEmpty, let q = u.firstIndex(of: "?") { u = String(u[..<q]) } else { u = u.replacingOccurrences(of: "{token}", with: t) }
         } else if !t.isEmpty, let header { h = "\(header): \(prefix)\(t)" }
-        return MCPServer(name: name, url: u, headers: h, enabled: true)
+        var s = MCPServer(name: name, url: u, headers: h, enabled: true)
+        s.logo = domain
+        return s
     }
 
     static let all: [MCPCatalogEntry] = [
-        .init(name: "Context7", summary: "最新的库 / 框架官方文档", icon: "books.vertical", url: "https://mcp.context7.com/mcp", tokenHint: nil),
-        .init(name: "DeepWiki", summary: "GitHub 仓库的文档与问答", icon: "book.pages", url: "https://mcp.deepwiki.com/mcp", tokenHint: nil),
-        .init(name: "Microsoft Learn", summary: "微软官方技术文档检索", icon: "graduationcap", url: "https://learn.microsoft.com/api/mcp", tokenHint: nil),
-        .init(name: "Cloudflare Docs", summary: "Cloudflare 文档检索", icon: "cloud", url: "https://docs.mcp.cloudflare.com/mcp", tokenHint: nil),
-        .init(name: "Exa 搜索", summary: "语义网页搜索与抓取（免费额度可用，填 Key 更稳）", icon: "sparkle.magnifyingglass",
+        .init(name: "Notion", summary: "搜索和编辑你的 Notion 页面", domain: "notion.so", url: "https://mcp.notion.com/mcp", login: true),
+        .init(name: "Linear", summary: "查看和管理 Linear 任务", domain: "linear.app", url: "https://mcp.linear.app/mcp", login: true),
+        .init(name: "Sentry", summary: "查看错误和性能问题", domain: "sentry.io", url: "https://mcp.sentry.dev/mcp", login: true),
+        .init(name: "Vercel", summary: "项目、部署和日志", domain: "vercel.com", url: "https://mcp.vercel.com", login: true),
+        .init(name: "Stripe", summary: "查询和管理 Stripe 账户", domain: "stripe.com", url: "https://mcp.stripe.com", login: true),
+        .init(name: "GitHub", summary: "仓库、Issue、PR、代码搜索", domain: "github.com", url: "https://api.githubcopilot.com/mcp/", tokenHint: "GitHub 个人访问令牌（PAT）", tokenRequired: true),
+        .init(name: "Hugging Face", summary: "搜索模型、数据集、论文和 Spaces", domain: "huggingface.co", url: "https://huggingface.co/mcp", tokenHint: "HF Token（可留空）"),
+        .init(name: "Context7", summary: "最新的库 / 框架官方文档", domain: "context7.com", url: "https://mcp.context7.com/mcp"),
+        .init(name: "DeepWiki", summary: "GitHub 仓库的文档与问答", domain: "deepwiki.com", url: "https://mcp.deepwiki.com/mcp"),
+        .init(name: "Microsoft Learn", summary: "微软官方技术文档检索", domain: "learn.microsoft.com", url: "https://learn.microsoft.com/api/mcp"),
+        .init(name: "Cloudflare Docs", summary: "Cloudflare 文档检索", domain: "cloudflare.com", url: "https://docs.mcp.cloudflare.com/mcp"),
+        .init(name: "Exa 搜索", summary: "语义网页搜索与抓取（免费额度可用，填 Key 更稳）", domain: "exa.ai",
               url: "https://mcp.exa.ai/mcp?exaApiKey={token}", tokenHint: "Exa API Key（可留空）", header: nil),
-        .init(name: "Hugging Face", summary: "搜索模型、数据集、论文和 Spaces", icon: "face.smiling", url: "https://huggingface.co/mcp", tokenHint: "HF Token（可留空）"),
-        .init(name: "Tavily", summary: "面向 AI 的搜索与网页提取", icon: "globe", url: "https://mcp.tavily.com/mcp/", tokenHint: "Tavily API Key", tokenRequired: true),
-        .init(name: "GitHub", summary: "仓库、Issue、PR、代码搜索", icon: "chevron.left.forwardslash.chevron.right", url: "https://api.githubcopilot.com/mcp/", tokenHint: "GitHub 个人访问令牌（PAT）", tokenRequired: true),
-        .init(name: "Linear", summary: "查看和管理 Linear 任务", icon: "checklist", url: "https://mcp.linear.app/mcp", tokenHint: "Linear API Key", tokenRequired: true),
-        .init(name: "高德地图", summary: "地点搜索、路线规划、天气", icon: "map", url: "https://mcp.amap.com/mcp?key={token}", tokenHint: "高德 Web 服务 Key", tokenRequired: true, header: nil),
+        .init(name: "Tavily", summary: "面向 AI 的搜索与网页提取", domain: "tavily.com", url: "https://mcp.tavily.com/mcp/", tokenHint: "Tavily API Key", tokenRequired: true),
+        .init(name: "高德地图", summary: "地点搜索、路线规划、天气", domain: "amap.com", url: "https://mcp.amap.com/mcp?key={token}", tokenHint: "高德 Web 服务 Key", tokenRequired: true, header: nil),
     ]
 }
 
@@ -345,7 +354,7 @@ actor MCPHub {
     private var clients: [String: MCPClient] = [:]
     private var cache: [String: (at: Date, tools: [MCPTool], error: String?)] = [:]
 
-    private func key(_ s: MCPServer) -> String { s.id.uuidString + "|" + s.url + "|" + s.headers }
+    private func key(_ s: MCPServer) -> String { s.id.uuidString + "|" + s.url + "|" + s.headers + "|" + (s.oauthToken ?? "") }
 
     private func client(_ s: MCPServer, fresh: Bool = false) -> MCPClient {
         let k = key(s)
@@ -353,7 +362,8 @@ actor MCPHub {
         let c = MCPClient(server: s); clients[k] = c; return c
     }
 
-    func tools(_ s: MCPServer, force: Bool = false) async -> (tools: [MCPTool], error: String?) {
+    func tools(_ s0: MCPServer, force: Bool = false) async -> (tools: [MCPTool], error: String?) {
+        let s = await MCPOAuth.fresh(s0)
         let k = key(s)
         if !force, let c = cache[k], Date().timeIntervalSince(c.at) < (c.error == nil ? 300 : 60) { return (c.tools, c.error) }
         do {
@@ -366,7 +376,8 @@ actor MCPHub {
         }
     }
 
-    func call(_ s: MCPServer, name: String, args: [String: Any]) async throws -> String {
+    func call(_ s0: MCPServer, name: String, args: [String: Any]) async throws -> String {
+        let s = await MCPOAuth.fresh(s0)
         do { return try await client(s).callTool(name: name, arguments: args) }
         catch {
             // 会话可能过期：换一个新连接再试一次

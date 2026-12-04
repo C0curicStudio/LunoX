@@ -75,6 +75,11 @@ struct RootView: View {
             QuotaCenter.shared.autoRefresh(store.providers)
             store.runDueTasks()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mcpTokenUpdated)) { n in
+            if let sv = n.userInfo?["server"] as? MCPServer, let i = store.mcpServers.firstIndex(where: { $0.id == sv.id }) {
+                store.mcpServers[i] = sv; store.save()
+            }
+        }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
             store.runDueTasks()
         }

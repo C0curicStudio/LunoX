@@ -23,6 +23,14 @@ struct MCPServer: Codable, Identifiable, Hashable {
     /// 每行一个 “Header: value”
     var headers: String = ""
     var enabled = true
+    /// 账号登录（OAuth）得到的令牌
+    var oauthToken: String?
+    var oauthRefresh: String?
+    var oauthExpires: Date?
+    var oauthClientID: String?
+    var oauthTokenURL: String?
+    /// 显示 logo 用的网站域名
+    var logo: String?
 }
 
 struct WorldEntry: Codable, Identifiable, Hashable {
@@ -273,6 +281,7 @@ actor MCPClient {
         req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         req.setValue("2025-03-26", forHTTPHeaderField: "MCP-Protocol-Version")
         if let sid = sessionID { req.setValue(sid, forHTTPHeaderField: "Mcp-Session-Id") }
+        if let t = server.oauthToken, !t.isEmpty { req.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
         for line in server.headers.split(separator: "\n") {
             let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             if parts.count == 2, !parts[0].isEmpty { req.setValue(parts[1], forHTTPHeaderField: parts[0]) }

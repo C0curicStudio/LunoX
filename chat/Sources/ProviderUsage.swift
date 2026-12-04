@@ -107,7 +107,19 @@ enum ProviderQuota {
         let roots = relayRoots(p.baseURL)
         guard !roots.isEmpty else { throw Failure(message: "服务商地址为空", unsupported: true) }
         let ck = "quota.probe." + p.id.uuidString
-        return try await eachKey(keys) { try await smart(roots, key: $0, cacheKey: ck) }
+        // 填了账户访问令牌：直接问站点要账户余额（这才是真正的“余额”）
+        var acct: [QuotaRow] = []
+        if !p.accountToken.trimmingCharacters(in: .whitespaces).isEmpty {
+            acct = await newAPIAccount(roots, token: p.accountToken.trimmingCharacters(in: .whitespaces), uid: p.accountUserID.trimmingCharacters(in: .whitespaces))
+        }
+        do {
+            var out = try await eachKey(keys) { try await smart(roots, key: $0, cacheKey: ck) }
+            if !acct.isEmpty { out.rows = acct + out.rows.map { r in var y = r; if y.label == "额度" { y.label = "这个 Key 的限额" }; return y } }
+            return out
+        } catch {
+            if !acct.isEmpty { return Out(vendor: "中转站账户", rows: acct, plan: "", source: "/api/user/self") }
+            throw error
+        }
     }
 
     /// 多个 Key 时逐个查，行名前加 Key 序号。
@@ -644,6 +656,23 @@ enum ProviderQuota {
         return r
     }
 
+    /// New API 系列站点：用系统访问令牌读账户余额（/api/user/self）
+    private static func newAPIAccount(_ roots: [String], token: String, uid: String) async -> [QuotaRow] {
+        var hs: [String: String] = ["Authorization": token]
+        if !uid.isEmpty { for k in ["New-Api-User", "Veloera-User", "voapi-user", "User-id", "Rix-Api-User"] { hs[k] = uid } }
+        for root in roots {
+            guard let o = try? await get(root + "/api/user/self", key: "", headers: hs, timeout: 10),
+                  let d = o["data"] as? [String: Any], let quota = num(d["quota"]) else { continue }
+            var per = 500_000.0
+            if let st = try? await get(root + "/api/status", key: "", timeout: 6),
+               let q = num((st["data"] as? [String: Any])?["quota_per_unit"]), q > 0 { per = q }
+            var rows = [QuotaRow(label: "账户余额", value: money(quota / per, "USD"), note: "剩余额度 \(units(quota))")]
+            if let u = num(d["used_quota"]) { rows.append(QuotaRow(label: "账户累计已用", value: money(u / per, "USD"))) }
+            return rows
+        }
+        return [QuotaRow(label: "账户余额", value: "查询失败", note: "请检查系统访问令牌和用户 ID")]
+    }
+
     private static func units(_ v: Double) -> String {
         abs(v) >= 10_000 ? String(format: "%.1f 万", v / 10_000) : String(Int(v.rounded()))
     }
@@ -681,7 +710,7 @@ enum ProviderQuota {
         }
         guard let hard = num(s["hard_limit_usd"]) else { return nil }
         if hard >= 100_000_000 {
-            r.rows.append(QuotaRow(label: "额度", value: "不限"))
+            r.rows.append(QuotaRow(label: "额度", value: "不限", note: "这是 Key 的限额；账户余额请在服务商设置里填写系统访问令牌"))
             if let used = usedUSD { r.rows.append(QuotaRow(label: "已用", value: money(used, "USD"))) }
         } else {
             var frac: Double? = nil
