@@ -40,6 +40,8 @@ enum ToolMeta {
         "scheduled_tasks": .init(title: "定时任务", icon: "clock.badge.checkmark"),
         "run_workflow": .init(title: "运行工作流", icon: "list.bullet.clipboard"),
         "projects": .init(title: "项目", icon: "folder"),
+        "canvas": .init(title: "画板", icon: "rectangle.on.rectangle"),
+        "recall_memory": .init(title: "读取记忆", icon: "brain"),
     ]
 
     static func info(_ name: String) -> Info { table[name] ?? Info(title: name, icon: "wrench.and.screwdriver") }

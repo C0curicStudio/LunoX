@@ -505,12 +505,17 @@ struct TurnView: View {
         for (mi, m) in msgs.enumerated() {
             let split = ThinkSplit.split(m.text)
             let think = m.reasoning.isEmpty ? split.think : m.reasoning
-            let body = store.applyRegex(split.body, user: false)
+            var body = store.applyRegex(split.body, user: false)
+            if !streaming, store.prefs.entityLinks, !store.voiceMode, !body.contains("[[") { body = Entity.annotate(body) }
             let live = streaming && mi == msgs.count - 1 && body.isEmpty && m.toolCalls.isEmpty && m.thinkSecs == 0
             if !think.isEmpty { cur.append(.think(id: m.id, text: think, secs: m.thinkSecs, live: live)) }
             if !body.isEmpty { flush(); out.append(.text("t\(m.id)", body)) }
             for tc in m.toolCalls {
-                if tc.name == "browser" {
+                if tc.name == "canvas" {
+                    if let h = (try? JSONSerialization.jsonObject(with: Data(tc.arguments.utf8)) as? [String: Any])?["html"] as? String, !h.isEmpty {
+                        flush(); out.append(.text("v\(tc.id)", "```canvas\n" + h + "\n```"))
+                    }
+                } else if tc.name == "browser" {
                     if case .browse(var g)? = cur.last { g.append(tc); cur[cur.count - 1] = .browse(g) } else { cur.append(.browse([tc])) }
                 } else { cur.append(.tool(tc)) }
             }

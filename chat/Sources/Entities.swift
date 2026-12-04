@@ -1,4 +1,5 @@
 import SwiftUI
+import NaturalLanguage
 
 // 词条划线：回答里的 [[名称]] 画成点状下划线，点开是 AI 单独做的分析（配维基百科图片和摘要）。
 
@@ -26,6 +27,44 @@ enum Entity {
         }
         out += ns.substring(from: last)
         return out
+    }
+
+    private static let cache = NSCache<NSString, NSString>()
+
+    /// 在设备上识别人名 / 地名 / 机构名，给每个名称的首次出现加上 [[ ]]（不消耗任何 token）。
+    static func annotate(_ text: String, max: Int = 8) -> String {
+        if let c = cache.object(forKey: text as NSString) { return c as String }
+        let parts = text.components(separatedBy: "```")
+        var seen = Set<String>(), total = 0
+        var out: [String] = []
+        for (i, seg) in parts.enumerated() {
+            if i % 2 == 1 || total >= max { out.append(seg); continue }
+            let tagger = NLTagger(tagSchemes: [.nameType])
+            tagger.string = seg
+            var hits: [Range<String.Index>] = []
+            tagger.enumerateTags(in: seg.startIndex..<seg.endIndex, unit: .word, scheme: .nameType,
+                                 options: [.omitWhitespace, .omitPunctuation, .omitOther, .joinNames]) { tag, r in
+                guard let tag, [.personalName, .placeName, .organizationName].contains(tag) else { return true }
+                let name = String(seg[r])
+                guard name.count >= 2, name.count <= 20, !seen.contains(name), total + hits.count < max else { return true }
+                if r.lowerBound > seg.startIndex {
+                    let prev = seg[seg.index(before: r.lowerBound)]
+                    if "[`(/".contains(prev) { return true }
+                }
+                let lineStart = seg[..<r.lowerBound].lastIndex(of: "\n").map { seg.index(after: $0) } ?? seg.startIndex
+                if seg[lineStart...].hasPrefix("#") { return true }
+                if seg[r.upperBound...].hasPrefix("](") || seg[r.upperBound...].hasPrefix("`") { return true }
+                seen.insert(name); hits.append(r)
+                return true
+            }
+            var t = seg
+            for r in hits.reversed() { t.replaceSubrange(r, with: "[[" + seg[r] + "]]") }
+            total += hits.count
+            out.append(t)
+        }
+        let res = out.joined(separator: "```")
+        cache.setObject(res as NSString, forKey: text as NSString)
+        return res
     }
 
     static func name(_ url: URL) -> String? {

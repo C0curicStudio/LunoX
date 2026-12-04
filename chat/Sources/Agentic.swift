@@ -226,6 +226,29 @@ enum AgentTools {
                 }))
         }
 
+        if !ctx.prefs.memories.isEmpty {
+            let mem = ctx.prefs.memories
+            out.append(ToolDef(
+                name: "recall_memory",
+                schema: ["name": "recall_memory",
+                         "description": "读取已保存的关于用户的记忆（身份、年级、偏好、约定）。回答涉及用户个人情况、需要个性化时调用；可传 query 筛选。",
+                         "parameters": ["type": "object", "properties": ["query": ["type": "string", "description": "关键词（可空，空则返回全部）"]]]],
+                run: { args in
+                    let q = ((obj(args)["query"] as? String) ?? "").lowercased()
+                    let hit = q.isEmpty ? mem : mem.filter { $0.lowercased().contains(q) }
+                    return ((hit.isEmpty ? mem : hit).map { "- " + $0 }.joined(separator: "\n"), false)
+                }))
+        }
+
+        if ctx.prefs.canvasOutput {
+            out.append(ToolDef(
+                name: "canvas",
+                schema: ["name": "canvas",
+                         "description": "在回答里渲染一块画板：图表、可交互演示、时间线、对比卡片、3D 模型。html 是一段完整 HTML（可含 style/script，可引用 cdn.jsdelivr.net 的库；3D 用 <model-viewer> 加载公开 .glb 并加 camera-controls，或 three.js+OrbitControls）。宽度自适应、背景透明，高度用固定 px，不要用 vh。只在确实需要直观展示时用。",
+                         "parameters": ["type": "object", "properties": ["html": ["type": "string"], "title": ["type": "string"]], "required": ["html"]]],
+                run: { _ in ("画板已显示给用户，不用再重复描述其中代码。", false) }))
+        }
+
         if let delegate = ctx.delegate {
             out.append(ToolDef(
                 name: "delegate",

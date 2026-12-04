@@ -568,7 +568,7 @@ final class AppStore {
         ctx.delegate = delegateFn
         ctx.ops = AgentOps(store: self, chatID: id)
         let lastUser = conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let query = prefs.autoSearch && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
+        let query = prefs.autoSearch && !useToolsEarly && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
         let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
@@ -603,14 +603,12 @@ final class AppStore {
 
             var toolDefs: [ToolDef] = []
             if let a = activeAgent {
-                system += "\n\n你可以用 browser 工具（open、snapshot、extract、screenshot、click、type、select_option、press、scroll、wait、back、forward、reload、标签页管理），像人一样查看和操作用户手机里的内置浏览器。先 snapshot 观察页面，再一步一步操作；每次操作后根据返回结果确认是否成功；页面变化后重新 snapshot；需要看画面就 screenshot。遇到登录、支付、验证码或不可逆的操作，先停下来告诉用户，让用户自己完成或明确确认。完成后简要汇报做了什么。"
                 if browserOpen { system += await a.contextBlock() }
             }
             if useTools {
                 let ready = useSandbox
                 toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
                 if ready {
-                    system += (system.isEmpty ? "" : "\n\n") + "你可以用 run_shell 工具在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行命令；需要软件时先用 apk add 安装。命令输出可能被截断，必要时重定向到文件再分段查看。"
                 }
             }
             let schemas = toolDefs.map { $0.schema }
@@ -772,13 +770,8 @@ final class AppStore {
         var s = ""
         let inj = prefs.injections.filter { $0.enabled && !$0.text.isEmpty }.map { $0.text }
         if !inj.isEmpty { s += "\n\n" + inj.joined(separator: "\n\n") }
-        if !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
-        if !voiceMode, prefs.entityLinks {
-            s += "\n\n[排版约定] 回答里值得点开了解的重要人物、组织、地点、作品、事件等专有名词，在它第一次出现时用 [[名称]] 标出（每次回答最多 8 个；标题、代码、链接文字里不要用）。"
-        }
-        if !voiceMode, prefs.canvasOutput {
-            s += "\n[画板] 需要直观展示时（图表、可交互演示、时间线、对比卡片、3D 模型等），输出一个 ```canvas 代码块：里面是一段 HTML（可含 <style> 和 <script>），会在回答里的画板渲染，宽度自适应、背景透明，不要用 vh 单位，高度用固定 px。可以引用 cdn.jsdelivr.net 上的库（three.js、echarts、d3 等）。3D 用 <model-viewer>（脚本 https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js，type=module）加载公开的 .glb 地址并带 camera-controls auto-rotate touch-action=\"pan-y\"，或用 three.js 现场生成几何体并加 OrbitControls，让用户能拖动旋转。普通回答不要滥用画板。"
-        }
+        // 记忆：开了工具就走 recall_memory 工具按需读取；没开工具才直接带上
+        if !tools, !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
         if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
         let sk = prefs.skills.filter { $0.enabled }

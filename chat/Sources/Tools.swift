@@ -151,7 +151,7 @@ enum ToolRegistry {
         ToolDef(
             name: "run_shell",
             schema: ["name": "run_shell",
-                     "description": "在手机内的 Alpine Linux 沙盒（ARM64）里执行 shell 命令，返回输出和退出码。可用 apk add 安装软件。",
+                     "description": "在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行 shell 命令，返回输出和退出码；需要软件时先 apk add；输出可能被截断，必要时重定向到文件再分段查看。",
                      "parameters": ["type": "object",
                                     "properties": ["command": ["type": "string", "description": "要执行的 shell 命令"],
                                                    "timeout": ["type": "integer", "description": "超时秒数，默认 60，最大 180"]],
