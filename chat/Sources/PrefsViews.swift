@@ -308,7 +308,7 @@ struct PhoneToolsView: View {
     }
 }
 
-private func asrStatus(_ l: LocalASR) -> String {
+@MainActor private func asrStatus(_ l: LocalASR) -> String {
     switch l.status {
     case .none: return l.installed ? "已下载，未载入" : "未下载"
     case .downloading(let p): return "下载中 \(Int(p * 100))%"
