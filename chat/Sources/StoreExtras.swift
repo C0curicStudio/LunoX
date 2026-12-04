@@ -77,6 +77,7 @@ extension AppStore {
     func fork(from mid: UUID) {
         guard let c = current, let i = c.messages.firstIndex(where: { $0.id == mid }) else { return }
         var n = Conversation()
+        n.cloud = c.cloud
         n.title = c.title + "（分支）"
         n.messages = c.messages[...i].map { m in
             var m = m

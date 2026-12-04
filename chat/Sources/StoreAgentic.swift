@@ -16,6 +16,7 @@ extension AppStore {
     func launch(title: String, prompt: String, tools: Bool, plan: [PlanItem] = []) -> UUID? {
         guard localModel != nil || (provider != nil && effectiveModel != nil), !prompt.isEmpty else { return nil }
         var c = Conversation()
+        c.cloud = cloudMode
         c.title = title
         c.plan = plan
         c.messages = [ChatMessage(role: .user, text: prompt)]

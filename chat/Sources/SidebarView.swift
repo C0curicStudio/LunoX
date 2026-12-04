@@ -11,7 +11,7 @@ struct SidebarView: View {
     @State private var renameText = ""
 
     private var filtered: [Conversation] {
-        var all = store.conversations.sorted { $0.updated > $1.updated }
+        var all = store.conversations.filter { $0.cloud == store.cloudMode }.sorted { $0.updated > $1.updated }
         if !tagFilter.isEmpty { all = all.filter { $0.tag == tagFilter } }
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.isEmpty { return all }
@@ -30,9 +30,10 @@ struct SidebarView: View {
         return out
     }
 
-    private var tags: [String] { Array(Set(store.conversations.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
+    private var tags: [String] { Array(Set(store.conversations.filter { $0.cloud == store.cloudMode }.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
 
     @State private var searching = false
+    @Namespace private var modeNS
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -46,6 +47,8 @@ struct SidebarView: View {
                     }.buttonStyle(PressStyle(scale: 0.92))
                 }
                 .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
+
+                modeSwitch
 
                 if searching {
                     HStack(spacing: 8) {
@@ -190,12 +193,43 @@ struct SidebarView: View {
         .background(Theme.surface)
     }
 
+    /// 方方的双段滑钮：本地 / 云端（聊天记录各自独立，设置共用）
+    private var modeSwitch: some View {
+        HStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { cloud in
+                let on = store.cloudMode == cloud
+                Button {
+                    Haptic.select(); withAnimation(.snappy(duration: 0.28)) { store.setCloudMode(cloud) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: cloud ? "cloud" : "iphone").font(.system(size: 14, weight: .medium))
+                        Text(cloud ? "云端" : "本地").font(.system(size: 15, weight: .medium))
+                    }
+                    .foregroundStyle(on ? Theme.text : Theme.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                    .background {
+                        if on {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.bg)
+                                .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
+                                .matchedGeometryEffect(id: "modeThumb", in: modeNS)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Theme.userBubble.opacity(0.8), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, 16).padding(.bottom, 8)
+    }
+
     private func row(_ c: Conversation) -> some View {
         Button {
             Haptic.select(); store.open(c.id); close()
         } label: {
             HStack(spacing: 14) {
-                if !c.seats.isEmpty { CollabGlyph(seats: c.seats) }
+                if c.cloud { CloudGlyph(pinned: c.pinned) }
+                else if !c.seats.isEmpty { CollabGlyph(seats: c.seats) }
                 else { Image(systemName: c.pinned ? "pin" : "bubble.left").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30) }
                 Text(c.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
                 if c.unread { Circle().fill(Theme.accent).frame(width: 8, height: 8) }

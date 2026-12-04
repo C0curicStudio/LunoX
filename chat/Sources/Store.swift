@@ -236,7 +236,25 @@ final class AppStore {
 
     // MARK: 选择
 
-    var provider: Provider? { providers.first { $0.id == providerID } ?? providers.first }
+    /// 本地 / 云端：两边的对话记录分开，设置（服务商、助手、工具等）共用
+    var cloudMode = UserDefaults.standard.bool(forKey: "cloudMode")
+
+    func setCloudMode(_ on: Bool) {
+        guard on != cloudMode else { return }
+        let ud = UserDefaults.standard
+        ud.set("\(providerID?.uuidString ?? "")|\(model)", forKey: cloudMode ? "sel.cloud" : "sel.local")
+        cloudMode = on; ud.set(on, forKey: "cloudMode")
+        if let s = ud.string(forKey: on ? "sel.cloud" : "sel.local") {
+            let parts = s.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            if parts.count == 2, let id = UUID(uuidString: parts[0]) { providerID = id; model = parts[1] }
+        }
+        currentID = nil; errorText = nil; save()
+    }
+
+    var provider: Provider? {
+        let pool = providers.filter { $0.cloud == cloudMode }
+        return pool.first { $0.id == providerID } ?? pool.first
+    }
     var effectiveModel: String? {
         guard let p = provider else { return nil }
         return p.models.contains(model) ? model : (p.shownModels.first ?? p.models.first)
@@ -248,7 +266,7 @@ final class AppStore {
         providerID = p.id; model = m; localSelectedID = nil; save()
     }
 
-    var localModel: LocalModel? { localSelectedID.flatMap { id in localModels.first { $0.id == id } } }
+    var localModel: LocalModel? { cloudMode ? nil : localSelectedID.flatMap { id in localModels.first { $0.id == id } } }
     var activeModelName: String? { localModel?.name ?? effectiveModel }
 
     /// 当前模型的能力（本地模型不提供思考档位）
@@ -307,6 +325,7 @@ final class AppStore {
     }
 
     func open(_ id: UUID) {
+        if let c = conversations.first(where: { $0.id == id }), c.cloud != cloudMode { setCloudMode(c.cloud) }
         mutate(id) { $0.unread = false }
         currentID = id; errorText = nil; save()
     }
@@ -374,6 +393,7 @@ final class AppStore {
         }
         if current == nil {
             var c = Conversation()
+            c.cloud = cloudMode
             c.projectID = newProjectID; newProjectID = nil
             conversations.insert(c, at: 0)
             currentID = c.id
@@ -569,15 +589,17 @@ final class AppStore {
         let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens, reasoning: ModelCatalog.shared.effective(prefs.reasoning, remote, remoteModel))
         errorText = nil
         interrupted.remove(id)
-        let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
+        let isCloud = conv.cloud
+        let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil && !isCloud
         if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }
         let activeAgent: BrowserAgent? = agentOn ? agent : nil
         activeAgent?.convID = id
         let browserOpen = showBrowser
-        let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
+        let useToolsEarly = (toolsEnabled || showBrowser) && local == nil && !isCloud
         var basePrompt = (preset?.prompt ?? "")
         if let seat { basePrompt += collabIntro(conv, seat) } else { basePrompt += worldBookPrompt(conv.messages) }
         basePrompt += extraSystem(tools: useToolsEarly)
+        if isCloud { basePrompt = preset?.prompt ?? "" }   // 云端 Agent 有自己的人设和记忆，不叠加本地的系统提示
         if let pid = conv.projectID, let proj = prefs.projects.first(where: { $0.id == pid }), !proj.instructions.isEmpty {
             basePrompt += "\n\n[项目指令：\(proj.name)]\n" + proj.instructions
         }
@@ -593,7 +615,7 @@ final class AppStore {
         ctx.ops = AgentOps(store: self, chatID: id)
         let lastUser = conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = prefs.autoSearch && !useToolsEarly && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
-        let useTools = (toolsEnabled || showBrowser) && local == nil
+        let useTools = (toolsEnabled || showBrowser) && local == nil && !isCloud
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
         let smart = prefs.smartTools

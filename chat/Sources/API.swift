@@ -272,6 +272,7 @@ enum ChatAPI {
         let key = nextKey(p)
         if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         p.oauthHeaders.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        if p.cloud, let c = ReqCtx.conv { req.setValue(c.uuidString, forHTTPHeaderField: "X-Hermes-Session-Id") }   // 让服务器端会话和这个对话一一对应
 
         var msgs: [[String: Any]] = []
         if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -315,6 +316,12 @@ enum ChatAPI {
             guard let obj = json(Substring(line)) else { continue }
             if let u = obj["usage"] as? [String: Any], let i = u["prompt_tokens"] as? Int, let o = u["completion_tokens"] as? Int {
                 cont.yield(.usage(input: i, output: o))
+            }
+            // 云端 Agent 的工具进度事件（Hermes 的 hermes.tool.progress）：显示在思考里，不在本地执行
+            if p.cloud, obj["choices"] == nil, let tool = obj["tool"] as? String {
+                let tag = (obj["emoji"] as? String) ?? "🔧"
+                cont.yield(.reasoning("\(tag) \(tool) \((obj["label"] as? String) ?? "")\n"))
+                continue
             }
             guard let choices = obj["choices"] as? [[String: Any]], let delta = choices.first?["delta"] as? [String: Any] else { continue }
             if let s = delta["content"] as? String, !s.isEmpty { cont.yield(.text(s)) }
