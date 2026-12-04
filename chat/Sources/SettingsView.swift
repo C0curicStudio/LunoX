@@ -25,6 +25,7 @@ struct SettingsView: View {
                     NavigationLink { PhoneToolsView() } label: { Label("手机能力", systemImage: "iphone.gen3") }
                     NavigationLink { ExtrasGuideView() } label: { Label("键盘、Safari 扩展与组件", systemImage: "puzzlepiece.extension") }
                     NavigationLink { DisplayView() } label: { Label("显示", systemImage: "textformat.size") }
+                    NavigationLink { TailscaleView() } label: { Label("Tailscale（连接云端）", systemImage: "network") }
                     NavigationLink { UsageView() } label: { Label("用量", systemImage: "chart.bar.xaxis") }
                     NavigationLink { StorageView() } label: { Label("存储空间", systemImage: "internaldrive") }
                     NavigationLink { SandboxView() } label: { Label("Linux 沙盒（Agent）", systemImage: "terminal") }

@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var open = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var drag: CGFloat = 0
     /// 本次手势的方向：0 未定 1 横向 2 竖向（竖向滚动时侧边栏和浏览器手势都不响应）
     @State private var axis = 0
@@ -128,7 +129,8 @@ struct RootView: View {
             store.browserStore?.focus(chat: store.currentID, create: true)
         }
         .task(id: store.provider?.id) { await ModelCatalog.shared.autoSync(store.provider) }
-        .task { LocalASR.shared.restore() }
+        .task { LocalASR.shared.restore(); Tailscale.shared.resume() }
+        .onChange(of: scenePhase) { _, ph in if ph == .active { Tailscale.shared.resume() } }
         .task {
             try? await Task.sleep(nanoseconds: 700_000_000)
             withAnimation(.easeOut(duration: 0.35)) { showSplash = false }

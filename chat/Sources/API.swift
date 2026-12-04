@@ -82,6 +82,16 @@ enum ChatAPI {
     nonisolated(unsafe) private static var sessions: [String: URLSession] = [:]
 
     static func session(_ p: Provider) -> URLSession {
+        // 指向 tailnet 的地址（100.x / *.ts.net / MagicDNS 短名）自动走内置 Tailscale 的本机 SOCKS5
+        if Tailscale.socksPort > 0, let h = URL(string: p.baseURL)?.host, Tailscale.routes(host: h) {
+            let port = Tailscale.socksPort
+            rotation.lock(); defer { rotation.unlock() }
+            let k = "ts|\(port)"
+            if let s = sessions[k] { return s }
+            let c = URLSessionConfiguration.default
+            c.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port]
+            let s = URLSession(configuration: c); sessions[k] = s; return s
+        }
         guard p.proxyOn, !p.proxyHost.isEmpty, let port = Int(p.proxyPort.trimmingCharacters(in: .whitespaces)) else { return .shared }
         let k = "\(p.proxyType)|\(p.proxyHost)|\(port)|\(p.proxyUser)"
         rotation.lock(); defer { rotation.unlock() }
@@ -633,7 +643,7 @@ enum ChatAPI {
             req.setValue(nextKey(p), forHTTPHeaderField: "x-goog-api-key")
         }
         req.timeoutInterval = 30
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await session(p).data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw APIError(message: "HTTP \(http.statusCode)：\(errorMessage(data) ?? "获取失败")")
         }
