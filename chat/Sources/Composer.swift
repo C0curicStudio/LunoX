@@ -319,7 +319,7 @@ struct ComposerBar: View {
                 }
                 .contentShape(Rectangle())
             }.buttonStyle(PressStyle(scale: 0.95))
-            if store.currentCaps?.reasoning == true {
+            if store.localModel == nil, store.effectiveModel != nil {
                 toolbarIcon(reasoningIcon, on: (store.effortLabel ?? "") != "" && store.effortLabel != "关闭") { Haptic.tap(); store.pickerEffort = true; store.showModelPicker = true }
             }
             Spacer(minLength: 0)

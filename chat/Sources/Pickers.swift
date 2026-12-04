@@ -94,8 +94,8 @@ struct ModelPickerSheet: View {
                         }
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     }
-                    if let c = store.currentCaps, c.reasoning {
-                        navRow("思考强度", value: EffortInfo.name(ModelCatalog.shared.effective(store.prefs.reasoning, store.provider, store.effectiveModel))) { path.append(.effort) }
+                    if store.localModel == nil, store.effectiveModel != nil {
+                        navRow("思考强度", value: store.currentCaps?.reasoning == true ? EffortInfo.name(ModelCatalog.shared.effective(store.prefs.reasoning, store.provider, store.effectiveModel)) : "未识别") { path.append(.effort) }
                     }
                     navRow("更多模型", value: nil) { path.append(.more) }
                 }
@@ -175,10 +175,29 @@ struct EffortPage: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
-        let levels = store.currentCaps?.levels ?? [0]
+        let levels = store.currentCaps?.levels ?? []
         let cur = ModelCatalog.shared.effective(store.prefs.reasoning, store.provider, store.effectiveModel)
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
+                if levels.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("这个模型没有被识别为思考模型").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text)
+                        Text("服务商没有返回思考能力，模型名也没认出来。如果它其实支持思考，可以手动打开档位。").font(.system(size: 14)).foregroundStyle(Theme.secondary)
+                        Button {
+                            Haptic.confirm()
+                            if let p = store.provider, let m = store.effectiveModel { withAnimation(.snappy) { ModelCatalog.shared.setForced(p, m, true) } }
+                        } label: {
+                            Text("按思考模型使用").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.onAccent)
+                                .frame(maxWidth: .infinity).frame(height: 46).background(Theme.accent, in: Capsule())
+                        }.buttonStyle(PressStyle(scale: 0.97))
+                    }
+                    .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                }
+                if !levels.isEmpty, let p = store.provider, let m = store.effectiveModel, ModelCatalog.shared.isForced(p, m) {
+                    Button("取消手动标记") { ModelCatalog.shared.setForced(p, m, false) }
+                        .font(.system(size: 14)).foregroundStyle(Theme.secondary).padding(.horizontal, 6)
+                }
                 VStack(spacing: 0) {
                     ForEach(levels, id: \.self) { n in
                         Button {

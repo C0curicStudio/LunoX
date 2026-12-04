@@ -53,6 +53,14 @@ final class ModelCatalog {
 
     private func key(_ p: Provider, _ m: String) -> String { p.id.uuidString + "|" + m }
 
+    /// 用户手动标记“这是思考模型”的模型（名字或服务商信息没识别出来时用）
+    private(set) var forced: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "forcedReasoning") ?? [])
+    func isForced(_ p: Provider?, _ m: String) -> Bool { p.map { forced.contains(key($0, m)) } ?? false }
+    func setForced(_ p: Provider, _ m: String, _ on: Bool) {
+        if on { forced.insert(key(p, m)) } else { forced.remove(key(p, m)) }
+        UserDefaults.standard.set(Array(forced), forKey: "forcedReasoning")
+    }
+
     func ingest(_ p: Provider, _ found: [String: ModelMeta]) {
         guard !found.isEmpty else { return }
         for (m, v) in found { meta[key(p, m)] = v }
@@ -72,6 +80,7 @@ final class ModelCatalog {
             if let x = v.efforts { c.efforts = x.sorted() }
             if let x = v.canOff { c.canOff = x }
         }
+        if !c.reasoning, let p, forced.contains(key(p, model)) { c.reasoning = true; c.canOff = true; c.efforts = [2, 3, 4] }
         if !c.reasoning { c.efforts = [] }
         return c
     }
