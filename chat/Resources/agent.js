@@ -61,9 +61,17 @@
     }
     var text = clip(document.body ? document.body.innerText : '', 3500);
     var maxY = Math.max(document.documentElement.scrollHeight - innerHeight, 0);
+    var areas = [];
+    document.querySelectorAll('canvas,iframe').forEach(function (e) {
+      var r = e.getBoundingClientRect();
+      if (r.width < 80 || r.height < 80 || r.bottom < 0 || r.top > innerHeight) return;
+      areas.push(e.tagName.toLowerCase() + ' 位置 x=' + Math.round(r.left) + ' y=' + Math.round(r.top) + ' 宽=' + Math.round(r.width) + ' 高=' + Math.round(r.height) + (e.src ? ' ' + clip(e.src.replace(/^https?:\/\//, ''), 50) : ''));
+    });
     return '网址：' + location.href + '\n标题：' + document.title +
-      '\n滚动：' + Math.round(scrollY) + '/' + Math.round(maxY) + '（视口高 ' + innerHeight + '）' +
-      '\n\n可操作元素：\n' + (out.join('\n') || '（没有找到）') + '\n\n页面文字：\n' + text;
+      '\n滚动：' + Math.round(scrollY) + '/' + Math.round(maxY) + '（视口 ' + innerWidth + '×' + innerHeight + '）' +
+      '\n\n可操作元素：\n' + (out.join('\n') || '（没有找到）') +
+      (areas.length ? '\n\n画布/内嵌框架（里面的内容没有编号，用 click_at / drag 按坐标操作）：\n' + areas.slice(0, 8).join('\n') : '') +
+      '\n\n页面文字：\n' + text;
   };
 
   A.text = function (limit) { return clip(document.body ? document.body.innerText : '', limit || 12000); };
@@ -249,6 +257,80 @@
       }
     }
     return on ? 'on' : 'off';
+  };
+
+  // —— 按坐标操作：给 canvas、游戏、内嵌框架用（坐标是可视区域里的像素）——
+  function pointTarget(x, y) {
+    var doc = document, ox = 0, oy = 0, el = doc.elementFromPoint(x, y);
+    for (var n = 0; el && el.tagName === 'IFRAME' && n < 4; n++) {
+      var r = el.getBoundingClientRect(), d = null;
+      try { d = el.contentDocument; } catch (e) { d = null; }
+      if (!d) return { cross: true, src: el.src || '', lx: x - ox - r.left, ly: y - oy - r.top };
+      ox += r.left; oy += r.top; doc = d; el = doc.elementFromPoint(x - ox, y - oy);
+    }
+    return { el: el, doc: doc, lx: x - ox, ly: y - oy };
+  }
+  function fireAt(doc, el, type, x, y) {
+    var w = doc.defaultView || window, isPtr = type.indexOf('pointer') === 0;
+    var C = isPtr && w.PointerEvent ? w.PointerEvent : w.MouseEvent;
+    var down = /down|move/.test(type);
+    el.dispatchEvent(new C(type, { bubbles: true, cancelable: true, view: w, composed: true, clientX: x, clientY: y, screenX: x, screenY: y,
+      button: 0, buttons: down ? 1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+  }
+  function touchAt(doc, el, type, x, y) {
+    try {
+      var w = doc.defaultView || window;
+      var t = new w.Touch({ identifier: 1, target: el, clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y });
+      var list = type === 'touchend' ? [] : [t];
+      el.dispatchEvent(new w.TouchEvent(type, { bubbles: true, cancelable: true, view: w, touches: list, targetTouches: list, changedTouches: [t] }));
+    } catch (e) {}
+  }
+  function tapDoc(doc, x, y) {
+    var el = doc.elementFromPoint(x, y);
+    if (!el) return '错误：(' + Math.round(x) + ',' + Math.round(y) + ') 这个位置没有元素';
+    touchAt(doc, el, 'touchstart', x, y);
+    fireAt(doc, el, 'pointerdown', x, y); fireAt(doc, el, 'mousedown', x, y);
+    if (el.focus) try { el.focus({ preventScroll: true }); } catch (e) {}
+    touchAt(doc, el, 'touchend', x, y);
+    fireAt(doc, el, 'pointerup', x, y); fireAt(doc, el, 'mouseup', x, y);
+    if (el.click) el.click(); else fireAt(doc, el, 'click', x, y);
+    return '已点击 (' + Math.round(x) + ',' + Math.round(y) + ') 处的 ' + el.tagName.toLowerCase();
+  }
+  function frame(t) { return new Promise(function (r) { setTimeout(r, t || 16); }); }
+  async function dragDoc(doc, x1, y1, x2, y2) {
+    var el = doc.elementFromPoint(x1, y1);
+    if (!el) return '错误：起点 (' + Math.round(x1) + ',' + Math.round(y1) + ') 没有元素';
+    fireAt(doc, el, 'pointerdown', x1, y1); fireAt(doc, el, 'mousedown', x1, y1); touchAt(doc, el, 'touchstart', x1, y1);
+    var steps = 14;
+    for (var i = 1; i <= steps; i++) {
+      var x = x1 + (x2 - x1) * i / steps, y = y1 + (y2 - y1) * i / steps, t = doc.elementFromPoint(x, y) || el;
+      fireAt(doc, t, 'pointermove', x, y); fireAt(doc, t, 'mousemove', x, y); touchAt(doc, t, 'touchmove', x, y);
+      await frame(16);
+    }
+    var end = doc.elementFromPoint(x2, y2) || el;
+    fireAt(doc, end, 'pointerup', x2, y2); fireAt(doc, end, 'mouseup', x2, y2); touchAt(doc, end, 'touchend', x2, y2);
+    return '已从 (' + Math.round(x1) + ',' + Math.round(y1) + ') 拖到 (' + Math.round(x2) + ',' + Math.round(y2) + ')';
+  }
+  A.tapLocal = function (x, y) { return tapDoc(document, x, y); };
+  A.dragLocal = function (x1, y1, x2, y2) { return dragDoc(document, x1, y1, x2, y2); };
+  A.clickAt = async function (x, y) {
+    x = +x; y = +y;
+    if (isNaN(x) || isNaN(y)) return '错误：click_at 需要 x、y';
+    await moveToPoint(x, y); press();
+    var t = pointTarget(x, y);
+    if (t.cross) return JSON.stringify({ cross: true, src: t.src, lx: t.lx, ly: t.ly });
+    return tapDoc(t.doc, t.lx, t.ly);
+  };
+  A.dragAt = async function (x1, y1, x2, y2) {
+    x1 = +x1; y1 = +y1; x2 = +x2; y2 = +y2;
+    if ([x1, y1, x2, y2].some(isNaN)) return '错误：drag 需要 x、y、x2、y2';
+    await moveToPoint(x1, y1); press();
+    var t = pointTarget(x1, y1);
+    if (t.cross) return JSON.stringify({ cross: true, src: t.src, lx: t.lx, ly: t.ly });
+    var p = moveToPoint(x2, y2);
+    var r = await dragDoc(t.doc, t.lx, t.ly, x2 - (x1 - t.lx), y2 - (y1 - t.ly));
+    await p;
+    return r;
   };
 
   window.__lunoAgent = A;
