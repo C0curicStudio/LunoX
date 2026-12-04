@@ -9,7 +9,6 @@ final class ToolRouter: @unchecked Sendable {
     private struct Rule { let label: String; let names: [String]; let pattern: String }
 
     private static let rules: [Rule] = [
-        Rule(label: "联网搜索", names: ["web_search", "fetch_url"], pattern: "搜|查|最新|新闻|近期|今天|今日|昨天|明天|目前|价格|股价|多少钱|官网|网址|http|www|发布|排名|比分|汇率|报道|资料|2025|2026"),
         Rule(label: "记忆", names: ["remember", "recall_memory"], pattern: "记住|记得|别忘|以后|我的|我是|偏好|之前|上次|记忆"),
         Rule(label: "日历", names: ["calendar_list_events", "calendar_add_event"], pattern: "日历|日程|会议|行程|安排|calendar"),
         Rule(label: "提醒与通知", names: ["reminders_list", "reminders_add", "schedule_notification"], pattern: "提醒|待办|通知|闹钟|提示我|remind|todo"),
@@ -35,8 +34,9 @@ final class ToolRouter: @unchecked Sendable {
         Rule(label: "插件", names: ["plugin_store"], pattern: "插件|技能|安装|连接器|mcp|skill|github|扩展"),
     ]
 
-    private static let coreWhenLong = ["web_search", "fetch_url", "load_skill"]
-    private static let caps: [String: Int] = ["web_search": 3, "fetch_url": 3]
+    /// 始终带着的：搜索和读网页由模型自己判断要不要用（说明里已写明“一般 1 次就够”）
+    private static let alwaysOn = ["web_search", "fetch_url"]
+    private static let caps: [String: Int] = ["web_search": 3, "fetch_url": 2]
 
     private let lock = NSLock()
     private(set) var allTools: [ToolDef] = []
@@ -76,6 +76,7 @@ final class ToolRouter: @unchecked Sendable {
                 act.insert("load_skill")
             } else { hid.append(("技能", ["load_skill"])) }
         }
+        for n in Self.alwaysOn where present.contains(n) { act.insert(n); claimed.insert(n) }
         for rule in Self.rules {
             let names = rule.names.filter { present.contains($0) && !claimed.contains($0) }
             guard !names.isEmpty else { continue }
@@ -85,7 +86,6 @@ final class ToolRouter: @unchecked Sendable {
                 || !used.isDisjoint(with: names)
                 || (rule.label == "图片识别" && hasImage)
                 || (rule.label == "浏览器操作" && browserOpen)
-                || (long && Self.coreWhenLong.contains { names.contains($0) })
             if hit { act.formUnion(names) } else { hid.append((rule.label, names)) }
         }
 
@@ -103,8 +103,8 @@ final class ToolRouter: @unchecked Sendable {
 
         active = act; hidden = hid
 
-        // 简单问题（没有任何工具被选中）：什么工具都不带，直接回答，也不留“启用工具”入口
-        if !act.isEmpty && !hid.isEmpty {
+        // 其余工具先不带，模型觉得需要时自己用 enable_tools 打开（和 Claude Code 的“延迟加载工具”一个思路）
+        if !hid.isEmpty {
             let me = self
             meta = ToolDef(
                 name: "enable_tools",
@@ -146,7 +146,6 @@ final class ToolRouter: @unchecked Sendable {
     /// 本轮要发给模型的工具说明（每一轮重新取，启用后立刻生效）
     func schemas() -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
-        guard !active.isEmpty else { return [] }
         var out = allTools.filter { active.contains($0.name) }.map(\.schema)
         if !hidden.isEmpty, let m = meta {
             var s = m.schema
