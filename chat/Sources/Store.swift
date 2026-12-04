@@ -468,7 +468,7 @@ final class AppStore {
             return
         }
         errorText = nil
-        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "正在提交视频任务…")) }
+        mutate(id) { var m = ChatMessage(role: .assistant, text: ""); m.info = "§gen:video|\(Date().timeIntervalSince1970)"; $0.messages.append(m) }
         streamingIDs.insert(id); beginBG()
         searching = false
         tasks[id] = Task { [weak self] in
@@ -497,7 +497,7 @@ final class AppStore {
             return
         }
         errorText = nil
-        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+        mutate(id) { var m = ChatMessage(role: .assistant, text: ""); m.info = "§gen:image|\(Date().timeIntervalSince1970)"; $0.messages.append(m) }
         streamingIDs.insert(id); beginBG()
         searching = false
         tasks[id] = Task { [weak self] in
@@ -759,6 +759,7 @@ final class AppStore {
 
     private func finish(_ id: UUID) {
         mutate(id) { c in
+            if let i = c.messages.indices.last, c.messages[i].info.hasPrefix("§gen:") { c.messages[i].info = "" }
             if let l = c.messages.last, l.role == .assistant, l.text.isEmpty, l.toolCalls.isEmpty, l.attachments.isEmpty { c.messages.removeLast() }
             c.updated = Date()
         }

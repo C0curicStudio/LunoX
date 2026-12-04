@@ -525,6 +525,7 @@ struct TurnView: View {
             let split = ThinkSplit.split(m.text)
             let think = m.reasoning.isEmpty ? split.think : m.reasoning
             var body = store.applyRegex(split.body, user: false)
+            if streaming, m.info.hasPrefix("§gen:") { body = "" }
             if !streaming, store.prefs.entityLinks, !store.voiceMode, !body.contains("[[") { body = Entity.annotate(body) }
             let live = streaming && mi == msgs.count - 1 && body.isEmpty && m.toolCalls.isEmpty && m.thinkSecs == 0
             if !think.isEmpty { cur.append(.think(id: m.id, text: think, secs: m.thinkSecs, live: live)) }
@@ -573,7 +574,10 @@ struct TurnView: View {
                 case .extras(let m): extras(m)
                 }
             }
-            if waiting {
+            if streaming, let g = msgs.last, g.info.hasPrefix("§gen:"), g.attachments.isEmpty {
+                let parts = g.info.dropFirst(5).split(separator: "|")
+                GenPlaceholder(video: parts.first == "video", start: Date(timeIntervalSince1970: Double(parts.last ?? "") ?? Date().timeIntervalSince1970), note: g.text)
+            } else if waiting {
                 if store.searching { Label("正在联网搜索…", systemImage: "globe").font(.system(size: 15)).foregroundStyle(Theme.secondary).symbolEffect(.pulse) }
                 else { TypingDots() }
             }
@@ -582,7 +586,7 @@ struct TurnView: View {
                 let links = LinkFetcher.urls(in: targetBody)
                 if !links.isEmpty { LinkCards(urls: links) }
                 ForEach(LinkFetcher.modelURLs(in: targetBody), id: \.self) { Model3DCard(url: $0) }
-                if store.prefs.showInfo, let info = msgs.last(where: { !$0.info.isEmpty })?.info {
+                if store.prefs.showInfo, let info = msgs.last(where: { !$0.info.isEmpty && !$0.info.hasPrefix("§") })?.info {
                     Text(info).font(.system(size: 11.5)).foregroundStyle(Theme.secondary)
                 }
                 if !targetBody.isEmpty || !target.attachments.isEmpty { actions }
