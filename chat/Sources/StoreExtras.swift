@@ -40,7 +40,7 @@ extension AppStore {
     }
 
     /// 压缩上下文：让模型把此前的对话写成摘要，之后只带摘要继续（比清除更不丢信息）。
-    func compressContext() {
+    func compressContext(focus: String = "") {
         guard !isStreaming, !compressing, let id = currentID, let c = current, let p = provider, let m = effectiveModel else { return }
         var msgs = c.messages
         if let k = msgs.lastIndex(where: { $0.role == .system }) { msgs = Array(msgs[(k + 1)...]) }
@@ -60,7 +60,7 @@ extension AppStore {
             defer { compressing = false }
             do {
                 let sum = try await ChatAPI.complete(provider: p, model: m,
-                    system: "你是对话压缩器。把下面的对话压缩成给同一个助手继续对话用的摘要：保留用户的目标、已确定的事实和结论、做过的决定、用户偏好、关键数据 / 代码 / 链接、尚未完成的事项。去掉寒暄和过程。用条目写，尽量短。只输出摘要。",
+                    system: "你是对话压缩器。把下面的对话压缩成给同一个助手继续对话用的摘要：保留用户的目标、已确定的事实和结论、做过的决定、用户偏好、关键数据 / 代码 / 链接、尚未完成的事项。去掉寒暄和过程。用条目写，尽量短。只输出摘要。" + (focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "\n用户特别要求保留 / 侧重：" + focus),
                     prompt: transcript, kind: "压缩")
                 guard !sum.isEmpty else { errorText = "压缩失败：没有得到摘要"; return }
                 mutate(id) { c in

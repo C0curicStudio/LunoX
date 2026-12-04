@@ -103,10 +103,6 @@ struct PlusSheet: View {
                         }
                         if !(store.current?.messages.isEmpty ?? true) {
                             row("square.and.arrow.up", "导出对话") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { export() } }
-                            divider
-                            row("scissors", "清除上下文") { store.clearContext(); dismiss() }
-                            divider
-                            row("arrow.down.right.and.arrow.up.left", store.compressing ? "正在压缩…" : "压缩上下文") { store.compressContext(); dismiss() }
                         }
                     }
                 }

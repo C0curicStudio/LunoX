@@ -655,11 +655,11 @@ enum ChatAPI {
         return data
     }
 
-    static func transcribe(provider p: Provider, model: String, audio: Data) async throws -> String {
-        try await UsageProbe.timed(p, model: model, kind: "语音识别") { try await transcribeRaw(provider: p, model: model, audio: audio) }
+    static func transcribe(provider p: Provider, model: String, audio: Data, file: String = "audio.m4a", mime: String = "audio/m4a") async throws -> String {
+        try await UsageProbe.timed(p, model: model, kind: "语音识别") { try await transcribeRaw(provider: p, model: model, audio: audio, file: file, mime: mime) }
     }
 
-    private static func transcribeRaw(provider p: Provider, model: String, audio: Data) async throws -> String {
+    private static func transcribeRaw(provider p: Provider, model: String, audio: Data, file: String, mime: String) async throws -> String {
         guard let url = endpoint(p.baseURL, "/audio/transcriptions") else { throw APIError(message: "服务商地址无效") }
         let boundary = "luno-\(UUID().uuidString)"
         var req = URLRequest(url: url)
@@ -669,7 +669,7 @@ enum ChatAPI {
         var body = Data()
         func field(_ n: String, _ v: String) { body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(n)\"\r\n\r\n\(v)\r\n".utf8)) }
         field("model", model)
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.m4a\"\r\nContent-Type: audio/m4a\r\n\r\n".utf8))
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(file)\"\r\nContent-Type: \(mime)\r\n\r\n".utf8))
         body.append(audio)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         req.httpBody = body

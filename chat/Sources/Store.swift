@@ -41,13 +41,14 @@ final class AppStore {
     /// 语音 / 通话没法用时的原因（弹窗提示，可一键打开系统设置）
     var voiceIssue: String?
     var voiceMode = false
-    var screenSharing = false
     var browserPrompt: String?
     /// 工具授权请求（等待用户点允许/拒绝）
     var approval: ApprovalRequest?
     /// 从“消息导航”跳转到某条消息
     var scrollTarget: UUID?
     var showModelPicker = false
+    var notice: String?
+    var sidebarTick = 0
     var pickerEffort = false
     /// 生成过程中继续发送的消息：排队，工具回合之间或回复结束后自动接上，不中断原任务
     struct Queued: Identifiable { let id = UUID(); let text: String; let attachments: [Attachment] }
@@ -814,7 +815,6 @@ final class AppStore {
         // 记忆：开了工具就走 recall_memory 工具按需读取；没开工具才直接带上
         if !tools, !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
-        if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
         return s
     }
 

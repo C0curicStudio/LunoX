@@ -154,6 +154,14 @@ struct ChatView: View {
                 .onTapGesture { store.errorText = nil }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if let n = store.notice {
+                Text(n).font(.footnote).foregroundStyle(Theme.text)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .onTapGesture { store.notice = nil }
+                    .task(id: n) { try? await Task.sleep(nanoseconds: 3_500_000_000); if store.notice == n { store.notice = nil } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if let plan = store.current?.plan, !plan.isEmpty, !inCall {
                 PlanCard(items: plan).transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -172,6 +180,8 @@ struct ChatView: View {
                 .padding(.top, -26).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
         }
         .animation(.snappy(duration: 0.3), value: store.errorText)
+        .animation(.snappy(duration: 0.3), value: store.notice)
+        .onChange(of: store.sidebarTick) { _, _ in openSidebar() }
         .animation(.snappy(duration: 0.3), value: store.approval?.id)
         .animation(.spring(response: 0.45, dampingFraction: 0.86), value: inCall)
         .animation(.snappy, value: store.current?.plan)
