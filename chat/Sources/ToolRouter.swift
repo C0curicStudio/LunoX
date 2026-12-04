@@ -4,7 +4,6 @@ import Foundation
 /// 以前每一轮都把几十个工具的说明发给模型，既费 token，也容易让模型乱调用、一个简单问题绕很多步。
 /// 现在：常用的（搜索、读网页、技能、记忆）始终带上；手机、命令行、浏览器、连接器等按问题里的关键词、
 /// 或者这个对话里用过的才带；模型发现不够用时，可以用 enable_tools 自己打开某一类。
-/// 另外限制每次回答里搜索 / 读网页的次数，防止反复搜。
 final class ToolRouter: @unchecked Sendable {
     private struct Rule { let label: String; let names: [String]; let pattern: String }
 
@@ -34,15 +33,13 @@ final class ToolRouter: @unchecked Sendable {
         Rule(label: "插件", names: ["plugin_store"], pattern: "插件|技能|安装|连接器|mcp|skill|github|扩展"),
     ]
 
-    /// 始终带着的：搜索和读网页由模型自己判断要不要用（说明里已写明“一般 1 次就够”）
-    private static let alwaysOn = ["web_search", "fetch_url"]
-    private static let caps: [String: Int] = ["web_search": 3, "fetch_url": 2]
+    /// 始终带着的：搜索、读网页、查时间，用不用、用几次都由模型自己判断，不设上限
+    private static let alwaysOn = ["web_search", "fetch_url", "get_current_time"]
 
     private let lock = NSLock()
     private(set) var allTools: [ToolDef] = []
     private var active = Set<String>()
     private var hidden: [(label: String, names: [String])] = []
-    private var counts: [String: Int] = [:]
     private var meta: ToolDef?
 
     static func make(tools: [ToolDef], text: String, used: Set<String>, hasImage: Bool, browserOpen: Bool, skillNames: [String], forceAll: Bool) -> ToolRouter {
@@ -53,17 +50,7 @@ final class ToolRouter: @unchecked Sendable {
 
     private func setup(tools: [ToolDef], text: String, used: Set<String>, hasImage: Bool, browserOpen: Bool, skillNames: [String], forceAll: Bool) {
         let long = text.count > 40
-        // 限制搜索 / 读网页次数
-        var list = tools.map { t -> ToolDef in
-            guard let cap = Self.caps[t.name] else { return t }
-            let name = t.name, run = t.run
-            return ToolDef(name: t.name, schema: t.schema, run: { [weak self] a in
-                if let me = self, me.bump(name) > cap {
-                    return ("本轮已经\(name == "web_search" ? "搜索" : "读取网页")\(cap) 次了，请直接基于已有结果回答；确实不够再告诉用户还缺什么。", false)
-                }
-                return await run(a)
-            }, group: t.group)
-        }
+        var list = tools
         let present = Set(list.map(\.name))
         var claimed = Set<String>()
         var act = Set<String>()
@@ -122,12 +109,6 @@ final class ToolRouter: @unchecked Sendable {
         allTools = list
     }
 
-    private func bump(_ n: String) -> Int {
-        lock.lock(); defer { lock.unlock() }
-        counts[n, default: 0] += 1
-        return counts[n]!
-    }
-
     private func enable(_ want: [String]) -> String {
         lock.lock(); defer { lock.unlock() }
         var done: [String] = []
@@ -149,7 +130,7 @@ final class ToolRouter: @unchecked Sendable {
         var out = allTools.filter { active.contains($0.name) }.map(\.schema)
         if !hidden.isEmpty, let m = meta {
             var s = m.schema
-            s["description"] = "需要时启用更多工具。当前未启用的类别：" + hidden.map(\.label).joined(separator: "、") + "。"
+            s["description"] = "启用更多工具：" + hidden.map(\.label).joined(separator: "、")
             out.append(s)
         }
         return out

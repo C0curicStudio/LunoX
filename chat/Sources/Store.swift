@@ -790,10 +790,6 @@ final class AppStore {
         if !inj.isEmpty { s += "\n\n" + inj.joined(separator: "\n\n") }
         // 记忆：开了工具就走 recall_memory 工具按需读取；没开工具才直接带上
         if !tools, !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
-        if tools {
-            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd EEEE"; f.locale = Locale(identifier: "zh_CN")
-            s += "\n\n今天是 \(f.string(from: Date()))（\(TimeZone.current.identifier)）。"
-        }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
         if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
         return s

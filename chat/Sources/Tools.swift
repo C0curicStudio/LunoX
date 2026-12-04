@@ -209,7 +209,7 @@ enum ToolRegistry {
                 }),
             ToolDef(
                 name: "web_search",
-                schema: ["name": "web_search", "description": "联网搜索，返回标题、链接和摘要。只在需要最新信息、或你不确定时用；一般搜 1 次就够，信息够了就直接回答，不要反复搜。",
+                schema: ["name": "web_search", "description": "联网搜索，返回标题、链接和摘要",
                          "parameters": ["type": "object",
                                         "properties": ["query": ["type": "string", "description": "搜索关键词"]],
                                         "required": ["query"]]],
@@ -222,7 +222,7 @@ enum ToolRegistry {
                 }),
             ToolDef(
                 name: "fetch_url",
-                schema: ["name": "fetch_url", "description": "读取某个网页的正文（最多约 5000 字）。只在搜索摘要不够时用，最多读 1–2 个页面。",
+                schema: ["name": "fetch_url", "description": "抓取网页并返回正文文字",
                          "parameters": ["type": "object",
                                         "properties": ["url": ["type": "string", "description": "网页地址"]],
                                         "required": ["url"]]],

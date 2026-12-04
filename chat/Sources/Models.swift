@@ -362,7 +362,7 @@ struct Prefs: Codable, Equatable {
     /// 允许模型输出画板（HTML / 3D）
     var canvasOutput = true
     /// 单次回答里最多连续调用几轮工具
-    var maxRounds = 12
+    var maxRounds = 50
     var workflows: [Workflow] = Workflow.seeds
     var scheduled: [ScheduledTask] = []
     var projects: [Project] = []
@@ -397,6 +397,6 @@ struct Prefs: Codable, Equatable {
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
         reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
         favModels = c.get(.favModels, []); entityLinks = c.get(.entityLinks, true); autoSearch = c.get(.autoSearch, true); canvasOutput = c.get(.canvasOutput, true)
-        maxRounds = min(max(c.get(.maxRounds, 12), 2), 50); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, []); projects = c.get(.projects, []); disabledBuiltin = c.get(.disabledBuiltin, []); smartTools = c.get(.smartTools, true)
+        maxRounds = { let v = c.get(.maxRounds, 50); return v == 12 ? 50 : min(max(v, 2), 50) }(); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, []); projects = c.get(.projects, []); disabledBuiltin = c.get(.disabledBuiltin, []); smartTools = c.get(.smartTools, true)
     }
 }
