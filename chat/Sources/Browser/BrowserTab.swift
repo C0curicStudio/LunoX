@@ -66,7 +66,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         w.scrollView.verticalScrollIndicatorInsets.bottom = 88
 
         observers = [
-            w.observe(\.estimatedProgress) { [weak self] w, _ in let v = w.estimatedProgress; Task { @MainActor in self?.progress = v } },
+            w.observe(\.estimatedProgress) { [weak self] w, _ in let v = w.estimatedProgress; MainActor.assumeIsolated { if let s = self, abs(s.progress - v) > 0.02 || v >= 1 { s.progress = v } } },
             w.observe(\.title) { [weak self] w, _ in let v = w.title ?? ""; Task { @MainActor in if !v.isEmpty { self?.title = v } } },
             w.observe(\.url) { [weak self] w, _ in let v = w.url; Task { @MainActor in if v != nil { self?.url = v } } },
             w.observe(\.canGoBack) { [weak self] w, _ in let v = w.canGoBack; Task { @MainActor in self?.canGoBack = v } },
@@ -74,7 +74,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
             w.observe(\.isLoading) { [weak self] w, _ in let v = w.isLoading; Task { @MainActor in self?.isLoading = v } },
             w.scrollView.observe(\.contentOffset) { [weak self] sv, _ in
                 let y = sv.contentOffset.y, drag = sv.isDragging || sv.isDecelerating
-                Task { @MainActor in self?.scrolled(y, dragging: drag) }
+                MainActor.assumeIsolated { self?.scrolled(y, dragging: drag) }
             },
             w.observe(\.hasOnlySecureContent) { [weak self] w, _ in let v = w.hasOnlySecureContent; Task { @MainActor in self?.secure = v } },
         ]
@@ -135,6 +135,12 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func js(_ code: String) async -> Any? {
         guard let w = webView else { return nil }
         return try? await w.evaluateJavaScript(code)
+    }
+
+    /// 执行表达式并等它的 Promise 完成（点击、输入、平滑滚动都是异步的），结果才可靠。
+    func jsAwait(_ expr: String) async -> Any? {
+        guard let w = webView else { return nil }
+        return try? await w.callAsyncJavaScript("return await (\(expr));", arguments: [:], in: nil, contentWorld: .page)
     }
 
     func captureThumbnail() async {

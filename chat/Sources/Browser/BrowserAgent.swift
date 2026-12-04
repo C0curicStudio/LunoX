@@ -48,9 +48,9 @@ final class BrowserAgent {
         await tab.waitForLoad()
         guard await inject(tab) else { return ("当前没有打开的网页，请先用 browser 工具的 open 打开一个地址。", true) }
         _ = await tab.js("window.__lunoAgent.setActive(true)")
-        let r = await tab.js("window.__lunoAgent.\(expr)")
+        let r = await tab.jsAwait("window.__lunoAgent.\(expr)")
         if waitAfter {
-            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await Task.sleep(nanoseconds: 350_000_000)
             await tab.waitForLoad(timeout: 10)
         }
         if let s = r as? String { return (s, s.hasPrefix("错误")) }
