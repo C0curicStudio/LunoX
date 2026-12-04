@@ -556,6 +556,8 @@ enum ChatAPI {
             }
             guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw APIError(message: "返回格式无法识别") }
             let rows = ((obj["models"] ?? obj["data"]) as? [[String: Any]]) ?? []
+            let meta = ModelCatalog.parse(p.kind, rows), prov = p0
+            Task { @MainActor in ModelCatalog.shared.ingest(prov, meta) }
             return rows.compactMap { r -> String? in
                 if let v = (r["visibility"] as? String)?.lowercased(), v == "hide" || v == "hidden" { return nil }
                 return (r["slug"] as? String) ?? (r["id"] as? String)

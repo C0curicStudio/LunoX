@@ -639,6 +639,8 @@ final class AppStore {
             }
 
             var round = 0
+            var gpLive = gp
+            var retriedNoThink = false
             loop: while true {
                 guard let self else { return }
                 let schemas = router?.schemas() ?? []
@@ -682,7 +684,7 @@ final class AppStore {
                             cont.onTermination = { _ in t.cancel() }
                         }
                     } else {
-                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gp,
+                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gpLive,
                                                 usage: UsageTag(kind: "对话", convID: id, convTitle: convTitle))
                     }
                     for try await ev in stream {
@@ -692,6 +694,7 @@ final class AppStore {
                             if !gotFirst { gotFirst = true; Haptic.tick() }
                             buf.add(text: d, store: self, id)
                         case .reasoning(let r):
+                            if local == nil { ModelCatalog.shared.learnReasoning(remote, remoteModel ?? "") }
                             if self.prefs.reasoning == 1 { continue }   // 关闭思考：服务端仍返回时也不显示
                             if thinkStart == nil { thinkStart = Date(); if !gotFirst { gotFirst = true; Haptic.tick() } }
                             buf.add(reason: r, store: self, id)
@@ -711,6 +714,16 @@ final class AppStore {
                     }
                 } catch {
                     buf.flush(self, id)
+                    // 带思考参数被服务商拒绝：记下该模型不支持思考，去掉参数自动重试一次
+                    let msg = error.localizedDescription.lowercased()
+                    if !retriedNoThink, !gotFirst, local == nil, gpLive.reasoning != 0, !Task.isCancelled,
+                       msg.contains("http 400") || msg.contains("http 422"),
+                       msg.contains("reasoning") || msg.contains("thinking") || msg.contains("effort") {
+                        retriedNoThink = true
+                        ModelCatalog.shared.learnNoReasoning(remote, remoteModel ?? "")
+                        gpLive.reasoning = 0
+                        continue loop
+                    }
                     if !Task.isCancelled { self.errorText = error.localizedDescription }
                     break loop
                 }
