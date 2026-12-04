@@ -24,7 +24,7 @@ struct GenPlaceholder: View {
             let t = tl.date.timeIntervalSince(start)
             let p = progress(t)
             VStack(alignment: .leading, spacing: 14) {
-                Shimmer(text: title(p), time: tl.date.timeIntervalSinceReferenceDate)
+                GenShimmer(text: title(p), time: tl.date.timeIntervalSinceReferenceDate)
                 ZStack(alignment: .bottomTrailing) {
                     DotField(time: tl.date.timeIntervalSinceReferenceDate)
                     Text("\(Int(p * 100))%")
@@ -40,7 +40,7 @@ struct GenPlaceholder: View {
     }
 }
 
-private struct Shimmer: View {
+private struct GenShimmer: View {
     let text: String
     let time: Double
     var body: some View {
