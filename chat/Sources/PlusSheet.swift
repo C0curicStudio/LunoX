@@ -118,7 +118,7 @@ struct PlusSheet: View {
             }
             .navigationDestination(for: String.self) { _ in permPage }
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onAppear { recent.load() }
     }
@@ -307,7 +307,7 @@ struct QuickAskSheet: View {
                 .padding(6).glass(Capsule()).padding(.horizontal, 14).padding(.vertical, 8)
             }
         }
-        .presentationDetents([.fraction(0.55), .large])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 

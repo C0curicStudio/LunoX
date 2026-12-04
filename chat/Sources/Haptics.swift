@@ -56,3 +56,10 @@ struct PressStyle: ButtonStyle {
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
+
+extension View {
+    /// 底部弹出的窗口统一规格：可停在中间，也可拉到全屏，顶部有拖动条。
+    func popup() -> some View {
+        presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+    }
+}

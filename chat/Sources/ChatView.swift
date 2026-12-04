@@ -40,10 +40,10 @@ struct ChatView: View {
             Haptic.prepare()
             if store.showVoiceCall { startCall() }
         }
-        .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet() }
-        .sheet(isPresented: $store.showTools) { ToolsSheet() }
-        .sheet(isPresented: $store.showMiniMap) { MiniMapSheet() }
-        .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c) } }
+        .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet().popup() }
+        .sheet(isPresented: $store.showTools) { ToolsSheet().popup() }
+        .sheet(isPresented: $store.showMiniMap) { MiniMapSheet().popup() }
+        .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c).popup() } }
     }
 
     private func startCall() {

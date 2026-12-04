@@ -286,7 +286,7 @@ struct EditTextSheet: View {
                     ToolbarItem(placement: .confirmationAction) { Button("保存") { onSave(text); Haptic.success(); dismiss() }.fontWeight(.semibold) }
                 }
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -480,7 +480,7 @@ struct UserRow: View {
             Button { store.fork(from: message.id) } label: { Label("从这里分叉对话", systemImage: "arrow.triangle.branch") }
             Button(role: .destructive) { store.deleteFrom(message.id) } label: { Label("删除此条及之后", systemImage: "trash") }
         }
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.text) }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.text).popup() }
     }
 }
 
@@ -573,9 +573,9 @@ struct TurnView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(streaming ? nil : .snappy(duration: 0.3), value: blocks.count)
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: targetBody) }
-        .sheet(isPresented: $sharing) { ShareCardSheet(text: targetBody, title: store.current?.title ?? "LunoX") }
-        .sheet(isPresented: $editing) { EditTextSheet(text: targetBody) { store.setText(target.id, $0) } }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: targetBody).popup() }
+        .sheet(isPresented: $sharing) { ShareCardSheet(text: targetBody, title: store.current?.title ?? "LunoX").popup() }
+        .sheet(isPresented: $editing) { EditTextSheet(text: targetBody) { store.setText(target.id, $0) }.popup() }
     }
 
     @ViewBuilder

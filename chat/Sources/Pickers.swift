@@ -483,9 +483,9 @@ struct ToolsSheet: View {
             .padding(.horizontal, 16)
         }
         .background(Theme.bg)
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .sheet(isPresented: $sandbox) { NavigationStack { SandboxView() } }
+        .sheet(isPresented: $sandbox) { NavigationStack { SandboxView() }.popup() }
     }
 
     private func header(_ t: String, _ count: String?, _ open: Binding<Bool>) -> some View {

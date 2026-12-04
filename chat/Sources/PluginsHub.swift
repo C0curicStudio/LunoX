@@ -142,12 +142,12 @@ struct PluginsHub: View {
                 InstalledPage()
             }
         }
-        .sheet(item: $importTarget) { t in SkillImportSheet(url: t.url) }
+        .sheet(item: $importTarget) { t in SkillImportSheet(url: t.url).popup() }
         .sheet(item: $tokenFor) { e in
-            TokenSheet(entry: e) { token in addConnector(e.make(token: token), login: false) }.presentationDetents([.height(300)])
+            TokenSheet(entry: e) { token in addConnector(e.make(token: token), login: false) }.presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showJSON) {
-            ImportSheet { servers in for s in servers { addConnector(s, login: false) } }
+            ImportSheet { servers in for s in servers { addConnector(s, login: false) } }.popup()
         }
         .alert("从 GitHub 导入", isPresented: $askURL) {
             TextField("仓库链接或 用户名/仓库名", text: $urlText).textInputAutocapitalization(.never).autocorrectionDisabled()

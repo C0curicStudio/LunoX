@@ -83,19 +83,19 @@ struct BrowserView: View {
         }
         .sheet(isPresented: $showSearch) {
             SearchSheet(askAI: { q in showSearch = false; aiPrompt = q; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showAI = true } })
-                .presentationDetents([.large]).presentationDragIndicator(.hidden)
+                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showMenu) {
             BrowserMenu(showLibrary: $showLibrary, showFind: $showFind, showTabs: $showTabs, showSettings: $showBrowserSettings, close: { showMenu = false })
                 .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showLibrary) { LibraryView().presentationDetents([.large]) }
+        .sheet(isPresented: $showLibrary) { LibraryView().presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showBrowserSettings) {
             NavigationStack {
                 BrowserSettingsView()
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { showBrowserSettings = false } } }
             }
-            .presentationDetents([.large])
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showAI) {
             AIPanelSheet(initialPrompt: aiPrompt)

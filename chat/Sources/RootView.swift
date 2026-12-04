@@ -109,10 +109,10 @@ struct RootView: View {
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
         // 几个弹层各挂在自己的空视图上，避免同一个视图上挂多个 sheet 时偶发的“点了不弹”
-        .background(Color.clear.sheet(isPresented: $store.showSettings) { SettingsView() })
-        .background(Color.clear.sheet(item: $store.hub) { h in HubSheet(hub: h) })
+        .background(Color.clear.sheet(isPresented: $store.showSettings) { SettingsView().popup() })
+        .background(Color.clear.sheet(item: $store.hub) { h in HubSheet(hub: h).popup() })
         .background(Color.clear.sheet(item: $store.entity) { ref in
-            EntitySheet(ref: ref).presentationDetents([.fraction(0.78), .large]).presentationDragIndicator(.visible)
+            EntitySheet(ref: ref).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         })
         .overlay {
             if showSplash { SplashView().transition(.opacity).zIndex(10) }
