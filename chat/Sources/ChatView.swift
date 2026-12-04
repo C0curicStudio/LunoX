@@ -228,8 +228,9 @@ struct ChatView: View {
                     Capsule().frame(width: 12, height: 2)
                 }
                 .foregroundStyle(Theme.text)
-                .frame(width: 34, height: 40, alignment: .leading)
-                .contentShape(Rectangle())
+                .frame(width: 42, height: 42)
+                .glass(Circle(), interactive: true)
+                .contentShape(Circle())
             }.buttonStyle(PressStyle())
             Button { Haptic.tap(); store.showModelPicker = true } label: {
                 VStack(alignment: .leading, spacing: 1) {
@@ -240,6 +241,7 @@ struct ChatView: View {
                 .contentShape(Rectangle())
             }.buttonStyle(PressStyle(scale: 0.97))
             Spacer(minLength: 0)
+            HStack(spacing: 0) {
             if (store.current?.messages.count ?? 0) > 1 {
                 Button { Haptic.tap(); store.showMiniMap = true } label: {
                     Image(systemName: "map").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
@@ -251,8 +253,10 @@ struct ChatView: View {
             Button { Haptic.confirm(); withAnimation(.snappy) { store.newChat() } } label: {
                 Image(systemName: "square.and.pencil").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
             }.buttonStyle(PressStyle())
+            }
+            .padding(.horizontal, 6).frame(height: 42).glass(Capsule(), interactive: true)
         }
-        .padding(.horizontal, 14).padding(.vertical, 2)
+        .padding(.horizontal, 14).padding(.vertical, 4)
         .background(Theme.bg)
         .animation(.snappy, value: store.current?.messages.count ?? 0 > 1)
     }
@@ -339,11 +343,11 @@ struct ChatView: View {
                 .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
                 .transition(.opacity)
             } else {
-                TextField(transcribing ? "正在识别…" : "输入消息与AI聊天（长按说话）", text: $text, axis: .vertical)
+                TextField(transcribing ? "正在识别…" : "询问 LunoX 或长按说话", text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
+                    .padding(.horizontal, 6).padding(.vertical, 10)
                     .allowsHitTesting(focused)
             }
         }
@@ -408,8 +412,28 @@ struct ChatView: View {
         .animation(.snappy, value: pending.count)
     }
 
+    /// 点开输入条才展开模型和强度；失去焦点且没有内容时自动收起。
+    private var expanded: Bool { focused || holding || !text.isEmpty || !pending.isEmpty || store.quote != nil }
+
+    private var queuedRows: some View {
+        let q = store.queued[store.currentID ?? UUID()] ?? []
+        return VStack(spacing: 4) {
+            ForEach(q) { m in
+                HStack(spacing: 8) {
+                    Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                    Text(m.text.isEmpty ? "（附件）" : m.text).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button { withAnimation(.snappy) { store.dropQueued(m.id) } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondary) }.buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12).padding(.top, 6)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
     private var inputCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
+            queuedRows
             if let q = store.quote {
                 HStack(alignment: .top, spacing: 8) {
                     RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent.opacity(0.6)).frame(width: 3)
@@ -421,54 +445,63 @@ struct ChatView: View {
                 .padding(.horizontal, 12).padding(.top, 8)
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            if !pending.isEmpty { pendingRow }
-            inputField
-            HStack(spacing: 2) {
-                Button { Haptic.tap(); store.showModelPicker = true } label: {
-                    BrandIcon(name: store.activeModelName ?? "", fallback: (store.provider?.name ?? "") + " " + (store.provider?.baseURL ?? ""), size: 26)
-                        .frame(width: 36, height: 36)
-                }.buttonStyle(PressStyle(scale: 0.9))
-                if store.currentCaps?.reasoning == true {
-                    toolbarIcon(reasoningIcon, on: (store.effortLabel ?? "") != "" && store.effortLabel != "关闭") { Haptic.tap(); store.pickerEffort = true; store.showModelPicker = true }
-                }
-                Spacer(minLength: 0)
-                Button { Haptic.tap(); store.showModelPicker = true } label: {
-                    HStack(spacing: 5) {
-                        Text(store.pillTitle).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
-                        if let e = store.effortLabel { Text(e).font(.system(size: 14)).foregroundStyle(Theme.secondary) }
-                    }
-                    .padding(.horizontal, 13).frame(height: 34)
-                    .background(Theme.userBubble, in: Capsule())
-                    .frame(maxWidth: 190)
-                }.buttonStyle(PressStyle(scale: 0.95))
+            if !pending.isEmpty { pendingRow.padding(.top, 6) }
+            HStack(alignment: .bottom, spacing: 6) {
                 Button { Haptic.tap(); focused = false; showPlus = true } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 22, weight: .regular))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(width: 36, height: 36)
+                    Image(systemName: "plus").font(.system(size: 20, weight: .regular)).foregroundStyle(Theme.text)
+                        .frame(width: 40, height: 40).background(Theme.userBubble, in: Circle())
                 }.buttonStyle(PressStyle(scale: 0.9))
-                Button {
+                inputField.frame(minHeight: 40)
+                HStack(spacing: 6) {
                     if store.isStreaming {
-                        Haptic.confirm(); store.stop()
-                    } else if !canSend {
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { store.showVoiceCall = true }
-                    } else {
-                        send()
+                        Button { Haptic.confirm(); store.stop() } label: {
+                            Image(systemName: "stop.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
+                                .frame(width: 40, height: 40).background(Theme.userBubble, in: Circle())
+                        }.buttonStyle(PressStyle(scale: 0.9)).transition(.scale.combined(with: .opacity))
                     }
-                } label: {
-                    Image(systemName: store.isStreaming ? "stop.fill" : (canSend ? "arrow.up" : "waveform"))
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle((canSend || store.isStreaming) ? Theme.onAccent : Theme.secondary)
-                        .frame(width: 36, height: 36)
-                        .background((canSend || store.isStreaming) ? Theme.accent : Theme.userBubble, in: Circle())
-                        .contentTransition(.symbolEffect(.replace))
+                    if canSend {
+                        Button { send() } label: {
+                            Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
+                                .frame(width: 40, height: 40).background(Theme.accent, in: Circle())
+                        }.buttonStyle(PressStyle(scale: 0.9)).transition(.scale.combined(with: .opacity))
+                    } else if !store.isStreaming {
+                        Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { store.showVoiceCall = true } } label: {
+                            Image(systemName: "waveform").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
+                                .frame(width: 40, height: 40).background(Theme.userBubble, in: Circle())
+                        }.buttonStyle(PressStyle(scale: 0.9)).transition(.scale.combined(with: .opacity))
+                    }
                 }
-                .buttonStyle(PressStyle(scale: 0.9))
+            }
+            if expanded {
+                HStack(spacing: 2) {
+                    Button { Haptic.tap(); store.showModelPicker = true } label: {
+                        BrandIcon(name: store.activeModelName ?? "", fallback: (store.provider?.name ?? "") + " " + (store.provider?.baseURL ?? ""), size: 26)
+                            .frame(width: 36, height: 36)
+                    }.buttonStyle(PressStyle(scale: 0.9))
+                    if store.currentCaps?.reasoning == true {
+                        toolbarIcon(reasoningIcon, on: (store.effortLabel ?? "") != "" && store.effortLabel != "关闭") { Haptic.tap(); store.pickerEffort = true; store.showModelPicker = true }
+                    }
+                    Spacer(minLength: 0)
+                    Button { Haptic.tap(); store.showModelPicker = true } label: {
+                        HStack(spacing: 5) {
+                            Text(store.pillTitle).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                            if let e = store.effortLabel { Text(e).font(.system(size: 14)).foregroundStyle(Theme.secondary) }
+                        }
+                        .padding(.horizontal, 13).frame(height: 32)
+                        .background(Theme.userBubble, in: Capsule())
+                        .frame(maxWidth: 190)
+                    }.buttonStyle(PressStyle(scale: 0.95))
+                }
+                .padding(.top, 4).padding(.horizontal, 4)
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 8)
-        .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(6)
+        .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .scaleEffect(holding ? 1.015 : 1)
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: expanded)
+        .animation(.snappy(duration: 0.28), value: store.isStreaming)
+        .animation(.snappy(duration: 0.28), value: store.queued[store.currentID ?? UUID()]?.count ?? 0)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: holding)
     }
 }

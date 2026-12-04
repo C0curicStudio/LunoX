@@ -46,6 +46,20 @@ final class AppStore {
     var scrollTarget: UUID?
     var showModelPicker = false
     var pickerEffort = false
+    /// 生成过程中继续发送的消息：排队，工具回合之间或回复结束后自动接上，不中断原任务
+    struct Queued: Identifiable { let id = UUID(); let text: String; let attachments: [Attachment] }
+    var queued: [UUID: [Queued]] = [:]
+    func dropQueued(_ qid: UUID) {
+        guard let id = currentID else { return }
+        queued[id]?.removeAll { $0.id == qid }
+        if queued[id]?.isEmpty == true { queued[id] = nil }
+    }
+    /// 取出并清空某个对话的排队消息
+    private func takeQueued(_ id: UUID) -> [Queued] {
+        let q = queued[id] ?? []
+        queued[id] = nil
+        return q
+    }
     /// 引用的文字（会作为引用块带进下一条消息）
     var quote: String?
     /// 正在查看的词条
@@ -327,7 +341,12 @@ final class AppStore {
 
     func send(_ raw: String, attachments: [Attachment] = []) {
         let text = applyRegex(raw.trimmingCharacters(in: .whitespacesAndNewlines), user: true)
-        guard !text.isEmpty || !attachments.isEmpty, !isStreaming else { return }
+        guard !text.isEmpty || !attachments.isEmpty else { return }
+        if isStreaming, let cid = currentID {
+            queued[cid, default: []].append(Queued(text: text, attachments: attachments))
+            Haptic.select()
+            return
+        }
         guard localModel != nil || (provider != nil && effectiveModel != nil) else {
             errorText = "请先添加服务商和模型，或下载一个本地模型"
             showSettings = true
@@ -654,6 +673,9 @@ final class AppStore {
                     var m = ChatMessage(role: .user, text: "[当前网页截图]", attachments: [att]); m.hidden = true
                     self.mutate(id) { $0.messages.append(m) }
                 }
+                for q in self.takeQueued(id) {
+                    self.mutate(id) { $0.messages.append(ChatMessage(role: .user, text: q.text, attachments: q.attachments)) }
+                }
                 self.mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
                 round += 1
             }
@@ -671,8 +693,16 @@ final class AppStore {
         if !voiceMode { Haptic.success() }
         save()
         if streamingIDs.isEmpty, let a = agent { Task { await a.finishActive() } }
-        if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }
         autoTitle(id)
+        if let next = queued[id], !next.isEmpty, errorText == nil {
+            for q in takeQueued(id) {
+                mutate(id) { $0.messages.append(ChatMessage(role: .user, text: q.text, attachments: q.attachments)) }
+            }
+            run(id)
+            return
+        }
+        queued[id] = nil
+        if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }
     }
 
     private func autoTitle(_ id: UUID) {
@@ -767,7 +797,7 @@ final class AppStore {
     }
 
     func stop() {
-        if let id = currentID { tasks[id]?.cancel() }
+        if let id = currentID { queued[id] = nil; tasks[id]?.cancel() }
         approval?.reply(0)
     }
 }
