@@ -23,7 +23,7 @@ enum Theme {
     static let onAccent = dyn(0xFFFFFF, 0x15173A)
     static let hairline = dyn(0xE2DAC9, 0x333338)
     /// 文字选中高光 / 链接色：深灰
-    static let selection = dyn(0x5A554B, 0x8E8E96)
+    static let selection = dyn(0x2F6FEB, 0x6AA3FF)
     static let maxWidth: CGFloat = 760
 }
 
