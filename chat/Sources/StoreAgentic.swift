@@ -147,7 +147,7 @@ final class AgentOps: @unchecked Sendable {
             guard let s = store else { return ("不可用", true) }
             let action = (a["action"] as? String) ?? "list"
             let name = (a["name"] as? String) ?? ""
-            func find() -> Int? {
+            @MainActor func find() -> Int? {
                 let k = name.lowercased()
                 return s.prefs.projects.firstIndex { $0.name.lowercased() == k } ?? s.prefs.projects.firstIndex { $0.name.lowercased().contains(k) }
             }

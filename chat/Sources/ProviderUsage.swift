@@ -103,6 +103,9 @@ enum ProviderQuota {
         } else if host == "api.x.ai" {
             throw Failure(message: "xAI 的用量接口需要团队管理密钥，普通 Key 查不到", unsupported: true)
         }
+        if !p.balancePath.trimmingCharacters(in: .whitespaces).isEmpty, let root = relayRoots(p.baseURL).first {
+            return try await eachKey(keys) { try await customBalance(p, root: root, key: $0) }
+        }
         // 其余（中转站、自建网关、各种兼容接口）：并发探测常见的余额接口，按返回结构自动识别
         let roots = relayRoots(p.baseURL)
         guard !roots.isEmpty else { throw Failure(message: "服务商地址为空", unsupported: true) }
@@ -653,6 +656,28 @@ enum ProviderQuota {
             r.rows.append(QuotaRow(label: "累计花费", value: money(u, "USD")))
         }
         if (o["isValid"] as? Bool) == false { r.rows.append(QuotaRow(label: "状态", value: "Key 已失效")) }
+        return r
+    }
+
+    /// 自定义余额接口：GET 路径，按点号路径取字段
+    private static func customBalance(_ p: Provider, root: String, key: String) async throws -> Out {
+        var path = p.balancePath.trimmingCharacters(in: .whitespaces)
+        if !path.hasPrefix("/") && !path.hasPrefix("http") { path = "/" + path }
+        let o = try await get(path.hasPrefix("http") ? path : root + path, key: key, timeout: 15)
+        var r = Out(vendor: "自定义接口", source: path)
+        let field = p.balanceField.trimmingCharacters(in: .whitespaces)
+        if field.isEmpty {
+            if let g = generic(o) { r.rows = g.rows } else { r.rows = [QuotaRow(label: "返回", value: String(String(decoding: (try? JSONSerialization.data(withJSONObject: o)) ?? Data(), as: UTF8.self).prefix(160)))] }
+            return r
+        }
+        var cur: Any? = o
+        for part in field.split(separator: ".") {
+            if let d = cur as? [String: Any] { cur = d[String(part)] }
+            else if let a = cur as? [Any], let i = Int(part), a.indices.contains(i) { cur = a[i] }
+            else { cur = nil }
+        }
+        guard let v = cur else { throw Failure(message: "返回里没有字段 \(field)", unsupported: true) }
+        if let d = num(v) { r.rows = [QuotaRow(label: "余额", value: String(format: "%g", d))] } else { r.rows = [QuotaRow(label: "余额", value: "\(v)")] }
         return r
     }
 

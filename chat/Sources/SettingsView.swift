@@ -39,13 +39,17 @@ struct SettingsView: View {
                     NavigationLink { BackupView() } label: { Label("备份与导入", systemImage: "externaldrive") }
                 }
                 Section("服务商") {
-                    ForEach(store.providers) { p in
+                    ForEach(store.providers.sorted { ($0.group.isEmpty ? "￿" : $0.group) < ($1.group.isEmpty ? "￿" : $1.group) }) { p in
                         NavigationLink {
                             ProviderEditView(draft: p, isNew: false)
                         } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.name.isEmpty ? "未命名" : p.name)
-                                Text("\(p.models.count) 个模型").font(.footnote).foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                BrandIcon(name: p.name, fallback: p.baseURL, size: 30)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(p.name.isEmpty ? "未命名" : p.name)
+                                    Text("\(p.models.count) 个模型" + (p.group.isEmpty ? "" : " · " + p.group) + (p.enabled ? "" : " · 已停用"))
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
@@ -97,149 +101,6 @@ struct SettingsView: View {
             .confirmationDialog("确定清空所有对话？", isPresented: $confirmClear, titleVisibility: .visible) {
                 Button("清空", role: .destructive) { store.clearAll() }
             }
-        }
-    }
-}
-
-struct ProviderEditView: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State var draft: Provider
-    let isNew: Bool
-    @State private var newModel = ""
-    @State private var modelQuery = ""
-    @State private var fetching = false
-    @State private var message: String?
-
-    var body: some View {
-        Form {
-            if draft.isOAuth {
-                Section("账号") {
-                    TextField("名称", text: $draft.name)
-                    LabeledContent("登录方式", value: draft.oauth?.title ?? "")
-                    if let e = draft.creds?.email { LabeledContent("账号", value: e) }
-                    if let pl = draft.creds?.plan { LabeledContent("套餐", value: pl) }
-                    if draft.creds?.requiresLogin == true { Text("登录已失效，请重新登录").foregroundStyle(.red) }
-                    if let k = draft.oauth {
-                        NavigationLink("重新登录") { OAuthLoginView(kind: k, replacing: draft) }
-                    }
-                }
-            } else {
-            Section("基本信息") {
-                TextField("名称", text: $draft.name)
-                Picker("类型", selection: $draft.kind) {
-                    ForEach(ProviderKind.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                TextField("接口地址，如 \(draft.kind.urlHint)", text: $draft.baseURL)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("API Key（多个用逗号或换行分隔，轮流使用）", text: $draft.apiKey, axis: .vertical)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                if draft.kind != .anthropic {
-                    TextField("绘图模型（可选，如 dall-e-3、gemini-2.5-flash-image）", text: $draft.imageModel)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("视频模型（可选，如 sora-2、veo-3.0-generate-001）", text: $draft.videoModel)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                }
-                if draft.kind == .openai {
-                    Toggle("显示 token 用量", isOn: $draft.showUsage)
-                    TextField("账户余额：系统访问令牌（中转站，可选）", text: $draft.accountToken)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    if !draft.accountToken.isEmpty {
-                        TextField("用户 ID（站点个人设置里可见）", text: $draft.accountUserID)
-                            .keyboardType(.numberPad)
-                    }
-                }
-            }
-            }
-            Section {
-                if draft.models.count > 8 {
-                    TextField("搜索模型", text: $modelQuery).textInputAutocapitalization(.never).autocorrectionDisabled()
-                }
-                ForEach(listedModels, id: \.self) { m in
-                    Button {
-                        Haptic.select()
-                        if let i = draft.hidden.firstIndex(of: m) { draft.hidden.remove(at: i) } else { draft.hidden.append(m) }
-                    } label: {
-                        HStack {
-                            Text(m).foregroundStyle(Theme.text).lineLimit(1)
-                            Spacer()
-                            Image(systemName: draft.hidden.contains(m) ? "circle" : "checkmark.circle.fill")
-                                .foregroundStyle(draft.hidden.contains(m) ? Theme.secondary : Theme.accent)
-                        }
-                    }
-                }
-                .onDelete { offs in
-                    let names = offs.map { listedModels[$0] }
-                    draft.models.removeAll { names.contains($0) }
-                    draft.hidden.removeAll { names.contains($0) }
-                }
-                if draft.models.count > 1 {
-                    HStack {
-                        Button("全部显示") { Haptic.tap(); draft.hidden.removeAll { listedModels.contains($0) } }
-                        Spacer()
-                        Button("全部隐藏") {
-                            Haptic.tap()
-                            for m in listedModels where !draft.hidden.contains(m) { draft.hidden.append(m) }
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                }
-                HStack {
-                    TextField("手动添加模型名", text: $newModel)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("添加") {
-                        let m = newModel.trimmingCharacters(in: .whitespaces)
-                        if !m.isEmpty, !draft.models.contains(m) { draft.models.append(m) }
-                        newModel = ""
-                    }
-                    .disabled(newModel.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                Button {
-                    Task { await fetch() }
-                } label: {
-                    HStack {
-                        Text("从服务商获取模型列表")
-                        if fetching { Spacer(); ProgressView() }
-                    }
-                }
-                .disabled(fetching || (draft.baseURL.isEmpty && draft.kind == .openai && !draft.isOAuth))
-            } header: { Text("模型（显示 \(draft.shownModels.count) / \(draft.models.count)）") } footer: {
-                if let message { Text(message) } else { Text("勾选的模型会出现在“选择模型”里，左滑可删除。") }
-            }
-            if !isNew {
-                Section {
-                    Button("删除此服务商", role: .destructive) {
-                        store.deleteProvider(draft.id); dismiss()
-                    }
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .navigationTitle(isNew ? "添加服务商" : "编辑服务商")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("保存") { store.upsert(draft); dismiss() }
-                    .disabled(draft.baseURL.trimmingCharacters(in: .whitespaces).isEmpty && draft.kind == .openai && !draft.isOAuth)
-            }
-        }
-    }
-
-    private var listedModels: [String] {
-        let q = modelQuery.trimmingCharacters(in: .whitespaces)
-        return q.isEmpty ? draft.models : draft.models.filter { $0.localizedCaseInsensitiveContains(q) }
-    }
-
-    private func fetch() async {
-        fetching = true; message = nil
-        defer { fetching = false }
-        do {
-            let list = try await ChatAPI.fetchModels(draft)
-            for m in list where !draft.models.contains(m) { draft.models.append(m) }
-            message = "获取到 \(list.count) 个模型"
-        } catch {
-            message = error.localizedDescription
         }
     }
 }

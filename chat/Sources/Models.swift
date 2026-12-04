@@ -43,9 +43,51 @@ struct Provider: Codable, Identifiable, Hashable {
     var accountUserID: String = ""
     /// 视频生成模型（如 sora-2、veo-3.0-generate-001）
     var videoModel: String = ""
+    // —— 管理 ——
+    var enabled = true
+    var group = ""
+    /// 多 Key：开启后在多个 Key 之间轮换；关闭只用第一个
+    var multiKey = true
+    /// 0 轮询  1 随机
+    var keyStrategy = 0
+    var disabledKeys: [String] = []
+    /// OpenAI 类型：改用 /responses 接口
+    var useResponses = false
+    /// 发送会话缓存键（prompt_cache_key）
+    var cacheKey = false
+    /// Claude Prompt Caching 与缓存时长（false = 5 分钟，true = 1 小时）
+    var claudeCache = false
+    var cacheLong = false
+    /// 自定义接口路径（空 = 默认的 /chat/completions 或 /messages）
+    var apiPath = ""
+    // —— 余额 ——
+    var balancePath = ""
+    var balanceField = ""
+    // —— 更多 ——
+    /// 图片最长边（0 = 继承默认 1600）
+    var imageMaxSide = 0
+    var proxyOn = false
+    /// 0 HTTP  1 SOCKS5
+    var proxyType = 0
+    var proxyHost = ""
+    var proxyPort = ""
+    var proxyUser = ""
+    var proxyPass = ""
+    var customHeaders = ""
+    var customBody = ""
+    /// 计价：美元 / 百万 token
+    var priceIn = 0.0
+    var priceOut = 0.0
+    /// 模型类型：0 对话 1 生图 2 视频 3 嵌入
+    var modelType: [String: Int] = [:]
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID, videoModel }
+    enum CodingKeys: String, CodingKey {
+        case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID, videoModel
+        case enabled, group, multiKey, keyStrategy, disabledKeys, useResponses, cacheKey, claudeCache, cacheLong, apiPath
+        case balancePath, balanceField, imageMaxSide, proxyOn, proxyType, proxyHost, proxyPort, proxyUser, proxyPass
+        case customHeaders, customBody, priceIn, priceOut, modelType
+    }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); name = c.get(.name, ""); kind = c.get(.kind, .openai)
@@ -55,10 +97,21 @@ struct Provider: Codable, Identifiable, Hashable {
         creds = try? c.decodeIfPresent(OAuthCreds.self, forKey: .creds)
         hidden = c.get(.hidden, [])
         accountToken = c.get(.accountToken, ""); accountUserID = c.get(.accountUserID, ""); videoModel = c.get(.videoModel, "")
+        enabled = c.get(.enabled, true); group = c.get(.group, ""); multiKey = c.get(.multiKey, true); keyStrategy = c.get(.keyStrategy, 0)
+        disabledKeys = c.get(.disabledKeys, []); useResponses = c.get(.useResponses, false); cacheKey = c.get(.cacheKey, false)
+        claudeCache = c.get(.claudeCache, false); cacheLong = c.get(.cacheLong, false); apiPath = c.get(.apiPath, "")
+        balancePath = c.get(.balancePath, ""); balanceField = c.get(.balanceField, ""); imageMaxSide = c.get(.imageMaxSide, 0)
+        proxyOn = c.get(.proxyOn, false); proxyType = c.get(.proxyType, 0); proxyHost = c.get(.proxyHost, ""); proxyPort = c.get(.proxyPort, "")
+        proxyUser = c.get(.proxyUser, ""); proxyPass = c.get(.proxyPass, "")
+        customHeaders = c.get(.customHeaders, ""); customBody = c.get(.customBody, "")
+        priceIn = c.get(.priceIn, 0.0); priceOut = c.get(.priceOut, 0.0); modelType = c.get(.modelType, [:])
     }
 
     /// 选择模型里显示的（去掉被隐藏的）
-    var shownModels: [String] { hidden.isEmpty ? models : models.filter { !hidden.contains($0) } }
+    var shownModels: [String] { models.filter { !hidden.contains($0) && (modelType[$0] ?? 0) == 0 } }
+    /// 绘图 / 视频模型：优先用填写的，其次用被标记为该类型的第一个
+    var effectiveImageModel: String { imageModel.isEmpty ? (models.first { modelType[$0] == 1 } ?? "") : imageModel }
+    var effectiveVideoModel: String { videoModel.isEmpty ? (models.first { modelType[$0] == 2 } ?? "") : videoModel }
 
     var keys: [String] {
         apiKey.split(whereSeparator: { ",\n;".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }

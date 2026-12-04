@@ -2,6 +2,12 @@ import Foundation
 import AVKit
 import SwiftUI
 
+/// 请求上下文（任务局部变量）：当前会话 id、图片预算
+enum ReqCtx {
+    @TaskLocal static var conv: UUID?
+    @TaskLocal static var maxSide: Int = 0
+}
+
 /// 图像 / 视频生成：兼容 OpenAI 风格（/images/generations、/videos）、
 /// 走对话接口出图的模型（OpenRouter 等，modalities: image）、Gemini 原生出图与 Veo 视频。
 enum MediaGen {

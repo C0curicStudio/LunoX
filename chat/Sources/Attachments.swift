@@ -32,6 +32,12 @@ enum Attachments {
         return n
     }
 
+    /// 发送前按服务商的图片预算缩小（只缩不放）
+    static func resized(_ d: Data, maxSide: Int) -> Data {
+        guard let img = UIImage(data: d), max(img.size.width, img.size.height) > CGFloat(maxSide) else { return d }
+        return downscale(img, maxSide: CGFloat(maxSide)).jpegData(compressionQuality: 0.8) ?? d
+    }
+
     static func videoURL(_ a: Attachment) -> URL { dir.appendingPathComponent("\(a.id.uuidString).mp4") }
     static func makeVideo(_ data: Data, name: String) -> Attachment? {
         let a = Attachment(kind: .video, name: name)

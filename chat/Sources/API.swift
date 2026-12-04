@@ -30,11 +30,59 @@ enum ChatAPI {
 
     static func nextKey(_ p: Provider) -> String {
         if p.isOAuth { return p.creds?.accessToken ?? "" }
-        let ks = p.keys
+        var ks = p.keys.filter { !p.disabledKeys.contains($0) }
+        if ks.isEmpty { ks = p.keys }
         guard !ks.isEmpty else { return "" }
+        if !p.multiKey { return ks[0] }
+        if p.keyStrategy == 1 { return ks.randomElement() ?? ks[0] }
         rotation.lock(); defer { rotation.unlock() }
         rotateIndex += 1
         return ks[rotateIndex % ks.count]
+    }
+
+    // MARK: 按服务商定制：网络代理 / 自定义请求 / 接口路径 / 图片预算
+
+    nonisolated(unsafe) private static var sessions: [String: URLSession] = [:]
+
+    static func session(_ p: Provider) -> URLSession {
+        guard p.proxyOn, !p.proxyHost.isEmpty, let port = Int(p.proxyPort.trimmingCharacters(in: .whitespaces)) else { return .shared }
+        let k = "\(p.proxyType)|\(p.proxyHost)|\(port)|\(p.proxyUser)"
+        rotation.lock(); defer { rotation.unlock() }
+        if let s = sessions[k] { return s }
+        let c = URLSessionConfiguration.default
+        var d: [String: Any] = [:]
+        if p.proxyType == 1 {
+            d["SOCKSEnable"] = 1; d["SOCKSProxy"] = p.proxyHost; d["SOCKSPort"] = port
+            if !p.proxyUser.isEmpty { d["SOCKSUser"] = p.proxyUser; d["SOCKSPassword"] = p.proxyPass }
+        } else {
+            for (e, h, pt) in [("HTTPEnable", "HTTPProxy", "HTTPPort"), ("HTTPSEnable", "HTTPSProxy", "HTTPSPort")] {
+                d[e] = 1; d[h] = p.proxyHost; d[pt] = port
+            }
+        }
+        c.connectionProxyDictionary = d
+        let s = URLSession(configuration: c)
+        sessions[k] = s
+        return s
+    }
+
+    /// 自定义请求头 / 请求体字段（覆盖同名项）
+    static func applyCustom(_ req: inout URLRequest, _ body: inout [String: Any], _ p: Provider) {
+        for line in p.customHeaders.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == 2, !parts[0].isEmpty { req.setValue(parts[1], forHTTPHeaderField: parts[0]) }
+        }
+        let t = p.customBody.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty, let o = (try? JSONSerialization.jsonObject(with: Data(t.utf8))) as? [String: Any] {
+            for (k, v) in o { body[k] = v }
+        }
+    }
+
+    /// 接口地址：有自定义路径就用自定义的
+    static func chatURL(_ p: Provider, default path: String) -> URL? {
+        let c = p.apiPath.trimmingCharacters(in: .whitespaces)
+        if c.hasPrefix("http") { return URL(string: c) }
+        if c.isEmpty { return endpoint(p.baseURL, path) }
+        return URL(string: trimBase(p.baseURL) + (c.hasPrefix("/") ? c : "/" + c))
     }
 
     static func trimBase(_ base: String) -> String {
@@ -56,8 +104,8 @@ enum ChatAPI {
         return obj["message"] as? String
     }
 
-    private static func openStream(_ req: URLRequest) async throws -> URLSession.AsyncBytes {
-        let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+    private static func openStream(_ req: URLRequest, _ p: Provider) async throws -> URLSession.AsyncBytes {
+        let (bytes, resp) = try await session(p).bytes(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             var data = Data()
             for try await b in bytes { data.append(b); if data.count > 4000 { break } }
@@ -84,7 +132,11 @@ enum ChatAPI {
     }
 
     private static func images(_ m: ChatMessage) -> [Data] {
-        m.attachments.filter { $0.kind == .image }.compactMap { Attachments.imageData($0) }
+        let side = ReqCtx.maxSide
+        return m.attachments.filter { $0.kind == .image }.compactMap { a in
+            guard let d = Attachments.imageData(a) else { return nil }
+            return side > 0 ? Attachments.resized(d, maxSide: side) : d
+        }
     }
 
     private static func argsObject(_ s: String) -> [String: Any] {
@@ -98,7 +150,7 @@ enum ChatAPI {
                        tools: [[String: Any]] = [], params: GenParams = GenParams(),
                        usage tag: UsageTag = UsageTag(kind: "其他")) -> AsyncThrowingStream<Event, Error> {
         AsyncThrowingStream { cont in
-            let work = Task {
+            let work = ReqCtx.$conv.withValue(tag.convID) { ReqCtx.$maxSide.withValue(provider.imageMaxSide) { Task {
                 let meter = UsageMeter(provider: provider, model: model, tag: tag, system: system, messages: messages)
                 do {
                     for try await ev in rawStream(provider: provider, model: model, system: system, messages: messages, tools: tools, params: params) {
@@ -111,7 +163,7 @@ enum ChatAPI {
                     meter.finish(error: error, cancelled: Task.isCancelled || UsageProbe.isCancel(error))
                     cont.finish(throwing: error)
                 }
-            }
+            } } }
             cont.onTermination = { _ in work.cancel() }
         }
     }
@@ -122,7 +174,7 @@ enum ChatAPI {
             let work = Task {
                 do {
                     let rp = try await OAuthService.shared.resolve(provider)
-                    if let k = rp.oauth, k.usesResponses {
+                    if rp.oauth?.usesResponses == true || (rp.kind == .openai && rp.useResponses && rp.oauth == nil) {
                         try await responses(rp, model, system, messages, tools, params, cont)
                         cont.finish(); return
                     }
@@ -166,7 +218,7 @@ enum ChatAPI {
     private static func openAI(_ p: Provider, _ model: String, _ system: String?, _ messages: [ChatMessage],
                                _ tools: [[String: Any]], _ gp: GenParams,
                                _ cont: AsyncThrowingStream<Event, Error>.Continuation) async throws {
-        guard let url = endpoint(p.baseURL, "/chat/completions") else { throw APIError(message: "服务商地址无效") }
+        guard let url = chatURL(p, default: "/chat/completions") else { throw APIError(message: "服务商地址无效") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"; req.timeoutInterval = 120
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -196,6 +248,7 @@ enum ChatAPI {
         if let t = gp.temperature { body["temperature"] = t }
         if let t = gp.topP { body["top_p"] = t }
         if let t = gp.maxTokens { body["max_tokens"] = t }
+        if p.cacheKey, let c = ReqCtx.conv { body["prompt_cache_key"] = c.uuidString }
         if let e = gp.effort { body["reasoning_effort"] = e }
         if gp.reasoning == 1 {   // 关闭思考：各家写法不同，官方 OpenAI 只认 reasoning_effort，其余兼容接口用 thinking / enable_thinking
             let m = model.lowercased()
@@ -208,9 +261,10 @@ enum ChatAPI {
             }
         }
         if !tools.isEmpty { body["tools"] = tools.map { ["type": "function", "function": $0] as [String: Any] } }
+        applyCustom(&req, &body, p)
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let bytes = try await openStream(req)
+        let bytes = try await openStream(req, p)
         for try await line in bytes.lines {
             guard let obj = json(Substring(line)) else { continue }
             if let u = obj["usage"] as? [String: Any], let i = u["prompt_tokens"] as? Int, let o = u["completion_tokens"] as? Int {
@@ -276,9 +330,10 @@ enum ChatAPI {
             if let t = gp.temperature { body["temperature"] = t }
             if let t = gp.maxTokens { body["max_output_tokens"] = t }
         }
+        applyCustom(&req, &body, p)
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let bytes = try await openStream(req)
+        let bytes = try await openStream(req, p)
         var callIndex: [Int: Int] = [:]     // output_index -> 工具序号
         for try await line in bytes.lines {
             guard let obj = json(Substring(line)), let type = obj["type"] as? String else { continue }
@@ -316,7 +371,7 @@ enum ChatAPI {
         var base = trimBase(p.baseURL)
         if base.isEmpty { base = "https://api.anthropic.com" }
         let path = base.hasSuffix("/v1") ? "/messages" : "/v1/messages"
-        guard let url = URL(string: base + path) else { throw APIError(message: "服务商地址无效") }
+        guard let url = p.apiPath.isEmpty ? URL(string: base + path) : chatURL(p, default: path) else { throw APIError(message: "服务商地址无效") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"; req.timeoutInterval = 120
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -349,7 +404,11 @@ enum ChatAPI {
             }
         }
         var body: [String: Any] = ["model": model, "max_tokens": gp.maxTokens ?? 4096, "messages": msgs, "stream": true]
-        if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["system"] = s }
+        var cc: [String: Any] = ["type": "ephemeral"]
+        if p.cacheLong { cc["ttl"] = "1h" }
+        if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["system"] = p.claudeCache ? ([["type": "text", "text": s, "cache_control": cc]] as [[String: Any]]) : (s as Any)
+        }
         if let t = gp.temperature { body["temperature"] = min(t, 1.0) }
         if let t = gp.topP, gp.temperature == nil { body["top_p"] = t }
         if gp.reasoning >= 2, tools.isEmpty {   // 带工具循环时需回传 thinking 签名，这里不支持，故仅无工具时开启
@@ -363,10 +422,15 @@ enum ChatAPI {
                 ["name": t["name"] ?? "", "description": t["description"] ?? "",
                  "input_schema": t["parameters"] ?? ["type": "object", "properties": [String: Any]()]]
             }
+            if p.claudeCache, var arr = body["tools"] as? [[String: Any]], !arr.isEmpty {
+                arr[arr.count - 1]["cache_control"] = cc
+                body["tools"] = arr
+            }
         }
+        applyCustom(&req, &body, p)
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let bytes = try await openStream(req)
+        let bytes = try await openStream(req, p)
         var inputTokens = 0
         for try await line in bytes.lines {
             guard let obj = json(Substring(line)), let type = obj["type"] as? String else { continue }
@@ -451,9 +515,10 @@ enum ChatAPI {
         if !tools.isEmpty {
             body["tools"] = [["functionDeclarations": tools.map { cleanSchema($0) }]]
         }
+        applyCustom(&req, &body, p)
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let bytes = try await openStream(req)
+        let bytes = try await openStream(req, p)
         var callIndex = 0
         for try await line in bytes.lines {
             guard let obj = json(Substring(line)) else { continue }
