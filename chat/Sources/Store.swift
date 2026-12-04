@@ -65,6 +65,9 @@ final class AppStore {
     /// 正在查看的词条
     var entity: EntityRef?
     var showTools = false
+    /// 侧边栏里的独立功能页
+    enum Hub: String, Identifiable { case schedule, workflows, connectors, library; var id: String { rawValue } }
+    var hub: Hub?
     var showMiniMap = false
     @ObservationIgnored var alwaysAllow = Set<String>()
     @ObservationIgnored private var saveWork: Task<Void, Never>?
@@ -493,7 +496,7 @@ final class AppStore {
         return "\n\n[背景资料]\n" + hits.map { $0.content }.joined(separator: "\n\n")
     }
 
-    private func run(_ id: UUID) {
+    func run(_ id: UUID) {
         let local = localModel
         let remote = provider
         let remoteModel = effectiveModel
@@ -515,10 +518,16 @@ final class AppStore {
         let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
         let basePrompt = (preset?.prompt ?? "") + worldBookPrompt(conv.messages) + extraSystem(tools: useToolsEarly)
         let lastImg = conv.messages.last(where: { $0.role == .user })?.attachments.first(where: { $0.kind == .image }).flatMap { Attachments.imageData($0) }
-        let ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
+        let cfg = searchConfig
+        let delegateFn: (@Sendable ([String]) async -> String)? = (remote != nil && remoteModel != nil) ? { [remote, remoteModel] list in
+            await SubAgent.runAll(provider: remote!, model: remoteModel!, search: cfg, gp: gp, tasks: list)
+        } : nil
+        var ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
+        ctx.setPlan = { [weak self] items in await MainActor.run { self?.mutate(id) { $0.plan = items }; self?.save() } }
+        ctx.delegate = delegateFn
+        ctx.addTask = { [weak self] t in await MainActor.run { self?.addScheduled(t) } }
         let lastUser = conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = prefs.autoSearch && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
-        let cfg = searchConfig
         let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
@@ -559,6 +568,7 @@ final class AppStore {
             if useTools {
                 let ready = useSandbox
                 toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
+                system += (system.isEmpty ? "" : "\n\n") + "复杂任务（3 步以上）开始前，先调用 update_plan 列出任务清单，每完成一步再调用一次更新状态；互不依赖的调研类子任务可用 delegate 并行完成。简单问题不要用。"
                 if ready {
                     system += (system.isEmpty ? "" : "\n\n") + "你可以用 run_shell 工具在手机内的 Alpine Linux 沙盒（ARM64，工作目录 /root）里执行命令；需要软件时先用 apk add 安装。命令输出可能被截断，必要时重定向到文件再分段查看。"
                 }
@@ -644,7 +654,7 @@ final class AppStore {
                 endThink(self)
                 if Task.isCancelled { break loop }
                 let calls = builders.sorted { $0.key < $1.key }.map { $0.value }.filter { !$0.name.isEmpty }
-                if calls.isEmpty || round >= 8 { break loop }
+                if calls.isEmpty || round >= self.prefs.maxRounds { break loop }
 
                 self.mutate(id) { c in
                     if !c.messages.isEmpty { c.messages[c.messages.count - 1].toolCalls = calls }

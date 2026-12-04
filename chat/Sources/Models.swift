@@ -144,13 +144,15 @@ struct Conversation: Codable, Identifiable, Hashable {
     var updated = Date()
     var pinned = false
     var tag = ""
+    /// 模型用 update_plan 维护的任务清单
+    var plan: [PlanItem] = []
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag }
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
-        updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, "")
+        updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, [])
     }
 }
 
@@ -262,10 +264,14 @@ struct Prefs: Codable, Equatable {
     var autoSearch = true
     /// 允许模型输出画板（HTML / 3D）
     var canvasOutput = true
+    /// 单次回答里最多连续调用几轮工具
+    var maxRounds = 12
+    var workflows: [Workflow] = Workflow.seeds
+    var scheduled: [ScheduledTask] = []
 
     init() {}
     enum CodingKeys: String, CodingKey {
-        case favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
+        case maxRounds, workflows, scheduled, favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
@@ -289,5 +295,6 @@ struct Prefs: Codable, Equatable {
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
         reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
         favModels = c.get(.favModels, []); entityLinks = c.get(.entityLinks, true); autoSearch = c.get(.autoSearch, true); canvasOutput = c.get(.canvasOutput, true)
+        maxRounds = min(max(c.get(.maxRounds, 12), 2), 50); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, [])
     }
 }

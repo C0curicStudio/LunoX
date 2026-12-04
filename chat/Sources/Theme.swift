@@ -13,17 +13,17 @@ enum Theme {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
-    static let bg = dyn(0xF7F7FA, 0x121212)
-    static let surface = dyn(0xFFFFFF, 0x222222)
-    static let userBubble = dyn(0xECECF2, 0x2A2A2E)
-    static let text = dyn(0x111114, 0xF2F2F5)
-    static let secondary = dyn(0x6E6E78, 0x9A9AA3)
+    static let bg = dyn(0xF5F0E6, 0x121212)
+    static let surface = dyn(0xFCF9F3, 0x222222)
+    static let userBubble = dyn(0xEBE4D6, 0x2A2A2E)
+    static let text = dyn(0x2B2823, 0xF2F2F5)
+    static let secondary = dyn(0x7B7467, 0x9A9AA3)
     /// 主色：浅色靛蓝，深色淡紫（与 Kelivo 一致的色调）
-    static let accent = dyn(0x4B57C9, 0xA9B2FF)
+    static let accent = dyn(0x5560B5, 0xA9B2FF)
     static let onAccent = dyn(0xFFFFFF, 0x15173A)
-    static let hairline = dyn(0xE2E2EA, 0x333338)
+    static let hairline = dyn(0xE2DAC9, 0x333338)
     /// 文字选中高光 / 链接色：深灰
-    static let selection = dyn(0x4A4A52, 0x8E8E96)
+    static let selection = dyn(0x5A554B, 0x8E8E96)
     static let maxWidth: CGFloat = 760
 }
 

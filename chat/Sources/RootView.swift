@@ -61,6 +61,8 @@ struct RootView: View {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 Haptic.prepare()
                 store.syncShared()
+                Scheduler.sync(store.prefs.scheduled)
+                store.runDueTasks()
                 if store.prefs.launchBrowserWarm { WebPrewarm.warm() }
                 // 用量记录和服务商额度：启动稍后静默加载 / 刷新，打开用量页时就是现成的
                 await UsageLog.shared.load()
@@ -71,6 +73,10 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             if let a = PendingAction.take() { store.handleAction(a) }
             QuotaCenter.shared.autoRefresh(store.providers)
+            store.runDueTasks()
+        }
+        .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
+            store.runDueTasks()
         }
         .overlay {
             if store.showBrowser {
@@ -88,6 +94,9 @@ struct RootView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
         .sheet(isPresented: $store.showSettings) {
             SettingsView()
+        }
+        .sheet(item: $store.hub) { h in
+            HubSheet(hub: h)
         }
         .sheet(item: $store.entity) { ref in
             EntitySheet(ref: ref).presentationDetents([.fraction(0.78), .large]).presentationDragIndicator(.visible)

@@ -397,6 +397,9 @@ struct ChatView: View {
                 .onTapGesture { store.errorText = nil }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if let plan = store.current?.plan, !plan.isEmpty, !inCall {
+                PlanCard(items: plan).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if inCall {
                 CallBar(call: call).transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
@@ -410,6 +413,7 @@ struct ChatView: View {
         .animation(.spring(response: 0.45, dampingFraction: 0.86), value: inCall)
         .animation(.snappy, value: canSend)
         .animation(.snappy, value: pending.count)
+        .animation(.snappy, value: store.current?.plan)
     }
 
     /// 点开输入条才展开模型和强度；失去焦点且没有内容时自动收起。

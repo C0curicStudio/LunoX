@@ -81,6 +81,7 @@ struct SidebarView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    navRows
                     ForEach(groups, id: \.0) { name, list in
                         Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondary)
                             .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
@@ -118,6 +119,35 @@ struct SidebarView: View {
             }
             Button("取消", role: .cancel) { renameTarget = nil }
         }
+    }
+
+    private var navRows: some View {
+        let n = store.prefs.scheduled.filter { $0.active }.count
+        return VStack(alignment: .leading, spacing: 0) {
+            nav("paintpalette", "图像", store.imageMode ? "已开启" : nil) {
+                store.imageMode = true; store.newChat(); close()
+            }
+            nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
+            nav("list.bullet.clipboard", "工作流", nil) { close(); store.hub = .workflows }
+            nav("puzzlepiece.extension", "连接器", store.mcpServers.isEmpty ? nil : "\(store.mcpServers.filter { $0.enabled }.count)") { close(); store.hub = .connectors }
+            nav("books.vertical", "资料库", nil) { close(); store.hub = .library }
+            nav("safari", "探索", nil) { close(); store.showBrowser = true }
+            Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
+        }
+    }
+
+    private func nav(_ icon: String, _ title: String, _ badge: String?, _ action: @escaping () -> Void) -> some View {
+        Button { Haptic.select(); action() } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 17)).foregroundStyle(Theme.text).frame(width: 24)
+                Text(title).font(.system(size: 16)).foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                if let badge { Text(badge).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle(scale: 0.98))
     }
 
     private func chip(_ t: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {

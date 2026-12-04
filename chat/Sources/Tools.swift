@@ -42,6 +42,9 @@ struct ToolContext: @unchecked Sendable {
     var remember: @Sendable (String) async -> Void
     var lastImage: Data? = nil
     var agent: BrowserAgent? = nil
+    var setPlan: (@Sendable ([PlanItem]) async -> Void)? = nil
+    var delegate: (@Sendable ([String]) async -> String)? = nil
+    var addTask: (@Sendable (ScheduledTask) async -> Void)? = nil
 }
 
 struct ToolDef: @unchecked Sendable {
@@ -57,15 +60,20 @@ enum ToolRegistry {
         tools += memoryAndSkillTools(ctx)
         tools += PhoneTools.build(ctx)
         tools += HardwareTools.build(ctx)
+        tools += AgentTools.build(ctx)
         if let a = ctx.agent { tools += await MainActor.run { a.tools() } }
         if sandbox { tools.append(shellTool()) }
-        tools.removeAll { ctx.prefs.disabledTools.contains($0.name) }
-        for server in mcp where server.enabled && !server.url.isEmpty {
-            let client = MCPClient(server: server)
-            guard let list = try? await client.listTools() else { continue }
-            let prefix = sanitize(server.name.isEmpty ? "mcp" : server.name)
+        let live = mcp.filter { $0.enabled && !$0.url.isEmpty }
+        // 连接器并行取工具列表（有缓存，失败的服务不会拖慢每条消息）
+        let lists: [(MCPServer, [MCPTool])] = await withTaskGroup(of: (Int, MCPServer, [MCPTool]).self) { g in
+            for (i, server) in live.enumerated() { g.addTask { (i, server, await MCPHub.shared.tools(server).tools) } }
+            var r: [(Int, MCPServer, [MCPTool])] = []
+            for await x in g { r.append(x) }
+            return r.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2) }
+        }
+        for (server, list) in lists {
             for t in list {
-                let fname = String((prefix + "_" + sanitize(t.name)).prefix(64))
+                let fname = mcpName(server, t.name)
                 let original = t.name
                 tools.append(ToolDef(
                     name: fname,
@@ -73,14 +81,21 @@ enum ToolRegistry {
                     run: { args in
                         do {
                             let obj = (try? JSONSerialization.jsonObject(with: Data(args.utf8))) as? [String: Any] ?? [:]
-                            return (try await client.callTool(name: original, arguments: obj), false)
+                            return (try await MCPHub.shared.call(server, name: original, args: obj), false)
                         } catch {
                             return ("调用失败：\(error.localizedDescription)", true)
                         }
                     }))
             }
         }
+        tools.removeAll { ctx.prefs.disabledTools.contains($0.name) }
         return tools
+    }
+
+    /// 模型看到的 MCP 工具名：服务名_工具名
+    static func mcpName(_ server: MCPServer, _ tool: String) -> String {
+        let prefix = sanitize(server.name.isEmpty ? "mcp" : server.name)
+        return String((prefix + "_" + sanitize(tool)).prefix(64))
     }
 
     private static func sanitize(_ s: String) -> String {
@@ -253,7 +268,7 @@ actor MCPClient {
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 60
+        req.timeoutInterval = method == "tools/call" ? 120 : 20
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         req.setValue("2025-03-26", forHTTPHeaderField: "MCP-Protocol-Version")

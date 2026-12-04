@@ -35,6 +35,9 @@ enum ToolMeta {
         "home_list": .init(title: "家居设备", icon: "house"),
         "home_set_power": .init(title: "家居开关", icon: "lightbulb"),
         "schedule_task": .init(title: "定时任务", icon: "clock.badge"),
+        "update_plan": .init(title: "任务清单", icon: "checklist"),
+        "delegate": .init(title: "并行子任务", icon: "square.stack.3d.up"),
+        "create_scheduled_task": .init(title: "创建定时任务", icon: "clock.badge.checkmark"),
     ]
 
     static func info(_ name: String) -> Info { table[name] ?? Info(title: name, icon: "wrench.and.screwdriver") }
@@ -43,7 +46,7 @@ enum ToolMeta {
     static let catalog: [String] = [
         "get_current_time", "web_search", "fetch_url", "browser", "browse_page", "open_url", "clipboard_read", "clipboard_write",
         "calendar_list_events", "calendar_add_event", "reminders_list", "reminders_add", "get_location", "geocode", "get_weather",
-        "ocr_image", "classify_image", "text_analyze", "health_summary", "device_info", "schedule_notification", "schedule_task",
+        "ocr_image", "classify_image", "text_analyze", "health_summary", "device_info", "schedule_notification", "create_scheduled_task", "update_plan", "delegate",
         "bluetooth_scan", "nfc_read", "home_list", "home_set_power", "remember",
     ]
 
