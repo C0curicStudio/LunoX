@@ -329,6 +329,8 @@ struct MessageList: View {
     @State private var atBottom = true
     /// 是否跟随最新内容：用户向上滑动后停止自动滚动，回到底部或点“↓”再恢复
     @State private var follow = true
+    /// 只渲染最近的这些行：长对话全部铺开会让估算高度错位（出现整屏空白），更早的按需展开
+    @State private var window = 30
 
     private var rows: [Row] {
         var out: [Row] = []
@@ -350,6 +352,13 @@ struct MessageList: View {
         return m.text.count &+ m.reasoning.count &+ m.toolCalls.count &* 997 &+ (m.toolCalls.last?.result?.count ?? 0) &+ conv.messages.count &* 31
     }
 
+    private func rowHas(_ r: Row, _ id: UUID) -> Bool {
+        switch r {
+        case .user(let m), .divider(let m): return m.id == id
+        case .assistant(let g): return g.contains { $0.id == id }
+        }
+    }
+
     /// 滚到底。LazyVStack 里高度是估算的，一次滚动常常停在半路，所以隔一会儿没到底就再滚一次。
     private func toBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
         let go = { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -360,10 +369,24 @@ struct MessageList: View {
     }
 
     var body: some View {
-        let rs = rows
+        let all = rows
+        let rs = Array(all.suffix(window))
+        let hidden = all.count - rs.count
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: compact ? 16 : 22) {
+                VStack(alignment: .leading, spacing: compact ? 16 : 22) {
+                    if hidden > 0 {
+                        Button {
+                            Haptic.tap()
+                            let anchor = rs.first?.id
+                            follow = false
+                            window += 30
+                            if let anchor { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { proxy.scrollTo(anchor, anchor: .top) } }
+                        } label: {
+                            Text("显示更早的 \(hidden) 条").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.secondary)
+                                .padding(.horizontal, 14).frame(height: 32).background(Theme.surface, in: Capsule())
+                        }.buttonStyle(.plain).frame(maxWidth: .infinity)
+                    }
                     let firstAI = rs.first(where: { if case .assistant = $0 { return true } else { return false } })?.id
                     ForEach(rs) { r in
                         Group {
@@ -400,14 +423,18 @@ struct MessageList: View {
             }
             .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if follow, !atBottom { toBottom(proxy, animated: false) } } }
             .onChange(of: conv.messages.count) { old, new in
-                if new > old, conv.messages.last?.role == .user { follow = true }
+                if new > old, conv.messages.last?.role == .user { follow = true; window = max(window, 30) }
                 if new > old, follow, store.isStreaming || conv.messages.last?.role == .user { toBottom(proxy) }
             }
             .onChange(of: store.scrollTarget) { _, id in
                 guard let id else { return }
                 follow = false
-                withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .top) }
-                for d in [0.15, 0.45] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { proxy.scrollTo(id, anchor: .top) } }
+                // 目标在被折叠的更早消息里：先展开到包含它
+                let ri = all.firstIndex { rowHas($0, id) }
+                if let ri, all.count - ri > window { window = all.count - ri + 4 }
+                let rowID = ri.map { all[$0].id } ?? id
+                withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(rowID, anchor: .top) }
+                for d in [0.15, 0.45] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { proxy.scrollTo(rowID, anchor: .top) } }
                 store.scrollTarget = nil
             }
             .overlay(alignment: .bottomTrailing) {
