@@ -182,7 +182,7 @@ enum ProviderQuota {
     static func money(_ v: Double, _ cur: String) -> String {
         let table: [String: String] = ["CNY": "¥", "RMB": "¥", "USD": "$", "EUR": "€"]
         let sym = table[cur.uppercased()] ?? (cur.isEmpty ? "" : cur + " ")
-        return sym + String(format: "%.2f", v)
+        return sym + String(format: v > 0 && v < 0.01 ? "%.4f" : "%.2f", v)
     }
 
     static func after(_ s: Double) -> String {

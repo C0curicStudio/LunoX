@@ -301,7 +301,8 @@ struct UsageView: View {
                     .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             ForEach(store.providers) { p in
-                QuotaCard(name: p.name.isEmpty ? "未命名" : p.name, info: quota.infos[p.id])
+                QuotaCard(name: p.name.isEmpty ? "未命名" : p.name, info: quota.infos[p.id],
+                          activity: { let r = UsageLog.shared.records.filter { $0.providerID == p.id && !$0.local }; return (r.count, r.reduce(0) { $0 + $1.input + $1.output }) }())
             }
         }
     }
@@ -567,6 +568,16 @@ struct RecordRow: View {
 struct QuotaCard: View {
     let name: String
     let info: QuotaInfo?
+    /// 本机对这家服务商的请求次数和 token 数
+    var activity: (count: Int, tokens: Int) = (0, 0)
+
+    /// 站点说“已用 0”，但本机明明发过请求：多半是接口不统计，或每次花费不到 1 分钱
+    private func staleHint(_ rows: [QuotaRow]) -> String? {
+        guard activity.count > 0,
+              let used = rows.first(where: { $0.label.hasSuffix("已用") }),
+              used.value.filter({ $0.isNumber }).allSatisfy({ $0 == "0" }) else { return nil }
+        return "本机已向这家发了 \(activity.count) 次请求、约 \(UF.tok(activity.tokens)) token，但站点的账单接口返回“已用 0”：它不统计用量（很多中转站如此），或每次花费不到 0.01。真实余额要在 服务商设置 › 获取账户余额 里填系统访问令牌和用户 ID 才能看到。"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -596,6 +607,9 @@ struct QuotaCard: View {
             case .ok:
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(i.rows) { row in QuotaRowView(row: row) }
+                    if let h = staleHint(i.rows) {
+                        Label(h, systemImage: "info.circle").font(.system(size: 12)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
                     if !i.source.isEmpty {
                         Text("来源 \(i.source)").font(.system(size: 10)).foregroundStyle(Theme.secondary).lineLimit(1)
                     }
