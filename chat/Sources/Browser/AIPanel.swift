@@ -5,25 +5,29 @@ struct AIPanelSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(BrowserStore.self) private var browser
     let initialPrompt: String?
-    var transparent = false
-    @State private var text = ""
     @State private var started = false
-    @FocusState private var focused: Bool
 
     private let chips = ["总结本页", "翻译本页", "提取要点", "帮我操作这个网页"]
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(browser.current?.title.isEmpty == false ? browser.current!.title : "网页助手")
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                Spacer()
-                Button { store.newChat() } label: { Image(systemName: "square.and.pencil") }
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(browser.current?.title.isEmpty == false ? browser.current!.title : "网页助手")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    let host = URLResolver.displayHost(browser.current?.url)
+                    if !host.isEmpty { Text(host).font(.system(size: 11)).foregroundStyle(Theme.secondary).lineLimit(1) }
+                }
+                Spacer(minLength: 8)
+                Button { Haptic.tap(); store.newChat() } label: {
+                    Image(systemName: "square.and.pencil").font(.system(size: 17)).foregroundStyle(Theme.secondary)
+                        .frame(width: 44, height: 40).contentShape(Rectangle())
+                }.buttonStyle(PressStyle(scale: 0.9))
             }
-            .foregroundStyle(Theme.secondary).padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 8)
+            .padding(.leading, 18).padding(.trailing, 6).padding(.top, 14).padding(.bottom, 2)
 
             if let c = store.current, !c.messages.filter({ !$0.hidden }).isEmpty {
-                MessageList(conv: c).id(c.id)
+                MessageList(conv: c, compact: true).id(c.id)
             } else {
                 VStack(spacing: 12) {
                     Spacer(minLength: 0)
@@ -34,24 +38,13 @@ struct AIPanelSheet: View {
                 }.padding(.horizontal, 18)
             }
 
-            HStack(spacing: 8) {
-                TextField("让 AI 看着网页帮你做…", text: $text, axis: .vertical).lineLimit(1...4).focused($focused)
-                    .foregroundStyle(Theme.text).padding(.leading, 6)
-                Button {
-                    if store.isStreaming { store.stop() } else { send(text); text = "" }
-                } label: {
-                    Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up")
-                        .font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.onAccent)
-                        .frame(width: 34, height: 34).background(Theme.accent, in: Circle())
-                }.buttonStyle(.plain).disabled(!store.isStreaming && text.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(8).glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            ComposerBar().padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 8)
         }
-        .background(transparent ? Color.clear : Theme.bg)
+        .background(Theme.bg)
         .onAppear {
             guard !started else { return }
             started = true
+            store.toolsEnabled = true
             if let p = initialPrompt, !p.isEmpty { send(p) }
         }
     }

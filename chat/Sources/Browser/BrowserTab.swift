@@ -1,6 +1,19 @@
 import SwiftUI
 import WebKit
 
+/// 记下页面里的内嵌框架（跨域的也能记下），让 agent 可以进到框架里按坐标操作。
+final class FrameProbe: NSObject, WKScriptMessageHandler {
+    weak var tab: BrowserTab?
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard !m.frameInfo.isMainFrame else { return }
+        let info = m.frameInfo
+        let key = info.request.url?.absoluteString ?? ""
+        Task { @MainActor in self.tab?.frames[key] = info }
+    }
+    static let script = WKUserScript(source: "if (window.top !== window) { try { window.webkit.messageHandlers.lunoFrame.postMessage(1); } catch (e) {} }",
+                                     injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .page)
+}
+
 /// 一个标签页：薄薄包一层 WKWebView，保持和 Safari 一致的网络与渲染路径（直连、系统默认配置）。
 @MainActor @Observable
 final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate {
@@ -17,6 +30,9 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     var thumbnail: UIImage? { _ = thumbRevision; return ThumbStore.load(id) }
     var aiConversationID: UUID?
     var failed = false
+    /// 向下滚动时底栏收成药丸
+    var compactBar = false
+    @ObservationIgnored private var lastY: CGFloat = 0
     let isPrivate: Bool
 
     @ObservationIgnored weak var store: BrowserStore?
@@ -27,6 +43,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     @ObservationIgnored private var givenConfig: WKWebViewConfiguration?
     @ObservationIgnored private var loadWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored var lastTouched = Date()
+    @ObservationIgnored var frames: [String: WKFrameInfo] = [:]
+    @ObservationIgnored private let probe = FrameProbe()
 
     init(id: UUID = UUID(), url: URL? = nil, title: String = "", isPrivate: Bool = false, desktop: Bool = false, config: WKWebViewConfiguration? = nil) {
         self.id = id; self.url = url; self.title = title; self.isPrivate = isPrivate; self.desktop = desktop
@@ -49,6 +67,10 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         cfg.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
         cfg.defaultWebpagePreferences.preferredContentMode = desktop ? .desktop : .mobile
         if let list = store?.blocker.list, store?.prefs.blockTrackers == true { cfg.userContentController.add(list) }
+        if let sp = store.flatMap({ EnvSpoof.userScript(prefs: $0.prefs) }) { cfg.userContentController.addUserScript(sp) }
+        probe.tab = self
+        cfg.userContentController.add(probe, contentWorld: .page, name: "lunoFrame")
+        cfg.userContentController.addUserScript(FrameProbe.script)
 
         let w = WKWebView(frame: .zero, configuration: cfg)
         w.navigationDelegate = self
@@ -59,14 +81,20 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         let rc = UIRefreshControl()
         rc.addTarget(self, action: #selector(pulled), for: .valueChanged)
         w.scrollView.refreshControl = rc
+        w.scrollView.contentInset.bottom = 88
+        w.scrollView.verticalScrollIndicatorInsets.bottom = 88
 
         observers = [
-            w.observe(\.estimatedProgress) { [weak self] w, _ in let v = w.estimatedProgress; Task { @MainActor in self?.progress = v } },
+            w.observe(\.estimatedProgress) { [weak self] w, _ in let v = w.estimatedProgress; MainActor.assumeIsolated { if let s = self, abs(s.progress - v) > 0.02 || v >= 1 { s.progress = v } } },
             w.observe(\.title) { [weak self] w, _ in let v = w.title ?? ""; Task { @MainActor in if !v.isEmpty { self?.title = v } } },
             w.observe(\.url) { [weak self] w, _ in let v = w.url; Task { @MainActor in if v != nil { self?.url = v } } },
             w.observe(\.canGoBack) { [weak self] w, _ in let v = w.canGoBack; Task { @MainActor in self?.canGoBack = v } },
             w.observe(\.canGoForward) { [weak self] w, _ in let v = w.canGoForward; Task { @MainActor in self?.canGoForward = v } },
             w.observe(\.isLoading) { [weak self] w, _ in let v = w.isLoading; Task { @MainActor in self?.isLoading = v } },
+            w.scrollView.observe(\.contentOffset) { [weak self] sv, _ in
+                let y = sv.contentOffset.y, drag = sv.isDragging || sv.isDecelerating
+                MainActor.assumeIsolated { self?.scrolled(y, dragging: drag) }
+            },
             w.observe(\.hasOnlySecureContent) { [weak self] w, _ in let v = w.hasOnlySecureContent; Task { @MainActor in self?.secure = v } },
         ]
         webView = w
@@ -74,6 +102,15 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         else if let u = pendingURL { w.load(URLRequest(url: u)) }
         pendingURL = nil
         return w
+    }
+
+    private func scrolled(_ y: CGFloat, dragging: Bool) {
+        let d = y - lastY
+        lastY = y
+        guard dragging else { return }
+        if y <= 4 { if compactBar { compactBar = false } }
+        else if d > 8, y > 60 { if !compactBar { compactBar = true } }
+        else if d < -8 { if compactBar { compactBar = false } }
     }
 
     /// 释放后台标签的 WebView 以省内存，保留历史和滚动位置。
@@ -92,13 +129,34 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
 
     // MARK: 操作
 
+    /// 带上伪装地区的 Accept-Language（页面里的请求由注入脚本处理，这里管导航本身）
+    private func request(_ u: URL) -> URLRequest {
+        var r = URLRequest(url: u)
+        if let p = store.flatMap({ EnvSpoof.region(for: u, prefs: $0.prefs) }) { r.setValue(p.acceptLanguage, forHTTPHeaderField: "Accept-Language") }
+        return r
+    }
+
+    /// 环境伪装设置变了：重装脚本并重新加载当前页
+    func applyEnv(reload: Bool = true) {
+        guard let w = webView else { return }
+        let ucc = w.configuration.userContentController
+        ucc.removeAllUserScripts()
+        ucc.addUserScript(FrameProbe.script)
+        if let sp = store.flatMap({ EnvSpoof.userScript(prefs: $0.prefs) }) { ucc.addUserScript(sp) }
+        if reload, let u = w.url ?? url { w.load(request(u)) }
+    }
+
     func load(_ u: URL) {
         url = u; failed = false
-        if let w = webView { w.load(URLRequest(url: u)) } else { pendingURL = u; restoreState = nil; ensureWebView() }
+        if let w = webView { w.load(request(u)) } else { pendingURL = u; restoreState = nil; ensureWebView() }
     }
     func goBack() { webView?.goBack() }
     func goForward() { webView?.goForward() }
-    func reload() { if webView?.url == nil, let u = url { load(u) } else { webView?.reload() } }
+    func reload() {
+        if webView?.url == nil, let u = url { load(u) }
+        else if let w = webView, let u = w.url, store.flatMap({ EnvSpoof.region(for: u, prefs: $0.prefs) }) != nil { w.load(request(u)) }
+        else { webView?.reload() }
+    }
     func stop() { webView?.stopLoading() }
     @objc private func pulled() { reload(); webView?.scrollView.refreshControl?.endRefreshing() }
 
@@ -119,16 +177,54 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         return try? await w.evaluateJavaScript(code)
     }
 
+    /// 执行表达式并等它的 Promise 完成（点击、输入、平滑滚动都是异步的），结果才可靠。
+    func jsAwait(_ expr: String) async -> Any? {
+        guard let w = webView else { return nil }
+        return try? await w.callAsyncJavaScript("return await (\(expr));", arguments: [:], in: nil, contentWorld: .page)
+    }
+
+    /// 在某个内嵌框架里执行（先确保框架里有 agent 脚本）
+    func jsInFrame(_ info: WKFrameInfo, script: String, call: String) async -> Any? {
+        guard let w = webView else { return nil }
+        let body = "if (!window.__lunoAgent) {\n\(script)\n}\nreturn await window.__lunoAgent.\(call);"
+        return try? await w.callAsyncJavaScript(body, arguments: [:], in: info, contentWorld: .page)
+    }
+
     func captureThumbnail() async {
         guard let w = webView, w.bounds.width > 0 else { return }
         let cfg = WKSnapshotConfiguration(); cfg.snapshotWidth = 320
         if let img = try? await w.takeSnapshot(configuration: cfg) { ThumbStore.save(img, id); thumbRevision += 1 }
     }
 
-    func snapshotImage(width: CGFloat = 900) async -> UIImage? {
+    func snapshotImage(width: CGFloat = 900, grid: Bool = false) async -> UIImage? {
         guard let w = webView, w.bounds.width > 0 else { return nil }
         let cfg = WKSnapshotConfiguration(); cfg.snapshotWidth = NSNumber(value: Double(width))
-        return try? await w.takeSnapshot(configuration: cfg)
+        guard let img = try? await w.takeSnapshot(configuration: cfg) else { return nil }
+        guard grid else { return img }
+        // 画坐标网格：每 100 个页面像素一条线并标出数字，模型按图上的位置就能算出 click_at 的坐标
+        let cssW = (await js("innerWidth") as? Double) ?? Double(w.bounds.width)
+        guard cssW > 0 else { return img }
+        let k = img.size.width / CGFloat(cssW)
+        let r = UIGraphicsImageRenderer(size: img.size)
+        return r.image { ctx in
+            img.draw(at: .zero)
+            let c = ctx.cgContext
+            c.setStrokeColor(UIColor.magenta.withAlphaComponent(0.45).cgColor); c.setLineWidth(1)
+            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: UIColor.white, .backgroundColor: UIColor.magenta.withAlphaComponent(0.75)]
+            var x: CGFloat = 0
+            while x * k < img.size.width {
+                c.move(to: CGPoint(x: x * k, y: 0)); c.addLine(to: CGPoint(x: x * k, y: img.size.height))
+                if x > 0 { ("\(Int(x))" as NSString).draw(at: CGPoint(x: x * k + 2, y: 2), withAttributes: attrs) }
+                x += 100
+            }
+            var y: CGFloat = 0
+            while y * k < img.size.height {
+                c.move(to: CGPoint(x: 0, y: y * k)); c.addLine(to: CGPoint(x: img.size.width, y: y * k))
+                if y > 0 { ("\(Int(y))" as NSString).draw(at: CGPoint(x: 2, y: y * k + 2), withAttributes: attrs) }
+                y += 100
+            }
+            c.strokePath()
+        }
     }
 
     /// 等待当前加载结束（最多 `timeout` 秒）。
@@ -161,7 +257,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { store?.downloads.attach(download) }
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { store?.downloads.attach(download) }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { failed = false }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { failed = false; frames.removeAll() }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.refreshControl?.endRefreshing()

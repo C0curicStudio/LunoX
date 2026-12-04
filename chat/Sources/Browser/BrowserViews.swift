@@ -46,7 +46,7 @@ struct BrowserView: View {
                 if tab.url == nil && !tab.isLoading {
                     StartPageView(openSearch: { showSearch = true }, askAI: { aiPrompt = nil; showAI = true })
                 } else {
-                    WebHost(tab: tab).id(tab.id)
+                    WebHost(tab: tab).id(tab.id).ignoresSafeArea(.container, edges: .bottom)
                         .overlay(alignment: .top) {
                             if tab.isLoading && tab.progress < 1 {
                                 ProgressView(value: tab.progress).tint(Theme.text).scaleEffect(x: 1, y: 0.6)
@@ -55,12 +55,6 @@ struct BrowserView: View {
                         }
                 }
             }
-        }
-        .overlay(alignment: .topLeading) {
-            Button { store.showBrowser = false } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-                    .frame(width: 36, height: 36).glass(Circle(), interactive: true)
-            }.buttonStyle(.plain).padding(.leading, 14).padding(.top, 4)
         }
         .overlay(alignment: .top) {
             if store.isStreaming {
@@ -74,30 +68,34 @@ struct BrowserView: View {
             }
         }
         .animation(.snappy, value: store.isStreaming)
-        .overlay {
-            if browser.prefs.floatBall && !showAI && !showSearch && !showTabs { FloatingAssistant() }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .overlay(alignment: .bottom) {
             VStack(spacing: 8) {
                 if showFind, let tab = browser.current { FindBar(tab: tab) { showFind = false } }
-                BrowserBar(showSearch: $showSearch, showTabs: $showTabs, showMenu: $showMenu, showAI: $showAI)
+                if browser.current?.compactBar == true && !showFind {
+                    CompactBar(showAI: $showAI) { browser.current?.compactBar = false }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    BrowserBar(showSearch: $showSearch, showTabs: $showTabs, showMenu: $showMenu, showAI: $showAI)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(.snappy(duration: 0.28), value: browser.current?.compactBar)
         }
         .sheet(isPresented: $showSearch) {
             SearchSheet(askAI: { q in showSearch = false; aiPrompt = q; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showAI = true } })
-                .presentationDetents([.large]).presentationDragIndicator(.hidden)
+                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showMenu) {
             BrowserMenu(showLibrary: $showLibrary, showFind: $showFind, showTabs: $showTabs, showSettings: $showBrowserSettings, close: { showMenu = false })
                 .presentationDetents([.medium, .large])
         }
-        .sheet(isPresented: $showLibrary) { LibraryView().presentationDetents([.large]) }
+        .sheet(isPresented: $showLibrary) { LibraryView().presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showBrowserSettings) {
             NavigationStack {
                 BrowserSettingsView()
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("完成") { showBrowserSettings = false } } }
             }
-            .presentationDetents([.large])
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showAI) {
             AIPanelSheet(initialPrompt: aiPrompt)
@@ -108,7 +106,7 @@ struct BrowserView: View {
         }
         .fullScreenCover(isPresented: $showTabs) { TabSwitcher(isPresented: $showTabs) }
         .onAppear { browser.current?.ensureWebView() }
-        .onDisappear { if store.isStreaming { browser.parkOffscreen() } else { browser.suspendAll() } }
+        .onDisappear { browser.parkOffscreen(force: true); browser.suspendAll() }
         .onChange(of: store.openAIPanel) { _, v in if v { showAI = true; store.openAIPanel = false } }
         .onChange(of: store.browserPrompt) { _, v in
             if let v { aiPrompt = v; showAI = true; store.browserPrompt = nil }
@@ -138,40 +136,44 @@ struct BrowserBar: View {
                     if let t = tab, t.url != nil {
                         Button { t.isLoading ? t.stop() : t.reload() } label: {
                             Image(systemName: t.isLoading ? "xmark" : "arrow.clockwise").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.secondary)
-                        }.buttonStyle(.plain)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.buttonStyle(.plain).padding(.trailing, -12)
                     }
                 }
                 .padding(.horizontal, 16).frame(height: 44)
                 .glass(Capsule(), interactive: true)
+                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressStyle(scale: 0.98))
 
-            HStack {
+            HStack(spacing: 0) {
                 barButton("chevron.left", enabled: tab?.canGoBack == true) { tab?.goBack() }
-                Spacer()
                 barButton("chevron.right", enabled: tab?.canGoForward == true) { tab?.goForward() }
-                Spacer()
                 if browser.prefs.showAIButton {
                     Button { haptic(); showAI = true } label: {
                         SparkLogo(size: 22, spinning: store.isStreaming, color: Theme.onAccent)
-                            .frame(width: 46, height: 36).background(Theme.accent, in: Capsule())
-                    }.buttonStyle(.plain)
-                    Spacer()
+                            .frame(width: 50, height: 36).background(Theme.accent, in: Capsule())
+                            .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+                    }.buttonStyle(PressStyle(scale: 0.92))
                 }
-                Button { Task { await browser.current?.captureThumbnail(); showTabs = true } } label: {
+                Button { Haptic.tap(); Task { await browser.current?.captureThumbnail(); showTabs = true } } label: {
                     Image(systemName: "square.on.square").font(.system(size: 18)).foregroundStyle(Theme.text)
                         .overlay(alignment: .topTrailing) {
                             Text("\(browser.tabs.count)").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 4).background(Theme.accent, in: Capsule()).offset(x: 8, y: -7)
                         }
-                }.buttonStyle(.plain)
-                Spacer()
+                        .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+                }.buttonStyle(PressStyle(scale: 0.92))
                 barButton("ellipsis", enabled: true) { showMenu = true }
             }
-            .padding(.horizontal, 22).frame(height: 48)
+            .padding(.horizontal, 8).frame(height: 48)
             .glass(Capsule(), interactive: true)
+            .contentShape(Capsule())
         }
+        // 整条栏（含按钮之间的空隙、四周的边距）都吃掉触摸，不再穿透到网页
         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 4)
+        .background(Color.white.opacity(0.001))
+        .contentShape(Rectangle())
     }
 
     private func addressText(_ t: BrowserTab?) -> String {
@@ -183,8 +185,43 @@ struct BrowserBar: View {
     private func barButton(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 18, weight: .medium))
-                .foregroundStyle(enabled ? Theme.text : Theme.secondary.opacity(0.4)).frame(width: 36, height: 36)
-        }.buttonStyle(.plain).disabled(!enabled)
+                .foregroundStyle(enabled ? Theme.text : Theme.secondary.opacity(0.4))
+                .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+        }.buttonStyle(PressStyle(scale: 0.92)).disabled(!enabled)
+    }
+}
+
+/// 向下滚动后收成一颗药丸：显示域名，点一下展开；右边保留 AI 入口。
+struct CompactBar: View {
+    @Environment(AppStore.self) private var store
+    @Environment(BrowserStore.self) private var browser
+    @Binding var showAI: Bool
+    let expand: () -> Void
+
+    var body: some View {
+        let tab = browser.current
+        HStack(spacing: 0) {
+            Button { Haptic.tap(); expand() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: tab?.secure == true ? "lock.fill" : "globe").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.secondary)
+                    Text(URLResolver.displayHost(tab?.url).isEmpty ? "LunoX" : URLResolver.displayHost(tab?.url))
+                        .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+                .padding(.leading, 16).padding(.trailing, browser.prefs.showAIButton ? 10 : 16).frame(height: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if browser.prefs.showAIButton {
+                Button { Haptic.tap(); showAI = true } label: {
+                    SparkLogo(size: 18, spinning: store.isStreaming, color: Theme.onAccent)
+                        .frame(width: 38, height: 30).background(Theme.accent, in: Capsule())
+                        .padding(.horizontal, 4).frame(height: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+        .glass(Capsule(), interactive: true)
+        .contentShape(Capsule())
+        .frame(maxWidth: 260)
+        .padding(.horizontal, 10).padding(.vertical, 6).padding(.bottom, 4)
+        .background(Color.white.opacity(0.001)).contentShape(Rectangle())
     }
 }
 
@@ -279,6 +316,7 @@ struct TabSwitcher: View {
     @Environment(BrowserStore.self) private var browser
     @Binding var isPresented: Bool
     @State private var privateMode = false
+    @State private var confirmCloseAll = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -290,11 +328,13 @@ struct TabSwitcher: View {
                                 Text(t.title.isEmpty ? (t.url == nil ? "新标签页" : URLResolver.displayHost(t.url)) : t.title)
                                     .font(.system(size: 13, weight: .medium)).lineLimit(1).foregroundStyle(Theme.text)
                                 Spacer(minLength: 4)
-                                Button { withAnimation(.snappy) { browser.close(t) } } label: {
-                                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.secondary)
-                                }
+                                Button { Haptic.tap(); withAnimation(.snappy) { browser.close(t) } } label: {
+                                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.text)
+                                        .frame(width: 34, height: 34).background(Theme.surface.opacity(0.9), in: Circle())
+                                        .frame(width: 44, height: 40).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
                             }
-                            .padding(10)
+                            .padding(.leading, 10).padding(.trailing, 2).padding(.vertical, 2)
                             ZStack {
                                 Theme.surface
                                 if let img = t.thumbnail { Image(uiImage: img).resizable().scaledToFill().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).clipped() }
@@ -312,18 +352,26 @@ struct TabSwitcher: View {
             }
             HStack {
                 Button(privateMode ? "普通" : "无痕") { withAnimation { privateMode.toggle() } }
+                    .frame(minWidth: 44, minHeight: 44)
+                Button("关闭全部") { confirmCloseAll = true }
+                    .frame(minHeight: 44).foregroundStyle(Color.red)
                 Spacer()
                 Button { browser.newTab(url: nil, isPrivate: privateMode); isPresented = false } label: {
                     Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.onAccent)
                         .frame(width: 52, height: 40).background(Theme.accent, in: Capsule())
                 }
                 Spacer()
-                Button("完成") { isPresented = false }
+                Button("完成") { isPresented = false }.frame(minWidth: 44, minHeight: 44)
             }
             .font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text).padding(.horizontal, 22).padding(.vertical, 12)
             .background(.bar)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .confirmationDialog("关闭这些标签页？", isPresented: $confirmCloseAll, titleVisibility: .visible) {
+            Button("全部关闭", role: .destructive) {
+                withAnimation(.snappy) { for t in browser.tabs.filter({ $0.isPrivate == privateMode }) { browser.close(t) } }
+            }
+        }
     }
 }
 
@@ -546,16 +594,33 @@ struct BrowserSettingsView: View {
                 Toggle("拦截弹窗", isOn: $browser.prefs.blockPopups)
                 Toggle("启动时恢复标签页", isOn: $browser.prefs.restoreTabs)
                 Toggle("记录浏览历史", isOn: $browser.prefs.saveHistory)
-                Toggle("悬浮球（点开小窗，和 AI 快速对话）", isOn: $browser.prefs.floatBall)
                 Toggle("底栏显示 AI 按钮", isOn: $browser.prefs.showAIButton)
             } footer: { Text("页面完全由手机直连网站，不经过任何中转；拦截选项需要重新打开标签页后生效。") }
+            Section {
+                Picker("默认伪装地区", selection: $browser.prefs.region) {
+                    Text("关闭").tag("")
+                    ForEach(EnvSpoof.profiles) { Text($0.name).tag($0.id) }
+                }
+                ForEach(browser.prefs.siteRegions.sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
+                    HStack { Text(k); Spacer(); Text(EnvSpoof.profile(v)?.name ?? v).foregroundStyle(Theme.secondary) }
+                }
+                .onDelete { idx in
+                    let keys = browser.prefs.siteRegions.keys.sorted()
+                    for i in idx { browser.prefs.siteRegions[keys[i]] = nil }
+                }
+            } header: { Text("环境伪装") } footer: {
+                Text("被网站按地区拦截时，让页面读到的语言、时区、定位变成目标地区；IP 不变。AI 遇到拦截页会自己按网站开启，这里可以查看、左滑删除。验证码、支付、登录页面不受影响。")
+            }
             Section {
                 Button("清除浏览数据", role: .destructive) { confirmClear = true }
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("浏览器").navigationBarTitleDisplayMode(.inline)
-        .onChange(of: browser.prefs) { _, _ in browser.save() }
+        .onChange(of: browser.prefs) { old, new in
+            browser.save()
+            if old.region != new.region || old.siteRegions != new.siteRegions { browser.tabs.forEach { $0.applyEnv(reload: false) } }
+        }
         .confirmationDialog("清除历史、Cookie 和网站数据？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除", role: .destructive) { Task { await browser.clearData() } }
         }

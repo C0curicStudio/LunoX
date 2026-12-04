@@ -71,6 +71,27 @@ final class AgentOps: @unchecked Sendable {
         return s.prefs.scheduled.first { $0.id.uuidString.lowercased().hasPrefix(k) } ?? s.prefs.scheduled.first { $0.title.lowercased().contains(k) }
     }
 
+    func searchPlugins(_ q: String) async -> (String, Bool) {
+        let query = q.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return ("缺少 query", true) }
+        async let repos = SkillImporter.search(query)
+        async let regs = SkillImporter.searchRegistry(query)
+        let (r, g) = await (repos, regs)
+        var out = ""
+        if !r.isEmpty { out += "GitHub 技能仓库：\n" + r.prefix(6).map { "• \($0.fullName)（★\($0.stars)）\($0.desc.prefix(80))" }.joined(separator: "\n") + "\n" }
+        if !g.isEmpty { out += "MCP 连接器：\n" + g.prefix(6).map { "• \($0.name)：\($0.desc.prefix(80)) \($0.url)" }.joined(separator: "\n") }
+        return (out.isEmpty ? "没有找到" : out + "\n要安装技能，用 install 并给出仓库链接；连接器请让用户在“＋ → 插件”里添加。", false)
+    }
+
+    func openInstall(_ url: String) async -> (String, Bool) {
+        await MainActor.run {
+            guard let s = store, SkillImporter.parse(url) != nil else { return ("链接无效，需要 GitHub 仓库地址或 用户名/仓库名", true) }
+            s.pendingImport = url
+            s.hub = .plugins
+            return ("已打开安装确认页，等用户确认后才会安装。", false)
+        }
+    }
+
     func workflows() async -> String {
         await MainActor.run {
             guard let s = store else { return "不可用" }

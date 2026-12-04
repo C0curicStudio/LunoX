@@ -61,46 +61,89 @@
     }
     var text = clip(document.body ? document.body.innerText : '', 3500);
     var maxY = Math.max(document.documentElement.scrollHeight - innerHeight, 0);
+    var areas = [];
+    document.querySelectorAll('canvas,iframe').forEach(function (e) {
+      var r = e.getBoundingClientRect();
+      if (r.width < 80 || r.height < 80 || r.bottom < 0 || r.top > innerHeight) return;
+      areas.push(e.tagName.toLowerCase() + ' 位置 x=' + Math.round(r.left) + ' y=' + Math.round(r.top) + ' 宽=' + Math.round(r.width) + ' 高=' + Math.round(r.height) + (e.src ? ' ' + clip(e.src.replace(/^https?:\/\//, ''), 50) : ''));
+    });
     return '网址：' + location.href + '\n标题：' + document.title +
-      '\n滚动：' + Math.round(scrollY) + '/' + Math.round(maxY) + '（视口高 ' + innerHeight + '）' +
-      '\n\n可操作元素：\n' + (out.join('\n') || '（没有找到）') + '\n\n页面文字：\n' + text;
+      '\n滚动：' + Math.round(scrollY) + '/' + Math.round(maxY) + '（视口 ' + innerWidth + '×' + innerHeight + '）' +
+      '\n\n可操作元素：\n' + (out.join('\n') || '（没有找到）') +
+      (areas.length ? '\n\n画布/内嵌框架（里面的内容没有编号，用 click_at / drag 按坐标操作）：\n' + areas.slice(0, 8).join('\n') : '') +
+      '\n\n页面文字：\n' + text;
   };
 
   A.text = function (limit) { return clip(document.body ? document.body.innerText : '', limit || 12000); };
 
+  // —— 渲染：全部只用 transform / opacity（走 GPU 合成层，不触发布局和重绘），动画时长随距离变化 ——
+  var cx = 0, cy = 0;
+  function layer(css) {
+    var d = document.createElement('div');
+    d.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483646;pointer-events:none;will-change:transform,opacity;contain:layout style paint;' + (css || '');
+    return d;
+  }
   function ensureCursor() {
     if (cursor) return cursor;
-    cursor = document.createElement('div');
-    cursor.style.cssText = 'position:fixed;z-index:2147483647;width:0;height:0;pointer-events:none;transition:left .5s cubic-bezier(.22,.8,.3,1),top .5s cubic-bezier(.22,.8,.3,1);left:62%;top:58%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.38))';
-    cursor.innerHTML = '<svg id="lunoArrow" width="26" height="26" viewBox="0 0 24 24" style="position:absolute;left:-3px;top:-2px;transition:transform .12s;transform-origin:4px 2px"><path d="M4 2l15 8.5-6.6 1.9L9.6 19z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>' +
+    cursor = layer('z-index:2147483647;width:0;height:0;filter:drop-shadow(0 3px 5px rgba(0,0,0,.35));transform:translate3d(' + Math.round(innerWidth * 0.62) + 'px,' + Math.round(innerHeight * 0.58) + 'px,0)');
+    cx = innerWidth * 0.62; cy = innerHeight * 0.58;
+    cursor.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" style="position:absolute;left:-3px;top:-2px;transform-origin:4px 2px;will-change:transform"><path d="M4 2l15 8.5-6.6 1.9L9.6 19z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>' +
       '<div style="position:absolute;left:16px;top:22px;white-space:nowrap;padding:2px 8px;border-radius:99px;background:#111;color:#fff;font:600 11px -apple-system,system-ui,sans-serif">LunoX</div>';
     document.documentElement.appendChild(cursor);
     return cursor;
   }
   function press() {
     var c = ensureCursor(), ar = c.firstChild;
-    if (ar && ar.style) { ar.style.transform = 'scale(.8)'; setTimeout(function () { ar.style.transform = 'scale(1)'; }, 140); }
-    var r = c.getBoundingClientRect();
-    var ring = document.createElement('div');
-    ring.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid #111;box-shadow:0 0 0 2px #fff;left:' + r.left + 'px;top:' + r.top + 'px;transition:transform .5s ease-out,opacity .5s ease-out;transform:scale(.6);opacity:1';
+    if (ar && ar.animate) ar.animate([{ transform: 'scale(1)' }, { transform: 'scale(.78)', offset: .4 }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
+    var ring = layer('width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid #111;box-shadow:0 0 0 2px #fff;transform:translate3d(' + cx + 'px,' + cy + 'px,0)');
     document.documentElement.appendChild(ring);
-    requestAnimationFrame(function () { ring.style.transform = 'scale(3.2)'; ring.style.opacity = 0; });
-    setTimeout(function () { ring.remove(); }, 650);
+    var rn = ring.animate([
+      { transform: 'translate3d(' + cx + 'px,' + cy + 'px,0) scale(.5)', opacity: 1 },
+      { transform: 'translate3d(' + cx + 'px,' + cy + 'px,0) scale(3)', opacity: 0 }
+    ], { duration: 520, easing: 'ease-out' });
+    rn.onfinish = function () { ring.remove(); };
   }
   function moveToPoint(x, y) {
     var c = ensureCursor();
-    c.style.left = x + 'px'; c.style.top = y + 'px';
-    return new Promise(function (res) { setTimeout(res, 520); });
+    x = Math.max(4, Math.min(innerWidth - 4, x)); y = Math.max(4, Math.min(innerHeight - 4, y));
+    var dist = Math.hypot(x - cx, y - cy);
+    var dur = Math.round(Math.min(380, 140 + dist * 0.45));
+    var from = 'translate3d(' + cx + 'px,' + cy + 'px,0)', to = 'translate3d(' + x + 'px,' + y + 'px,0)';
+    cx = x; cy = y;
+    c.style.transform = to;
+    if (!c.animate) return Promise.resolve();
+    var an = c.animate([{ transform: from }, { transform: to }], { duration: dur, easing: 'cubic-bezier(.22,.8,.3,1)' });
+    return new Promise(function (res) { an.onfinish = res; an.oncancel = res; setTimeout(res, dur + 80); });
   }
   function moveTo(el) {
     var r = el.getBoundingClientRect();
     var p = moveToPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 40));
-    var ring = document.createElement('div');
-    ring.style.cssText = 'position:fixed;z-index:2147483646;pointer-events:none;border-radius:8px;border:2px solid #111;box-shadow:0 0 0 2px #fff,0 0 18px rgba(0,0,0,.4);transition:opacity .5s;left:' + (r.left - 3) + 'px;top:' + (r.top - 3) + 'px;width:' + (r.width + 6) + 'px;height:' + (r.height + 6) + 'px';
+    var ring = layer('border-radius:8px;border:2px solid #111;box-shadow:0 0 0 2px #fff;width:' + (r.width + 6) + 'px;height:' + (r.height + 6) + 'px;transform:translate3d(' + (r.left - 3) + 'px,' + (r.top - 3) + 'px,0)');
     document.documentElement.appendChild(ring);
-    setTimeout(function () { ring.style.opacity = 0; }, 700);
-    setTimeout(function () { ring.remove(); }, 1200);
+    var an = ring.animate([{ opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .6 }, { opacity: 0 }], { duration: 700, easing: 'ease-out' });
+    an.onfinish = function () { ring.remove(); };
     return p;
+  }
+  /** 平滑滚动：rAF 缓动，滚完才返回（比瞬间跳转更自然，也不会让后面的点击落空） */
+  function smoothScrollTo(targetY) {
+    var maxY = Math.max(document.documentElement.scrollHeight - innerHeight, 0);
+    targetY = Math.max(0, Math.min(maxY, targetY));
+    var startY = scrollY, delta = targetY - startY;
+    if (Math.abs(delta) < 2) return Promise.resolve();
+    var dur = Math.round(Math.min(420, 160 + Math.abs(delta) * 0.12)), t0 = performance.now();
+    return new Promise(function (res) {
+      function step(t) {
+        var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+        scrollTo(0, startY + delta * e);
+        if (k < 1) requestAnimationFrame(step); else res();
+      }
+      requestAnimationFrame(step);
+    });
+  }
+  function reveal(el) {
+    var r = el.getBoundingClientRect();
+    if (r.top >= 60 && r.bottom <= innerHeight - 90) return Promise.resolve();
+    return smoothScrollTo(scrollY + r.top + r.height / 2 - innerHeight / 2);
   }
   function fire(el, type, init) {
     var Ctor = type.indexOf('pointer') === 0 && window.PointerEvent ? PointerEvent : MouseEvent;
@@ -110,7 +153,7 @@
   A.click = async function (id) {
     var el = byId(id);
     if (!el) return '错误：元素 ' + id + ' 已失效，请先重新读取页面（page_read）。';
-    el.scrollIntoView({ block: 'center', inline: 'center' });
+    await reveal(el);
     await moveTo(el);
     press();
     if (el.tagName === 'A' && el.target === '_blank') el.target = '_self';
@@ -126,7 +169,7 @@
   A.type = async function (id, text, submit) {
     var el = byId(id);
     if (!el) return '错误：元素 ' + id + ' 已失效，请先重新读取页面（page_read）。';
-    el.scrollIntoView({ block: 'center' });
+    await reveal(el);
     await moveTo(el);
     press();
     el.focus();
@@ -162,14 +205,14 @@
     return '已选择 "' + hit.text + '"';
   };
 
-  A.scroll = function (dir, amount) {
+  A.scroll = async function (dir, amount) {
     moveToPoint(innerWidth * 0.7, innerHeight * (dir === 'up' || dir === 'top' ? 0.35 : 0.65));
     var h = innerHeight, d = amount || Math.round(h * 0.8);
-    if (dir === 'top') scrollTo(0, 0);
-    else if (dir === 'bottom') scrollTo(0, document.documentElement.scrollHeight);
-    else if (dir === 'up') scrollBy(0, -d);
-    else scrollBy(0, d);
     var maxY = Math.max(document.documentElement.scrollHeight - innerHeight, 0);
+    if (dir === 'top') await smoothScrollTo(0);
+    else if (dir === 'bottom') await smoothScrollTo(maxY);
+    else if (dir === 'up') await smoothScrollTo(scrollY - d);
+    else await smoothScrollTo(scrollY + d);
     return '滚动位置 ' + Math.round(scrollY) + '/' + Math.round(maxY);
   };
 
@@ -187,9 +230,9 @@
     if (on) ensureCursor();
     if (on && !glow) {
       glow = document.createElement('div');
-      glow.style.cssText = 'position:fixed;inset:0;z-index:2147483645;pointer-events:none;box-shadow:inset 0 0 0 3px rgba(255,255,255,.9),inset 0 0 28px 6px rgba(120,120,120,.55);animation:lunoPulse 1.6s ease-in-out infinite';
+      glow.style.cssText = 'position:fixed;inset:0;z-index:2147483645;pointer-events:none;border:3px solid rgba(255,255,255,.9);box-sizing:border-box;will-change:opacity;contain:strict;animation:lunoPulse 1.8s ease-in-out infinite';
       var st = document.createElement('style');
-      st.textContent = '@keyframes lunoPulse{0%,100%{opacity:.55}50%{opacity:1}}';
+      st.textContent = '@keyframes lunoPulse{0%,100%{opacity:.5}50%{opacity:1}}';
       glow.appendChild(st);
       document.documentElement.appendChild(glow);
       if (A.useBanner) {
@@ -206,9 +249,88 @@
     } else if (!on) {
       if (glow) { glow.remove(); glow = null; }
       if (banner) { banner.remove(); banner = null; }
-      if (cursor) { cursor.remove(); cursor = null; }
+      // 光标多停一会再淡出，用户切过来还能看到模型刚才点的位置
+      if (cursor) {
+        var c = cursor; cursor = null;
+        setTimeout(function () { if (c.animate) c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, fill: 'forwards' }); }, 4000);
+        setTimeout(function () { c.remove(); }, 4700);
+      }
     }
     return on ? 'on' : 'off';
+  };
+
+  // —— 按坐标操作：给 canvas、游戏、内嵌框架用（坐标是可视区域里的像素）——
+  function pointTarget(x, y) {
+    var doc = document, ox = 0, oy = 0, el = doc.elementFromPoint(x, y);
+    for (var n = 0; el && el.tagName === 'IFRAME' && n < 4; n++) {
+      var r = el.getBoundingClientRect(), d = null;
+      try { d = el.contentDocument; } catch (e) { d = null; }
+      if (!d) return { cross: true, src: el.src || '', lx: x - ox - r.left, ly: y - oy - r.top };
+      ox += r.left; oy += r.top; doc = d; el = doc.elementFromPoint(x - ox, y - oy);
+    }
+    return { el: el, doc: doc, lx: x - ox, ly: y - oy };
+  }
+  function fireAt(doc, el, type, x, y) {
+    var w = doc.defaultView || window, isPtr = type.indexOf('pointer') === 0;
+    var C = isPtr && w.PointerEvent ? w.PointerEvent : w.MouseEvent;
+    var down = /down|move/.test(type);
+    el.dispatchEvent(new C(type, { bubbles: true, cancelable: true, view: w, composed: true, clientX: x, clientY: y, screenX: x, screenY: y,
+      button: 0, buttons: down ? 1 : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+  }
+  function touchAt(doc, el, type, x, y) {
+    try {
+      var w = doc.defaultView || window;
+      var t = new w.Touch({ identifier: 1, target: el, clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y });
+      var list = type === 'touchend' ? [] : [t];
+      el.dispatchEvent(new w.TouchEvent(type, { bubbles: true, cancelable: true, view: w, touches: list, targetTouches: list, changedTouches: [t] }));
+    } catch (e) {}
+  }
+  function tapDoc(doc, x, y) {
+    var el = doc.elementFromPoint(x, y);
+    if (!el) return '错误：(' + Math.round(x) + ',' + Math.round(y) + ') 这个位置没有元素';
+    touchAt(doc, el, 'touchstart', x, y);
+    fireAt(doc, el, 'pointerdown', x, y); fireAt(doc, el, 'mousedown', x, y);
+    if (el.focus) try { el.focus({ preventScroll: true }); } catch (e) {}
+    touchAt(doc, el, 'touchend', x, y);
+    fireAt(doc, el, 'pointerup', x, y); fireAt(doc, el, 'mouseup', x, y);
+    if (el.click) el.click(); else fireAt(doc, el, 'click', x, y);
+    return '已点击 (' + Math.round(x) + ',' + Math.round(y) + ') 处的 ' + el.tagName.toLowerCase();
+  }
+  function frame(t) { return new Promise(function (r) { setTimeout(r, t || 16); }); }
+  async function dragDoc(doc, x1, y1, x2, y2) {
+    var el = doc.elementFromPoint(x1, y1);
+    if (!el) return '错误：起点 (' + Math.round(x1) + ',' + Math.round(y1) + ') 没有元素';
+    fireAt(doc, el, 'pointerdown', x1, y1); fireAt(doc, el, 'mousedown', x1, y1); touchAt(doc, el, 'touchstart', x1, y1);
+    var steps = 14;
+    for (var i = 1; i <= steps; i++) {
+      var x = x1 + (x2 - x1) * i / steps, y = y1 + (y2 - y1) * i / steps, t = doc.elementFromPoint(x, y) || el;
+      fireAt(doc, t, 'pointermove', x, y); fireAt(doc, t, 'mousemove', x, y); touchAt(doc, t, 'touchmove', x, y);
+      await frame(16);
+    }
+    var end = doc.elementFromPoint(x2, y2) || el;
+    fireAt(doc, end, 'pointerup', x2, y2); fireAt(doc, end, 'mouseup', x2, y2); touchAt(doc, end, 'touchend', x2, y2);
+    return '已从 (' + Math.round(x1) + ',' + Math.round(y1) + ') 拖到 (' + Math.round(x2) + ',' + Math.round(y2) + ')';
+  }
+  A.tapLocal = function (x, y) { return tapDoc(document, x, y); };
+  A.dragLocal = function (x1, y1, x2, y2) { return dragDoc(document, x1, y1, x2, y2); };
+  A.clickAt = async function (x, y) {
+    x = +x; y = +y;
+    if (isNaN(x) || isNaN(y)) return '错误：click_at 需要 x、y';
+    await moveToPoint(x, y); press();
+    var t = pointTarget(x, y);
+    if (t.cross) return JSON.stringify({ cross: true, src: t.src, lx: t.lx, ly: t.ly });
+    return tapDoc(t.doc, t.lx, t.ly);
+  };
+  A.dragAt = async function (x1, y1, x2, y2) {
+    x1 = +x1; y1 = +y1; x2 = +x2; y2 = +y2;
+    if ([x1, y1, x2, y2].some(isNaN)) return '错误：drag 需要 x、y、x2、y2';
+    await moveToPoint(x1, y1); press();
+    var t = pointTarget(x1, y1);
+    if (t.cross) return JSON.stringify({ cross: true, src: t.src, lx: t.lx, ly: t.ly });
+    var p = moveToPoint(x2, y2);
+    var r = await dragDoc(t.doc, t.lx, t.ly, x2 - (x1 - t.lx), y2 - (y1 - t.ly));
+    await p;
+    return r;
   };
 
   window.__lunoAgent = A;

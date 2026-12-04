@@ -388,7 +388,7 @@ struct ModelsTab: View {
             Button("取消", role: .cancel) {}
         }
         .sheet(item: Binding(get: { editing.map { ModelRef(name: $0) } }, set: { editing = $0?.name })) { r in
-            ModelTypeSheet(name: r.name, draft: $draft).presentationDetents([.height(340)])
+            ModelTypeSheet(name: r.name, draft: $draft).presentationDetents([.medium, .large])
         }
     }
 

@@ -72,8 +72,11 @@ struct PlusSheet: View {
                         navRow("bolt", "权限", value: store.prefs.askBeforeRun ? "每次询问" : "自动") { path.append("perm") }
                     }
                     card {
-                        navRow("puzzlepiece.extension", "连接器", value: store.mcpServers.isEmpty ? nil : "\(store.mcpServers.filter { $0.enabled }.count)") {
-                            dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .connectors }
+                        navRow("puzzlepiece.extension", "插件", value: "\(store.mcpServers.filter { $0.enabled }.count + store.activeSkills(model: "").count)") {
+                            dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .plugins }
+                        }
+                        navRow("person.2", "多模型协作", value: nil) {
+                            dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .collab }
                         }
                         navRow("list.bullet.clipboard", "工作流", value: nil) {
                             dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .workflows }
@@ -102,6 +105,8 @@ struct PlusSheet: View {
                             row("square.and.arrow.up", "导出对话") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { export() } }
                             divider
                             row("scissors", "清除上下文") { store.clearContext(); dismiss() }
+                            divider
+                            row("arrow.down.right.and.arrow.up.left", store.compressing ? "正在压缩…" : "压缩上下文") { store.compressContext(); dismiss() }
                         }
                     }
                 }
@@ -118,7 +123,7 @@ struct PlusSheet: View {
             }
             .navigationDestination(for: String.self) { _ in permPage }
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onAppear { recent.load() }
     }
@@ -307,7 +312,7 @@ struct QuickAskSheet: View {
                 .padding(6).glass(Capsule()).padding(.horizontal, 14).padding(.vertical, 8)
             }
         }
-        .presentationDetents([.fraction(0.55), .large])
+        .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 

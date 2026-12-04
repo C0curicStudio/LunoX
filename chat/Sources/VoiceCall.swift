@@ -45,7 +45,7 @@ final class VoiceCall: NSObject, AVSpeechSynthesizerDelegate {
         let ok = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
         }
-        guard ok, await AVAudioApplication.requestRecordPermission() else { error = "需要麦克风和语音识别权限（系统设置里开启）"; return }
+        guard ok, await AVAudioApplication.requestRecordPermission() else { fail("需要麦克风和语音识别权限"); return }
         synth.delegate = self
         do {
             let s = AVAudioSession.sharedInstance()
@@ -65,8 +65,13 @@ final class VoiceCall: NSObject, AVSpeechSynthesizerDelegate {
             }
             engine.prepare()
             try engine.start()
-        } catch { self.error = "无法开始通话：\(error.localizedDescription)"; return }
+        } catch { fail("无法开始通话：\(error.localizedDescription)"); return }
         beginListening()
+    }
+
+    private func fail(_ msg: String) {
+        error = msg
+        store?.voiceIssue = msg
     }
 
     func end() {
@@ -99,7 +104,7 @@ final class VoiceCall: NSObject, AVSpeechSynthesizerDelegate {
 
     private func startRecognition() {
         stopRecognition()
-        guard let recognizer, recognizer.isAvailable else { error = "语音识别暂不可用"; return }
+        guard let recognizer, recognizer.isAvailable else { fail("语音识别暂不可用"); return }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         box.set(req)

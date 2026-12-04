@@ -83,7 +83,7 @@ struct ShareCardSheet: View {
                 .padding(.horizontal, 18).padding(.vertical, 10)
             }
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
         .onAppear { render() }
         .onChange(of: full) { _, _ in render() }
     }

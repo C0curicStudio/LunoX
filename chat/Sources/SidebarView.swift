@@ -26,83 +26,96 @@ struct SidebarView: View {
         let pinned = items.filter { $0.pinned }
         if !pinned.isEmpty { out.append(("置顶", pinned)) }
         let rest = items.filter { !$0.pinned }
-        let cal = Calendar.current
-        func bucket(_ d: Date) -> String {
-            if cal.isDateInToday(d) { return "今天" }
-            if cal.isDateInYesterday(d) { return "昨天" }
-            if let days = cal.dateComponents([.day], from: d, to: Date()).day, days <= 7 { return "最近 7 天" }
-            return "更早"
-        }
-        for name in ["今天", "昨天", "最近 7 天", "更早"] {
-            let g = rest.filter { bucket($0.updated) == name }
-            if !g.isEmpty { out.append((name, g)) }
-        }
+        if !rest.isEmpty { out.append(("最近", rest)) }
         return out
     }
 
     private var tags: [String] { Array(Set(store.conversations.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
 
+    @State private var searching = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("LunoX")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, 20).padding(.top, 14)
+        ZStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("LunoX").font(.system(size: 30, weight: .semibold, design: .serif)).foregroundStyle(Theme.text)
+                    Spacer()
+                    Button { Haptic.tap(); withAnimation(.snappy) { searching.toggle(); if !searching { query = "" } } } label: {
+                        Image(systemName: searching ? "xmark" : "magnifyingglass").font(.system(size: 19)).foregroundStyle(Theme.text)
+                            .frame(width: 48, height: 48).glass(Circle(), interactive: true).contentShape(Circle())
+                    }.buttonStyle(PressStyle(scale: 0.92))
+                }
+                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
 
-            Button {
-                Haptic.confirm(); store.newChat(); close()
-            } label: {
-                Label("新对话", systemImage: "square.and.pencil")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .glass(Capsule(), interactive: true)
-            }
-            .buttonStyle(PressStyle(scale: 0.97))
-            .padding(.horizontal, 16)
-
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary)
-                TextField("搜索标题和内容", text: $query)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(Theme.userBubble.opacity(0.6), in: Capsule())
-            .padding(.horizontal, 16)
-
-            if !tags.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
+                if searching {
                     HStack(spacing: 8) {
-                        chip("全部", tagFilter.isEmpty) { tagFilter = "" }
-                        ForEach(tags, id: \.self) { t in chip(t, tagFilter == t) { tagFilter = t } }
-                    }.padding(.horizontal, 16)
-                }
-            }
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    navRows
-                    ForEach(groups, id: \.0) { name, list in
-                        Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondary)
-                            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
-                        ForEach(list) { c in row(c).transition(.opacity.combined(with: .move(edge: .leading))) }
+                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary)
+                        TextField("搜索标题和内容", text: $query)
                     }
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .background(Theme.userBubble.opacity(0.7), in: Capsule())
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
                 }
-                .padding(.horizontal, 10)
-                .animation(.snappy, value: filtered.map(\.id))
+
+                if !tags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            chip("全部", tagFilter.isEmpty) { tagFilter = "" }
+                            ForEach(tags, id: \.self) { t in chip(t, tagFilter == t) { tagFilter = t } }
+                        }.padding(.horizontal, 16)
+                    }.padding(.bottom, 6)
+                }
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        navRows
+                        ForEach(groups, id: \.0) { name, list in
+                            Text(name).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.secondary)
+                                .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
+                            ForEach(list) { c in row(c).transition(.opacity.combined(with: .move(edge: .leading))) }
+                        }
+                        Color.clear.frame(height: 110)
+                    }
+                    .padding(.horizontal, 12)
+                    .animation(.snappy, value: filtered.map(\.id))
+                }
             }
 
-            Button {
-                Haptic.tap(); close(); store.showSettings = true
-            } label: {
-                Label("设置", systemImage: "gearshape")
-                    .foregroundStyle(Theme.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .glass(Capsule(), interactive: true)
+            // 底部：左边头像（进设置），右边“新建会话”药丸
+            HStack {
+                Button {
+                    Haptic.tap(); close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { store.showSettings = true }
+                } label: {
+                    ZStack {
+                        Circle().fill(Theme.surface)
+                        Image(systemName: "gearshape").font(.system(size: 24, weight: .regular)).foregroundStyle(Theme.text)
+                    }
+                    .frame(width: 54, height: 54)
+                    .overlay(Circle().stroke(Theme.hairline, lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                    .contentShape(Circle())
+                }.buttonStyle(PressStyle(scale: 0.92))
+                Spacer()
+                Button {
+                    Haptic.confirm(); store.newChat(); close()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus").font(.system(size: 18, weight: .medium))
+                        Text("新建会话").font(.system(size: 17, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.bg)
+                    .padding(.horizontal, 22).frame(height: 54)
+                    .background(Theme.text, in: Capsule())
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                    .contentShape(Capsule())
+                }.buttonStyle(PressStyle(scale: 0.95))
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 16).padding(.bottom, 8)
+            .padding(.horizontal, 20).padding(.bottom, 14).padding(.top, 30)
+            .background(alignment: .bottom) {
+                LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg.opacity(0.92), Theme.bg], startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .alert("设置标签", isPresented: Binding(get: { tagTarget != nil }, set: { if !$0 { tagTarget = nil } })) {
@@ -133,12 +146,12 @@ struct SidebarView: View {
     private func nav(_ icon: String, _ title: String, _ badge: String?, _ action: @escaping () -> Void) -> some View {
         Button { Haptic.select(); action() } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 17)).foregroundStyle(Theme.text).frame(width: 24)
-                Text(title).font(.system(size: 16)).foregroundStyle(Theme.text)
+                Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text).frame(width: 30)
+                Text(title).font(.system(size: 19)).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if let badge { Text(badge).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, 14).padding(.vertical, 14)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(scale: 0.98))
@@ -153,16 +166,27 @@ struct SidebarView: View {
         }.buttonStyle(.plain)
     }
 
+    /// 长按预览：宽高固定且不大于系统给长按预览留的空间，否则系统会把内容裁掉一块。
     private func preview(_ c: Conversation) -> some View {
         let last = c.messages.last(where: { $0.role == .assistant && !ThinkSplit.split($0.text).body.isEmpty })
-        let body = String(ThinkSplit.split(last?.text ?? "").body.prefix(700))
+        var body = ThinkSplit.split(last?.text ?? "").body
+        // 去掉块级标记，列表符号换成圆点，预览里只看文字
+        body = body.split(separator: "\n", omittingEmptySubsequences: false).map { l -> String in
+            var t = String(l)
+            if let r = t.range(of: "^\\s*#{1,6}\\s+", options: .regularExpression) { t.removeSubrange(r) }
+            if let r = t.range(of: "^\\s*[-*+]\\s+", options: .regularExpression) { t.replaceSubrange(r, with: "• ") }
+            return t
+        }.joined(separator: "\n").replacingOccurrences(of: "```", with: "")
+        body = String(body.prefix(500))
         let attr = (try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(body)
-        return VStack(alignment: .leading, spacing: 12) {
-            Text(c.title).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
-            Text(body.isEmpty ? AttributedString("还没有回复") : attr).font(.system(size: 15)).foregroundStyle(Theme.text).lineSpacing(3)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(c.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+            Text(body.isEmpty ? AttributedString("还没有回复") : attr).font(.system(size: 14)).foregroundStyle(Theme.text).lineSpacing(3)
+                .lineLimit(11).multilineTextAlignment(.leading)
         }
-        .padding(20)
-        .frame(width: 340, alignment: .topLeading)
+        .padding(16)
+        .frame(width: 270, height: 300, alignment: .topLeading)
+        .clipped()
         .background(Theme.surface)
     }
 
@@ -170,18 +194,19 @@ struct SidebarView: View {
         Button {
             Haptic.select(); store.open(c.id); close()
         } label: {
-            HStack(spacing: 6) {
-                if c.unread { Circle().fill(Theme.accent).frame(width: 7, height: 7) }
-                if c.pinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
-                Text(c.title).lineLimit(1).foregroundStyle(Theme.text)
+            HStack(spacing: 14) {
+                if !c.seats.isEmpty { CollabGlyph(seats: c.seats) }
+                else { Image(systemName: c.pinned ? "pin" : "bubble.left").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30) }
+                Text(c.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
+                if c.unread { Circle().fill(Theme.accent).frame(width: 8, height: 8) }
                 Spacer(minLength: 0)
                 if store.streamingIDs.contains(c.id) { ProgressView().controlSize(.mini) }
                 if !c.tag.isEmpty { Text(c.tag).font(.system(size: 11)).foregroundStyle(Theme.secondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 11)
+            .padding(.horizontal, 14).padding(.vertical, 13)
             .background(c.id == store.currentID ? Theme.userBubble : .clear,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(PressStyle(scale: 0.98))
         .contextMenu {

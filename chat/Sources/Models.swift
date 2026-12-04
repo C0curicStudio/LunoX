@@ -189,12 +189,14 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     var hidden = false
     /// 本条回复的思考用时（秒）
     var thinkSecs: Double = 0
+    /// 多方协作对话里这条回复是谁说的，如 "Kimi(1)"（普通对话为空）
+    var speaker: String = ""
 
     init(role: Role, text: String, attachments: [Attachment] = []) {
         self.role = role; self.text = text; self.attachments = attachments
     }
 
-    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden, thinkSecs }
+    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden, thinkSecs, speaker }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -203,8 +205,18 @@ struct ChatMessage: Codable, Identifiable, Hashable {
         date = c.get(.date, Date()); attachments = c.get(.attachments, []); sources = c.get(.sources, [])
         info = c.get(.info, ""); toolCalls = c.get(.toolCalls, []); reasoning = c.get(.reasoning, "")
         versions = c.get(.versions, []); translation = c.get(.translation, ""); hidden = c.get(.hidden, false)
-        thinkSecs = c.get(.thinkSecs, 0)
+        thinkSecs = c.get(.thinkSecs, 0); speaker = c.get(.speaker, "")
     }
+}
+
+/// 多方协作对话里的一位参与者（同一个模型可以有多个席位，如 Kimi(1)、Kimi(2)）
+struct Seat: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var providerID: UUID
+    var model: String
+    /// 用户自己写的角色设定（可空）
+    var persona = ""
 }
 
 struct Conversation: Codable, Identifiable, Hashable {
@@ -219,13 +231,20 @@ struct Conversation: Codable, Identifiable, Hashable {
     /// 所属项目
     var projectID: UUID?
     var unread = false
+    /// 非空 = 多方协作对话
+    var seats: [Seat] = []
+    /// 每位参与者发言几轮（有限，讨论到点就结束）
+    var collabRounds = 2
+    /// 结束时由最后一位参与者收尾总结
+    var collabSummary = true
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread }
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
         updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, []); projectID = try? c.decodeIfPresent(UUID.self, forKey: .projectID); unread = c.get(.unread, false)
+        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true)
     }
 }
 
@@ -270,6 +289,30 @@ struct Skill: Codable, Identifiable, Hashable {
     var summary: String = ""
     var content: String = ""
     var enabled = true
+    /// 图标：gh:用户名（GitHub 头像）/ domain:域名（网站图标）/ sf:系统符号
+    var icon: String = ""
+    /// 来源地址（GitHub 等）
+    var source: String = ""
+    /// 适用的模型关键词，逗号分隔；为空表示所有模型
+    var models: String = ""
+    /// 技能附带的参考文件（文件名 → 文本）
+    var files: [String: String] = [:]
+    var builtin = false
+
+    init() {}
+    enum CodingKeys: String, CodingKey { case id, name, summary, content, enabled, icon, source, models, files }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = c.get(.id, UUID()); name = c.get(.name, ""); summary = c.get(.summary, ""); content = c.get(.content, "")
+        enabled = c.get(.enabled, true); icon = c.get(.icon, ""); source = c.get(.source, ""); models = c.get(.models, "")
+        files = c.get(.files, [:])
+    }
+
+    /// 当前模型是否适用
+    func fits(model: String) -> Bool {
+        let ks = models.split(whereSeparator: { ",，、 \n".contains($0) }).map { $0.lowercased() }
+        return ks.isEmpty || ks.contains { model.lowercased().contains($0) }
+    }
 }
 
 struct CloudConfig: Codable, Hashable {
@@ -338,14 +381,18 @@ struct Prefs: Codable, Equatable {
     /// 允许模型输出画板（HTML / 3D）
     var canvasOutput = true
     /// 单次回答里最多连续调用几轮工具
-    var maxRounds = 12
+    var maxRounds = 50
     var workflows: [Workflow] = Workflow.seeds
     var scheduled: [ScheduledTask] = []
     var projects: [Project] = []
+    /// 被关掉的内置技能（按名称）
+    var disabledBuiltin: [String] = []
+    /// 按问题只带相关工具（省 token、少乱调用）
+    var smartTools = true
 
     init() {}
     enum CodingKeys: String, CodingKey {
-        case projects, maxRounds, workflows, scheduled, favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
+        case smartTools, disabledBuiltin, projects, maxRounds, workflows, scheduled, favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
@@ -369,6 +416,6 @@ struct Prefs: Codable, Equatable {
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
         reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
         favModels = c.get(.favModels, []); entityLinks = c.get(.entityLinks, true); autoSearch = c.get(.autoSearch, true); canvasOutput = c.get(.canvasOutput, true)
-        maxRounds = min(max(c.get(.maxRounds, 12), 2), 50); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, []); projects = c.get(.projects, [])
+        maxRounds = { let v = c.get(.maxRounds, 50); return v == 12 ? 50 : min(max(v, 2), 50) }(); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, []); projects = c.get(.projects, []); disabledBuiltin = c.get(.disabledBuiltin, []); smartTools = c.get(.smartTools, true)
     }
 }

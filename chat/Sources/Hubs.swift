@@ -63,6 +63,8 @@ struct HubSheet: View {
                 case .workflows: WorkflowsHub()
                 case .connectors: ConnectorsHub()
                 case .projects: ProjectsHub()
+                case .plugins: PluginsHub()
+                case .collab: CollabSetup()
                 }
             }
             .toolbar {
@@ -130,7 +132,7 @@ struct ScheduleHub: View {
             BottomButton(title: "新建任务", icon: "plus") { isNew = true; editing = ScheduledTask() }
         }
         .sheet(item: $editing) { t in
-            ScheduleEditor(task: t, isNew: isNew).presentationDetents([.large])
+            ScheduleEditor(task: t, isNew: isNew).presentationDetents([.medium, .large])
         }
     }
 
@@ -287,7 +289,7 @@ struct WorkflowsHub: View {
             BottomButton(title: "新建工作流", icon: "plus") { editing = Workflow(name: "", icon: "list.bullet.clipboard") }
         }
         .sheet(item: $running) { w in WorkflowRunSheet(workflow: w).presentationDetents([.medium, .large]) }
-        .sheet(item: $editing) { w in WorkflowEditor(workflow: w) }
+        .sheet(item: $editing) { w in WorkflowEditor(workflow: w).popup() }
     }
 }
 
@@ -365,7 +367,7 @@ struct WorkflowEditor: View {
 
 // MARK: 连接器（MCP）
 
-private struct ConnectorRow: View {
+struct ConnectorRow: View {
     let s: MCPServer
     let status: (count: Int, error: String?)?
 
@@ -447,10 +449,10 @@ struct ConnectorsHub: View {
         .onChange(of: store.mcpServers) { _, _ in store.save() }
         .sheet(item: $tokenFor) { e in
             TokenSheet(entry: e) { token in add(e.make(token: token), login: false) }
-                .presentationDetents([.height(300)])
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showImport) {
-            ImportSheet { servers in for s in servers { add(s, login: false) } }
+            ImportSheet { servers in for s in servers { add(s, login: false) } }.popup()
         }
         .navigationDestination(item: $newServer) { id in
             if let i = store.mcpServers.firstIndex(where: { $0.id == id }) {
@@ -517,7 +519,7 @@ struct ConnectorsHub: View {
     }
 }
 
-private struct TokenSheet: View {
+struct TokenSheet: View {
     @Environment(\.dismiss) private var dismiss
     let entry: MCPCatalogEntry
     let done: (String) -> Void
@@ -544,7 +546,7 @@ private struct TokenSheet: View {
     }
 }
 
-private struct ImportSheet: View {
+struct ImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     let done: ([MCPServer]) -> Void
     @State private var text = ""
@@ -775,7 +777,7 @@ struct ProjectDetail: View {
             .navigationTitle(store.prefs.projects[i].name.isEmpty ? "项目" : store.prefs.projects[i].name)
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: store.prefs.projects) { _, _ in store.save() }
-            .sheet(isPresented: $adding) { AddChatsSheet(projectID: projectID) }
+            .sheet(isPresented: $adding) { AddChatsSheet(projectID: projectID).popup() }
         } else {
             Color.clear.onAppear { dismiss() }
         }

@@ -286,7 +286,7 @@ struct EditTextSheet: View {
                     ToolbarItem(placement: .confirmationAction) { Button("保存") { onSave(text); Haptic.success(); dismiss() }.fontWeight(.semibold) }
                 }
         }
-        .presentationDetents([.large])
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -324,6 +324,8 @@ private enum Row: Identifiable {
 struct MessageList: View {
     @Environment(AppStore.self) private var store
     let conv: Conversation
+    /// 小窗口（浏览器里的 AI 面板）用更紧凑的边距
+    var compact = false
     @State private var atBottom = true
     /// 是否跟随最新内容：用户向上滑动后停止自动滚动，回到底部或点“↓”再恢复
     @State private var follow = true
@@ -335,7 +337,8 @@ struct MessageList: View {
             case .user: out.append(.user(m))
             case .system: out.append(.divider(m))
             case .assistant:
-                if case .assistant(var g)? = out.last { g.append(m); out[out.count - 1] = .assistant(g) } else { out.append(.assistant([m])) }
+                if m.speaker.hasPrefix("§") { out.append(.divider(m)) }
+                else if case .assistant(var g)? = out.last, g[0].speaker == m.speaker { g.append(m); out[out.count - 1] = .assistant(g) } else { out.append(.assistant([m])) }
             }
         }
         return out
@@ -347,18 +350,28 @@ struct MessageList: View {
         return m.text.count &+ m.reasoning.count &+ m.toolCalls.count &* 997 &+ (m.toolCalls.last?.result?.count ?? 0) &+ conv.messages.count &* 31
     }
 
+    /// 滚到底。LazyVStack 里高度是估算的，一次滚动常常停在半路，所以隔一会儿没到底就再滚一次。
+    private func toBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
+        let go = { proxy.scrollTo("bottom", anchor: .bottom) }
+        if animated { withAnimation(.easeOut(duration: 0.28), go) } else { go() }
+        for d in [0.12, 0.35, 0.75] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { if !atBottom { go() } }
+        }
+    }
+
     var body: some View {
         let rs = rows
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 22) {
+                LazyVStack(alignment: .leading, spacing: compact ? 16 : 22) {
                     let firstAI = rs.first(where: { if case .assistant = $0 { return true } else { return false } })?.id
                     ForEach(rs) { r in
                         Group {
                             switch r {
                             case .user(let m): UserRow(message: m)
                             case .assistant(let g): TurnView(msgs: g, isLastTurn: r.id == rs.last?.id, showDisclaimer: r.id == firstAI)
-                            case .divider(let m): ContextDivider(message: m)
+                            case .divider(let m):
+                                if m.speaker.hasPrefix("§") { CollabMarker(message: m, isLast: r.id == rs.last?.id) } else { ContextDivider(message: m) }
                             }
                         }
                         .id(r.id)
@@ -369,10 +382,14 @@ struct MessageList: View {
                         .onDisappear { atBottom = false }
                 }
                 .frame(maxWidth: Theme.maxWidth)
-                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 14)
+                .padding(.horizontal, compact ? 14 : 18).padding(.top, 8).padding(.bottom, 14)
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .background(GeometryReader { g in
+                // 小窗口被拖动改变高度、键盘弹出收起时，跟随状态下保持贴底，不错位
+                Color.clear.onChange(of: g.size.height) { _, _ in if follow { toBottom(proxy, animated: false) } }
+            })
             .defaultScrollAnchor(.bottom)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 6).onChanged { v in
@@ -382,29 +399,31 @@ struct MessageList: View {
             .onChange(of: tick) { _, _ in
                 if store.isStreaming, follow { proxy.scrollTo("bottom", anchor: .bottom) }
             }
+            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if follow, !atBottom { toBottom(proxy, animated: false) } } }
             .onChange(of: conv.messages.count) { old, new in
                 if new > old, conv.messages.last?.role == .user { follow = true }
-                if new > old, follow, store.isStreaming || conv.messages.last?.role == .user {
-                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
+                if new > old, follow, store.isStreaming || conv.messages.last?.role == .user { toBottom(proxy) }
             }
             .onChange(of: store.scrollTarget) { _, id in
                 guard let id else { return }
+                follow = false
                 withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .top) }
+                for d in [0.15, 0.45] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { proxy.scrollTo(id, anchor: .top) } }
                 store.scrollTarget = nil
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom {
                     Button {
                         Haptic.tap(); follow = true
-                        withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        toBottom(proxy)
                     } label: {
-                        Image(systemName: "arrow.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-                            .frame(width: 36, height: 36).glass(Circle())
+                        Image(systemName: "arrow.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                            .frame(width: 40, height: 40).glass(Circle(), interactive: true)
                             .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
+                            .frame(width: 52, height: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle())
-                    .padding(.trailing, 16).padding(.bottom, 10)
+                    .padding(.trailing, 8).padding(.bottom, 2)
                     .transition(.scale.combined(with: .opacity))
                 }
             }
@@ -419,7 +438,7 @@ struct ContextDivider: View {
     var body: some View {
         HStack(spacing: 10) {
             line
-            Label("上下文已清除", systemImage: "scissors").font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize()
+            Label(message.text == "zip" ? "上下文已压缩为摘要" : "上下文已清除", systemImage: message.text == "zip" ? "arrow.down.right.and.arrow.up.left" : "scissors").font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize()
             line
         }
         .padding(.vertical, 2)
@@ -480,7 +499,7 @@ struct UserRow: View {
             Button { store.fork(from: message.id) } label: { Label("从这里分叉对话", systemImage: "arrow.triangle.branch") }
             Button(role: .destructive) { store.deleteFrom(message.id) } label: { Label("删除此条及之后", systemImage: "trash") }
         }
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.text) }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: message.text).popup() }
     }
 }
 
@@ -544,6 +563,7 @@ struct TurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !msgs[0].speaker.isEmpty { SpeakerHeader(name: msgs[0].speaker) }
             let bs = blocks
             let lastID = bs.last?.id
             ForEach(bs) { b in
@@ -573,9 +593,9 @@ struct TurnView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(streaming ? nil : .snappy(duration: 0.3), value: blocks.count)
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: targetBody) }
-        .sheet(isPresented: $sharing) { ShareCardSheet(text: targetBody, title: store.current?.title ?? "LunoX") }
-        .sheet(isPresented: $editing) { EditTextSheet(text: targetBody) { store.setText(target.id, $0) } }
+        .sheet(isPresented: $selecting) { SelectTextSheet(text: targetBody).popup() }
+        .sheet(isPresented: $sharing) { ShareCardSheet(text: targetBody, title: store.current?.title ?? "LunoX").popup() }
+        .sheet(isPresented: $editing) { EditTextSheet(text: targetBody) { store.setText(target.id, $0) }.popup() }
     }
 
     @ViewBuilder
@@ -611,7 +631,7 @@ struct TurnView: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             Button { Haptic.tap(); sharing = true } label: { Image(systemName: "square.and.arrow.up") }
-            if isLastTurn {
+            if isLastTurn, msgs[0].speaker.isEmpty {
                 Button { Haptic.confirm(); store.regenerate() } label: { Image(systemName: "arrow.clockwise") }
             }
             Menu {

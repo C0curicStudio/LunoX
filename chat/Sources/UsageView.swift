@@ -257,7 +257,7 @@ struct UsageView: View {
         .onChange(of: log.records.count) { recompute() }
         .onChange(of: provFilter) { recompute() }
         .onChange(of: weeks) { recompute() }
-        .sheet(item: $detail) { spec in DetailSheet(spec: spec) }
+        .sheet(item: $detail) { spec in DetailSheet(spec: spec).popup() }
         .sheet(item: $picked) { r in
             NavigationStack { RequestDetailView(r: r) }
                 .presentationDetents([.medium, .large])

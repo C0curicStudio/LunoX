@@ -38,6 +38,8 @@ final class AppStore {
     var browserLive: Bool { browserStore?.current?.webView != nil && browserStore?.current?.url != nil }
     var showBrowser = false
     var showVoiceCall = false
+    /// 语音 / 通话没法用时的原因（弹窗提示，可一键打开系统设置）
+    var voiceIssue: String?
     var voiceMode = false
     var screenSharing = false
     var browserPrompt: String?
@@ -56,7 +58,7 @@ final class AppStore {
         if queued[id]?.isEmpty == true { queued[id] = nil }
     }
     /// 取出并清空某个对话的排队消息
-    private func takeQueued(_ id: UUID) -> [Queued] {
+    func takeQueued(_ id: UUID) -> [Queued] {
         let q = queued[id] ?? []
         queued[id] = nil
         return q
@@ -67,11 +69,18 @@ final class AppStore {
     var entity: EntityRef?
     var showTools = false
     /// 侧边栏里的独立功能页
-    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects; var id: String { rawValue } }
+    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins, collab; var id: String { rawValue } }
     var hub: Hub?
+    /// 待用户确认安装的技能链接（由模型 / 外部触发）
+    var pendingImport: String?
     /// 下一个新对话要归入的项目
     var newProjectID: UUID?
     var showMiniMap = false
+    var compressing = false
+    /// 协作对话：还要发言的席位队列（有限，发完就收尾）
+    var collabQueue: [UUID: [CollabStep]] = [:]
+    var collabStopped: Set<UUID> = []
+    var collabQuiet: Set<UUID> = []
     @ObservationIgnored var alwaysAllow = Set<String>()
     @ObservationIgnored private var saveWork: Task<Void, Never>?
     private static let saveQueue = DispatchQueue(label: "luno.save", qos: .utility)
@@ -372,7 +381,8 @@ final class AppStore {
             if c.messages.count == 1 { c.title = text.isEmpty ? (attachments.first?.name ?? "新对话") : String(text.prefix(24)) }
             c.updated = Date()
         }
-        if videoMode { runVideo(id, prompt: text) } else if imageMode { runImage(id, prompt: text) } else { run(id) }
+        if current?.seats.isEmpty == false { collabStart(id, userText: text) }
+        else if videoMode { runVideo(id, prompt: text) } else if imageMode { runImage(id, prompt: text) } else { run(id) }
     }
 
     func regenerate() {
@@ -505,7 +515,7 @@ final class AppStore {
         }
     }
 
-    private func payloadSnapshot(_ id: UUID) -> [ChatMessage] {
+    private func payloadSnapshot(_ id: UUID, seat: Seat? = nil, tail: String? = nil) -> [ChatMessage] {
         guard let c = conversations.first(where: { $0.id == id }) else { return [] }
         var msgs = Array(c.messages.dropLast())   // 最后一条是正在生成的占位消息
         if let k = msgs.lastIndex(where: { $0.role == .system }) { msgs = Array(msgs[(k + 1)...]) }   // “清除上下文”分割线之前的不再发送
@@ -514,8 +524,17 @@ final class AppStore {
         for i in msgs.indices where i < msgs.count - 2 {
             msgs[i].attachments.removeAll { $0.name == "屏幕" || $0.name == "页面截图" }
         }
+        // 之前几轮的工具结果只留开头一小段（当前这一轮保持完整），长对话省很多 token
+        if let lu = msgs.lastIndex(where: { $0.role == .user && !$0.hidden }) {
+            for i in 0..<lu where !msgs[i].toolCalls.isEmpty {
+                for j in msgs[i].toolCalls.indices {
+                    if let r = msgs[i].toolCalls[j].result, r.count > 320 { msgs[i].toolCalls[j].result = String(r.prefix(320)) + "…（已省略）" }
+                }
+            }
+        }
         let limit = preset?.contextCount ?? (prefs.contextCount > 0 ? prefs.contextCount : nil)
         if let n = limit, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
+        if let seat { msgs = collabPayload(msgs, seat: seat, tail: tail) }
         return msgs
     }
 
@@ -531,10 +550,10 @@ final class AppStore {
         return "\n\n[背景资料]\n" + hits.map { $0.content }.joined(separator: "\n\n")
     }
 
-    func run(_ id: UUID) {
-        let local = localModel
-        let remote = provider
-        let remoteModel = effectiveModel
+    func run(_ id: UUID, seat: Seat? = nil, tail: String? = nil) {
+        let local = seat == nil ? localModel : nil
+        let remote = seat != nil ? providers.first { $0.id == seat!.providerID } : provider
+        let remoteModel = seat?.model ?? effectiveModel
         guard local != nil || (remote != nil && remoteModel != nil),
               let conv = conversations.first(where: { $0.id == id }) else { return }
         let convTitle = conv.title
@@ -552,7 +571,7 @@ final class AppStore {
         let browserOpen = showBrowser
         let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
         var basePrompt = (preset?.prompt ?? "")
-        basePrompt += worldBookPrompt(conv.messages)
+        if let seat { basePrompt += collabIntro(conv, seat) } else { basePrompt += worldBookPrompt(conv.messages) }
         basePrompt += extraSystem(tools: useToolsEarly)
         if let pid = conv.projectID, let proj = prefs.projects.first(where: { $0.id == pid }), !proj.instructions.isEmpty {
             basePrompt += "\n\n[项目指令：\(proj.name)]\n" + proj.instructions
@@ -563,7 +582,7 @@ final class AppStore {
         if let rp = remote, let rm = remoteModel {
             delegateFn = { list in await SubAgent.runAll(provider: rp, model: rm, search: cfg, gp: gp, tasks: list) }
         }
-        var ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
+        var ctx = ToolContext(prefs: prefs, skills: activeSkills(model: remoteModel ?? ""), remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
         ctx.setPlan = { [weak self] items in await MainActor.run { self?.mutate(id) { $0.plan = items }; self?.save() } }
         ctx.delegate = delegateFn
         ctx.ops = AgentOps(store: self, chatID: id)
@@ -572,11 +591,13 @@ final class AppStore {
         let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
+        let smart = prefs.smartTools
         let carried = pendingVersions
         pendingVersions = nil
         mutate(id) { c in
             var m = ChatMessage(role: .assistant, text: "")
             if let carried { m.versions = carried }
+            m.speaker = seat?.name ?? ""
             c.messages.append(m)
         }
         streamingIDs.insert(id); beginBG()
@@ -602,21 +623,26 @@ final class AppStore {
             if Task.isCancelled { self?.finish(id); return }
 
             var toolDefs: [ToolDef] = []
+            var router: ToolRouter?
             if let a = activeAgent {
                 if browserOpen { system += await a.contextBlock() }
             }
             if useTools {
                 let ready = useSandbox
-                toolDefs = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
-                if ready {
-                }
+                let built = await ToolRegistry.build(mcp: servers, search: cfg, sandbox: ready, ctx: ctx)
+                let userText = conv.messages.filter { $0.role == .user && !$0.hidden }.suffix(2).map(\.text).joined(separator: " ")
+                let used = Set(conv.messages.flatMap { $0.toolCalls.map(\.name) })
+                let hasImg = conv.messages.last(where: { $0.role == .user })?.attachments.contains { $0.kind == .image } ?? false
+                let r = ToolRouter.make(tools: built, text: userText, used: used, hasImage: hasImg, browserOpen: browserOpen, skillNames: ctx.skills.map(\.name), forceAll: !smart)
+                router = r
+                toolDefs = r.allTools
             }
-            let schemas = toolDefs.map { $0.schema }
 
             var round = 0
             loop: while true {
                 guard let self else { return }
-                let payload = self.payloadSnapshot(id)
+                let schemas = router?.schemas() ?? []
+                let payload = self.payloadSnapshot(id, seat: seat, tail: tail)
                 var builders: [Int: ToolCall] = [:]
                 var thinkStart: Date?
                 var thinkDone = false
@@ -724,7 +750,7 @@ final class AppStore {
                 for q in self.takeQueued(id) {
                     self.mutate(id) { $0.messages.append(ChatMessage(role: .user, text: q.text, attachments: q.attachments)) }
                 }
-                self.mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+                self.mutate(id) { var m = ChatMessage(role: .assistant, text: ""); m.speaker = seat?.name ?? ""; $0.messages.append(m) }
                 round += 1
             }
             self?.finish(id)
@@ -742,6 +768,7 @@ final class AppStore {
         save()
         if streamingIDs.isEmpty, let a = agent { Task { await a.finishActive() } }
         autoTitle(id)
+        if collabFinish(id) { return }
         if let next = queued[id], !next.isEmpty, errorText == nil {
             for q in takeQueued(id) {
                 mutate(id) { $0.messages.append(ChatMessage(role: .user, text: q.text, attachments: q.attachments)) }
@@ -750,7 +777,7 @@ final class AppStore {
             return
         }
         queued[id] = nil
-        if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }
+        if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }  // 只释放后台标签，当前页保留
     }
 
     private func autoTitle(_ id: UUID) {
@@ -774,10 +801,6 @@ final class AppStore {
         if !tools, !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
         if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
-        let sk = prefs.skills.filter { $0.enabled }
-        if tools, !sk.isEmpty {
-            s += "\n\n[可用技能]（需要时调用 load_skill 读取详细说明）\n" + sk.map { "- \($0.name)：\($0.summary)" }.joined(separator: "\n")
-        }
         return s
     }
 
@@ -840,7 +863,11 @@ final class AppStore {
     }
 
     func stop() {
-        if let id = currentID { queued[id] = nil; tasks[id]?.cancel() }
+        if let id = currentID {
+            queued[id] = nil
+            if collabQueue[id] != nil { collabQueue[id] = nil; collabStopped.insert(id) }
+            tasks[id]?.cancel()
+        }
         approval?.reply(0)
     }
 }

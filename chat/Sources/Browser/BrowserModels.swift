@@ -31,14 +31,18 @@ struct BrowserPrefs: Codable, Equatable {
     var saveHistory = true
     var showAIButton = true
     var floatBall = true
+    /// 环境伪装：默认地区（空 = 关闭）和按网站单独设置的地区
+    var region = ""
+    var siteRegions: [String: String] = [:]
 
     init() {}
-    enum CodingKeys: String, CodingKey { case engineID, homepage, desktopDefault, blockTrackers, blockPopups, restoreTabs, saveHistory, showAIButton, floatBall }
+    enum CodingKeys: String, CodingKey { case engineID, homepage, desktopDefault, blockTrackers, blockPopups, restoreTabs, saveHistory, showAIButton, floatBall, region, siteRegions }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         engineID = c.get(.engineID, "google"); homepage = c.get(.homepage, ""); desktopDefault = c.get(.desktopDefault, false)
         blockTrackers = c.get(.blockTrackers, false); blockPopups = c.get(.blockPopups, true); restoreTabs = c.get(.restoreTabs, true)
         saveHistory = c.get(.saveHistory, true); showAIButton = c.get(.showAIButton, true); floatBall = c.get(.floatBall, true)
+        region = c.get(.region, ""); siteRegions = c.get(.siteRegions, [:])
     }
 }
 

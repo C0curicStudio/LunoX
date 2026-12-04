@@ -117,7 +117,7 @@ enum ProviderQuota {
         }
         do {
             var out = try await eachKey(keys) { try await smart(roots, key: $0, cacheKey: ck) }
-            if !acct.isEmpty { out.rows = acct + out.rows.map { r in var y = r; if y.label == "额度" { y.label = "这个 Key 的限额" }; return y } }
+            if !acct.isEmpty { out.rows = acct + out.rows.filter { $0.label != "账户余额" }.map { r in var y = r; if y.label == "剩余余额" { y.label = "这个 Key 剩余" }; return y } }
             return out
         } catch {
             if !acct.isEmpty { return Out(vendor: "中转站账户", rows: acct, plan: "", source: "/api/user/self") }
@@ -522,6 +522,12 @@ enum ProviderQuota {
             let use = try? await get(root + "/v1/dashboard/billing/usage?start_date=\(begin)&end_date=\(end)", key: key, timeout: 8)
             if let s = sub, let b = openAIBilling(s, usage: use) { o = b }
         }
+        if pr.id == "newapi" {
+            var per = 500_000.0
+            if let st = try? await get(root + "/api/status", key: "", timeout: 6),
+               let q = num((st["data"] as? [String: Any])?["quota_per_unit"]), q > 0 { per = q }
+            if let t = try? await get(root + pr.path, key: key, timeout: 8), let d = t["data"] as? [String: Any] { o = newAPI(d, per: per) }
+        }
         o.source = pr.path
         return o
     }
@@ -626,7 +632,7 @@ enum ProviderQuota {
         if let t = total, t > 0, t < 100_000_000, let u = used { frac = min(1, max(0, u / t)) }
         var r = Out(vendor: "智能识别", source: "")
         r.rows.append(QuotaRow(label: "剩余", value: fmt(rem), fraction: frac, note: currency.isEmpty ? "单位以服务商为准" : ""))
-        if let t = total { r.rows.append(QuotaRow(label: "总额度", value: fmt(t))) }
+        if let t = total { r.rows.append(QuotaRow(label: "总限额", value: fmt(t))) }
         if let u = used { r.rows.append(QuotaRow(label: "已用", value: fmt(u))) }
         return r
     }
@@ -642,9 +648,9 @@ enum ProviderQuota {
             if let rem = remaining {
                 var frac: Double? = nil
                 if let l = limit, l > 0, let u = used { frac = min(1, max(0, u / l)) }
-                r.rows.append(QuotaRow(label: "剩余额度", value: money(max(0, rem), "USD"), fraction: frac))
+                r.rows.append(QuotaRow(label: "剩余余额", value: money(max(0, rem), "USD"), fraction: frac))
             }
-            if let l = limit { r.rows.append(QuotaRow(label: "总额度", value: money(l, "USD"))) }
+            if let l = limit { r.rows.append(QuotaRow(label: "Key 总限额", value: money(l, "USD"))) }
             if let u = used { r.rows.append(QuotaRow(label: "已用", value: money(u, "USD"))) }
         } else if let b = num(o["balance"]) {
             r.rows.append(QuotaRow(label: "账户余额", value: money(b, "USD")))
@@ -702,22 +708,22 @@ enum ProviderQuota {
         abs(v) >= 10_000 ? String(format: "%.1f 万", v / 10_000) : String(Int(v.rounded()))
     }
 
-    private static func newAPI(_ d: [String: Any]) -> Out {
+    private static func newAPI(_ d: [String: Any], per: Double = 500_000) -> Out {
         var r = Out(vendor: "中转站（New API）", source: "/api/usage/token")
         let granted = num(d["total_granted"]), used = num(d["total_used"]), avail = num(d["total_available"])
         let unlimited = (d["unlimited_quota"] as? Bool) == true || ((granted ?? 0) < 0)
-        // New API 默认 50 万额度 = 1 美元，站点可改，所以只做估算提示
-        let perUnit = 500_000.0
         if unlimited {
-            r.rows.append(QuotaRow(label: "额度", value: "不限"))
+            // 无限额的 Key 花的是账户余额，只靠 Key 查不到账户里还剩多少
+            r.rows.append(QuotaRow(label: "账户余额", value: "需要访问令牌",
+                                   note: "这个 Key 没有限额，花的是账户余额。在服务商设置 → 获取账户余额里填系统访问令牌和用户 ID 才能看到。"))
+            if let u = used { r.rows.append(QuotaRow(label: "这个 Key 累计已用", value: money(u / per, "USD"))) }
         } else if let a = avail {
             var frac: Double? = nil
             if let g = granted, g > 0, let u = used { frac = min(1, max(0, u / g)) }
-            r.rows.append(QuotaRow(label: "剩余额度", value: units(a), fraction: frac,
-                                   note: "约 " + money(a / perUnit, "USD") + "（按 50 万额度 = $1 估算）"))
+            r.rows.append(QuotaRow(label: "剩余余额", value: money(max(0, a / per), "USD"), fraction: frac, note: "剩余额度 \(units(a))"))
+            if let u = used { r.rows.append(QuotaRow(label: "已用", value: money(u / per, "USD"))) }
+            if let g = granted { r.rows.append(QuotaRow(label: "Key 总限额", value: money(g / per, "USD"))) }
         }
-        if let g = granted, !unlimited { r.rows.append(QuotaRow(label: "总额度", value: units(g))) }
-        if let u = used { r.rows.append(QuotaRow(label: "已用", value: units(u), note: "约 " + money(u / perUnit, "USD"))) }
         if let n = d["name"] as? String, !n.isEmpty { r.plan = n }
         return r
     }
@@ -735,16 +741,17 @@ enum ProviderQuota {
         }
         guard let hard = num(s["hard_limit_usd"]) else { return nil }
         if hard >= 100_000_000 {
-            r.rows.append(QuotaRow(label: "额度", value: "不限", note: "这是 Key 的限额；账户余额请在服务商设置里填写系统访问令牌"))
+            r.rows.append(QuotaRow(label: "账户余额", value: "需要访问令牌", note: "这个 Key 没有限额，花的是账户余额；在服务商设置 → 获取账户余额里填系统访问令牌和用户 ID 才能看到"))
             if let used = usedUSD { r.rows.append(QuotaRow(label: "已用", value: money(used, "USD"))) }
         } else {
             var frac: Double? = nil
             if let used = usedUSD, hard > 0 { frac = min(1, max(0, used / hard)) }
             if let used = usedUSD {
-                r.rows.append(QuotaRow(label: "剩余额度", value: money(max(0, hard - used), "USD"), fraction: frac))
+                r.rows.append(QuotaRow(label: "剩余余额", value: money(max(0, hard - used), "USD"), fraction: frac))
                 r.rows.append(QuotaRow(label: "已用", value: money(used, "USD")))
             }
-            r.rows.append(QuotaRow(label: "总额度", value: money(hard, "USD")))
+            r.rows.append(QuotaRow(label: usedUSD == nil ? "Key 限额" : "Key 总限额", value: money(hard, "USD"),
+                                   note: usedUSD == nil ? "没读到已用金额，算不出实际剩余" : ""))
         }
         return r
     }
