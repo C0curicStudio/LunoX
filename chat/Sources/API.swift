@@ -28,16 +28,53 @@ enum ChatAPI {
     private static let rotation = NSLock()
     nonisolated(unsafe) private static var rotateIndex = 0
 
+    /// 额度用完 / 被拒的 Key：到期时间之前不再使用（顺序模式会自动换下一个）
+    nonisolated(unsafe) private static var spent: [String: Date] = [:]
+    nonisolated(unsafe) private static var lastKey: [UUID: String] = [:]
+
+    static func exhaustedUntil(_ k: String) -> Date? {
+        rotation.lock(); defer { rotation.unlock() }
+        if let d = spent[k], d > Date() { return d }
+        return nil
+    }
+    static func clearExhausted(_ k: String? = nil) {
+        rotation.lock(); defer { rotation.unlock() }
+        if let k { spent[k] = nil } else { spent = [:] }
+    }
+
+    /// 取下一个 Key。策略 0：顺序——一个用完（额度耗尽 / 失效）再用下一个；1 随机；2 轮询。
     static func nextKey(_ p: Provider) -> String {
         if p.isOAuth { return p.creds?.accessToken ?? "" }
         var ks = p.keys.filter { !p.disabledKeys.contains($0) }
         if ks.isEmpty { ks = p.keys }
         guard !ks.isEmpty else { return "" }
         if !p.multiKey { return ks[0] }
-        if p.keyStrategy == 1 { return ks.randomElement() ?? ks[0] }
         rotation.lock(); defer { rotation.unlock() }
-        rotateIndex += 1
-        return ks[rotateIndex % ks.count]
+        let now = Date()
+        let live = ks.filter { (spent[$0] ?? .distantPast) <= now }
+        let pool = live.isEmpty ? [ks.min { (spent[$0] ?? .distantPast) < (spent[$1] ?? .distantPast) } ?? ks[0]] : live
+        let k: String
+        switch p.keyStrategy {
+        case 1: k = pool.randomElement() ?? pool[0]
+        case 2: rotateIndex += 1; k = pool[rotateIndex % pool.count]
+        default: k = pool[0]
+        }
+        lastKey[p.id] = k
+        return k
+    }
+
+    /// 请求失败后判断是不是“这个 Key 用不了了”，是就记下来（返回 true 表示可以换 Key 重试）。
+    static func markIfSpent(_ p: Provider, _ error: Error) -> Bool {
+        guard p.multiKey, !p.isOAuth, p.keys.count > 1 else { return false }
+        let m = error.localizedDescription.lowercased()
+        let quota = ["insufficient", "quota", "balance", "billing", "arrear", "exceeded your", "余额", "额度", "欠费", "充值", "no available", "credit"].contains { m.contains($0) }
+        let auth = m.contains("http 401") || m.contains("http 402") || m.contains("http 403")
+        let limited = m.contains("http 429")
+        guard quota || auth || limited else { return false }
+        rotation.lock(); defer { rotation.unlock() }
+        guard let k = lastKey[p.id] else { return false }
+        spent[k] = Date().addingTimeInterval(quota || auth ? 6 * 3600 : 90)
+        return true
     }
 
     // MARK: 按服务商定制：网络代理 / 自定义请求 / 接口路径 / 图片预算
@@ -152,16 +189,25 @@ enum ChatAPI {
         AsyncThrowingStream { cont in
             let work = ReqCtx.$conv.withValue(tag.convID) { ReqCtx.$maxSide.withValue(provider.imageMaxSide) { Task {
                 let meter = UsageMeter(provider: provider, model: model, tag: tag, system: system, messages: messages)
-                do {
-                    for try await ev in rawStream(provider: provider, model: model, system: system, messages: messages, tools: tools, params: params) {
-                        meter.see(ev)
-                        cont.yield(ev)
+                var attempt = 0
+                while true {
+                    var emitted = false
+                    do {
+                        for try await ev in rawStream(provider: provider, model: model, system: system, messages: messages, tools: tools, params: params) {
+                            emitted = true
+                            meter.see(ev)
+                            cont.yield(ev)
+                        }
+                        meter.finish(error: nil, cancelled: Task.isCancelled)
+                        cont.finish()
+                    } catch {
+                        // 这个 Key 额度用完 / 被拒，还没输出任何内容：自动换下一个 Key 重试
+                        attempt += 1
+                        if !emitted, !Task.isCancelled, attempt < min(provider.keys.count, 6), markIfSpent(provider, error) { continue }
+                        meter.finish(error: error, cancelled: Task.isCancelled || UsageProbe.isCancel(error))
+                        cont.finish(throwing: error)
                     }
-                    meter.finish(error: nil, cancelled: Task.isCancelled)
-                    cont.finish()
-                } catch {
-                    meter.finish(error: error, cancelled: Task.isCancelled || UsageProbe.isCancel(error))
-                    cont.finish(throwing: error)
+                    break
                 }
             } } }
             cont.onTermination = { _ in work.cancel() }
