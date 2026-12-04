@@ -75,6 +75,9 @@ struct PlusSheet: View {
                         navRow("puzzlepiece.extension", "插件", value: "\(store.mcpServers.filter { $0.enabled }.count + store.activeSkills(model: "").count)") {
                             dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .plugins }
                         }
+                        navRow("person.2", "多模型协作", value: nil) {
+                            dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .collab }
+                        }
                         navRow("list.bullet.clipboard", "工作流", value: nil) {
                             dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .workflows }
                         }
@@ -102,6 +105,8 @@ struct PlusSheet: View {
                             row("square.and.arrow.up", "导出对话") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { export() } }
                             divider
                             row("scissors", "清除上下文") { store.clearContext(); dismiss() }
+                            divider
+                            row("arrow.down.right.and.arrow.up.left", store.compressing ? "正在压缩…" : "压缩上下文") { store.compressContext(); dismiss() }
                         }
                     }
                 }

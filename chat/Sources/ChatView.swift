@@ -157,6 +157,7 @@ struct ChatView: View {
             if let plan = store.current?.plan, !plan.isEmpty, !inCall {
                 PlanCard(items: plan).transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if !(store.current?.seats.isEmpty ?? true), !inCall { CollabBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
             if inCall {
                 CallBar(call: call).transition(.move(edge: .bottom).combined(with: .opacity))
             } else {

@@ -39,6 +39,40 @@ extension AppStore {
         Haptic.confirm(); save()
     }
 
+    /// 压缩上下文：让模型把此前的对话写成摘要，之后只带摘要继续（比清除更不丢信息）。
+    func compressContext() {
+        guard !isStreaming, !compressing, let id = currentID, let c = current, let p = provider, let m = effectiveModel else { return }
+        var msgs = c.messages
+        if let k = msgs.lastIndex(where: { $0.role == .system }) { msgs = Array(msgs[(k + 1)...]) }
+        msgs.removeAll { $0.role == .system || $0.speaker.hasPrefix("§") || ($0.hidden && $0.text.hasPrefix("[页面截图]")) }
+        guard msgs.count >= 2 else { errorText = "对话太短，不需要压缩"; return }
+        var transcript = ""
+        for x in msgs {
+            let who = x.role == .user ? (x.hidden ? "摘要" : "用户") : (x.speaker.isEmpty ? "助手" : x.speaker)
+            var t = ThinkSplit.split(x.text).body
+            if t.count > 1500 { t = String(t.prefix(1500)) + "…" }
+            let tools = x.toolCalls.map(\.name).joined(separator: "、")
+            transcript += "\(who)：\(t)" + (tools.isEmpty ? "" : "（调用了 \(tools)）") + "\n\n"
+            if transcript.count > 30000 { break }
+        }
+        compressing = true; Haptic.confirm()
+        Task {
+            defer { compressing = false }
+            do {
+                let sum = try await ChatAPI.complete(provider: p, model: m,
+                    system: "你是对话压缩器。把下面的对话压缩成给同一个助手继续对话用的摘要：保留用户的目标、已确定的事实和结论、做过的决定、用户偏好、关键数据 / 代码 / 链接、尚未完成的事项。去掉寒暄和过程。用条目写，尽量短。只输出摘要。",
+                    prompt: transcript, kind: "压缩")
+                guard !sum.isEmpty else { errorText = "压缩失败：没有得到摘要"; return }
+                mutate(id) { c in
+                    c.messages.append(ChatMessage(role: .system, text: "zip"))
+                    var h = ChatMessage(role: .user, text: "[此前对话的摘要，请据此继续]\n" + sum); h.hidden = true
+                    c.messages.append(h)
+                }
+                save()
+            } catch { errorText = "压缩失败：" + error.localizedDescription }
+        }
+    }
+
     /// 从某条消息开始分叉出一个新对话。
     func fork(from mid: UUID) {
         guard let c = current, let i = c.messages.firstIndex(where: { $0.id == mid }) else { return }

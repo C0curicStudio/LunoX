@@ -189,12 +189,14 @@ struct ChatMessage: Codable, Identifiable, Hashable {
     var hidden = false
     /// 本条回复的思考用时（秒）
     var thinkSecs: Double = 0
+    /// 多方协作对话里这条回复是谁说的，如 "Kimi(1)"（普通对话为空）
+    var speaker: String = ""
 
     init(role: Role, text: String, attachments: [Attachment] = []) {
         self.role = role; self.text = text; self.attachments = attachments
     }
 
-    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden, thinkSecs }
+    enum CodingKeys: String, CodingKey { case id, role, text, date, attachments, sources, info, toolCalls, reasoning, versions, translation, hidden, thinkSecs, speaker }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -203,8 +205,18 @@ struct ChatMessage: Codable, Identifiable, Hashable {
         date = c.get(.date, Date()); attachments = c.get(.attachments, []); sources = c.get(.sources, [])
         info = c.get(.info, ""); toolCalls = c.get(.toolCalls, []); reasoning = c.get(.reasoning, "")
         versions = c.get(.versions, []); translation = c.get(.translation, ""); hidden = c.get(.hidden, false)
-        thinkSecs = c.get(.thinkSecs, 0)
+        thinkSecs = c.get(.thinkSecs, 0); speaker = c.get(.speaker, "")
     }
+}
+
+/// 多方协作对话里的一位参与者（同一个模型可以有多个席位，如 Kimi(1)、Kimi(2)）
+struct Seat: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var providerID: UUID
+    var model: String
+    /// 用户自己写的角色设定（可空）
+    var persona = ""
 }
 
 struct Conversation: Codable, Identifiable, Hashable {
@@ -219,13 +231,20 @@ struct Conversation: Codable, Identifiable, Hashable {
     /// 所属项目
     var projectID: UUID?
     var unread = false
+    /// 非空 = 多方协作对话
+    var seats: [Seat] = []
+    /// 每位参与者发言几轮（有限，讨论到点就结束）
+    var collabRounds = 2
+    /// 结束时由最后一位参与者收尾总结
+    var collabSummary = true
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread }
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
         updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, []); projectID = try? c.decodeIfPresent(UUID.self, forKey: .projectID); unread = c.get(.unread, false)
+        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true)
     }
 }
 

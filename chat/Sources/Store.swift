@@ -58,7 +58,7 @@ final class AppStore {
         if queued[id]?.isEmpty == true { queued[id] = nil }
     }
     /// 取出并清空某个对话的排队消息
-    private func takeQueued(_ id: UUID) -> [Queued] {
+    func takeQueued(_ id: UUID) -> [Queued] {
         let q = queued[id] ?? []
         queued[id] = nil
         return q
@@ -69,13 +69,18 @@ final class AppStore {
     var entity: EntityRef?
     var showTools = false
     /// 侧边栏里的独立功能页
-    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins; var id: String { rawValue } }
+    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins, collab; var id: String { rawValue } }
     var hub: Hub?
     /// 待用户确认安装的技能链接（由模型 / 外部触发）
     var pendingImport: String?
     /// 下一个新对话要归入的项目
     var newProjectID: UUID?
     var showMiniMap = false
+    var compressing = false
+    /// 协作对话：还要发言的席位队列（有限，发完就收尾）
+    var collabQueue: [UUID: [CollabStep]] = [:]
+    var collabStopped: Set<UUID> = []
+    var collabQuiet: Set<UUID> = []
     @ObservationIgnored var alwaysAllow = Set<String>()
     @ObservationIgnored private var saveWork: Task<Void, Never>?
     private static let saveQueue = DispatchQueue(label: "luno.save", qos: .utility)
@@ -376,7 +381,8 @@ final class AppStore {
             if c.messages.count == 1 { c.title = text.isEmpty ? (attachments.first?.name ?? "新对话") : String(text.prefix(24)) }
             c.updated = Date()
         }
-        if videoMode { runVideo(id, prompt: text) } else if imageMode { runImage(id, prompt: text) } else { run(id) }
+        if current?.seats.isEmpty == false { collabStart(id, userText: text) }
+        else if videoMode { runVideo(id, prompt: text) } else if imageMode { runImage(id, prompt: text) } else { run(id) }
     }
 
     func regenerate() {
@@ -509,7 +515,7 @@ final class AppStore {
         }
     }
 
-    private func payloadSnapshot(_ id: UUID) -> [ChatMessage] {
+    private func payloadSnapshot(_ id: UUID, seat: Seat? = nil, tail: String? = nil) -> [ChatMessage] {
         guard let c = conversations.first(where: { $0.id == id }) else { return [] }
         var msgs = Array(c.messages.dropLast())   // 最后一条是正在生成的占位消息
         if let k = msgs.lastIndex(where: { $0.role == .system }) { msgs = Array(msgs[(k + 1)...]) }   // “清除上下文”分割线之前的不再发送
@@ -528,6 +534,7 @@ final class AppStore {
         }
         let limit = preset?.contextCount ?? (prefs.contextCount > 0 ? prefs.contextCount : nil)
         if let n = limit, n > 0, msgs.count > n { msgs = Array(msgs.suffix(n)) }
+        if let seat { msgs = collabPayload(msgs, seat: seat, tail: tail) }
         return msgs
     }
 
@@ -543,10 +550,10 @@ final class AppStore {
         return "\n\n[背景资料]\n" + hits.map { $0.content }.joined(separator: "\n\n")
     }
 
-    func run(_ id: UUID) {
-        let local = localModel
-        let remote = provider
-        let remoteModel = effectiveModel
+    func run(_ id: UUID, seat: Seat? = nil, tail: String? = nil) {
+        let local = seat == nil ? localModel : nil
+        let remote = seat != nil ? providers.first { $0.id == seat!.providerID } : provider
+        let remoteModel = seat?.model ?? effectiveModel
         guard local != nil || (remote != nil && remoteModel != nil),
               let conv = conversations.first(where: { $0.id == id }) else { return }
         let convTitle = conv.title
@@ -564,7 +571,7 @@ final class AppStore {
         let browserOpen = showBrowser
         let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
         var basePrompt = (preset?.prompt ?? "")
-        basePrompt += worldBookPrompt(conv.messages)
+        if let seat { basePrompt += collabIntro(conv, seat) } else { basePrompt += worldBookPrompt(conv.messages) }
         basePrompt += extraSystem(tools: useToolsEarly)
         if let pid = conv.projectID, let proj = prefs.projects.first(where: { $0.id == pid }), !proj.instructions.isEmpty {
             basePrompt += "\n\n[项目指令：\(proj.name)]\n" + proj.instructions
@@ -590,6 +597,7 @@ final class AppStore {
         mutate(id) { c in
             var m = ChatMessage(role: .assistant, text: "")
             if let carried { m.versions = carried }
+            m.speaker = seat?.name ?? ""
             c.messages.append(m)
         }
         streamingIDs.insert(id); beginBG()
@@ -634,7 +642,7 @@ final class AppStore {
             loop: while true {
                 guard let self else { return }
                 let schemas = router?.schemas() ?? []
-                let payload = self.payloadSnapshot(id)
+                let payload = self.payloadSnapshot(id, seat: seat, tail: tail)
                 var builders: [Int: ToolCall] = [:]
                 var thinkStart: Date?
                 var thinkDone = false
@@ -742,7 +750,7 @@ final class AppStore {
                 for q in self.takeQueued(id) {
                     self.mutate(id) { $0.messages.append(ChatMessage(role: .user, text: q.text, attachments: q.attachments)) }
                 }
-                self.mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+                self.mutate(id) { var m = ChatMessage(role: .assistant, text: ""); m.speaker = seat?.name ?? ""; $0.messages.append(m) }
                 round += 1
             }
             self?.finish(id)
@@ -760,6 +768,7 @@ final class AppStore {
         save()
         if streamingIDs.isEmpty, let a = agent { Task { await a.finishActive() } }
         autoTitle(id)
+        if collabFinish(id) { return }
         if let next = queued[id], !next.isEmpty, errorText == nil {
             for q in takeQueued(id) {
                 mutate(id) { $0.messages.append(ChatMessage(role: .user, text: q.text, attachments: q.attachments)) }
@@ -854,7 +863,11 @@ final class AppStore {
     }
 
     func stop() {
-        if let id = currentID { queued[id] = nil; tasks[id]?.cancel() }
+        if let id = currentID {
+            queued[id] = nil
+            if collabQueue[id] != nil { collabQueue[id] = nil; collabStopped.insert(id) }
+            tasks[id]?.cancel()
+        }
         approval?.reply(0)
     }
 }

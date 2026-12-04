@@ -195,7 +195,8 @@ struct SidebarView: View {
             Haptic.select(); store.open(c.id); close()
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: c.pinned ? "pin" : "bubble.left").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30)
+                if !c.seats.isEmpty { CollabGlyph(seats: c.seats) }
+                else { Image(systemName: c.pinned ? "pin" : "bubble.left").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30) }
                 Text(c.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
                 if c.unread { Circle().fill(Theme.accent).frame(width: 8, height: 8) }
                 Spacer(minLength: 0)

@@ -337,7 +337,8 @@ struct MessageList: View {
             case .user: out.append(.user(m))
             case .system: out.append(.divider(m))
             case .assistant:
-                if case .assistant(var g)? = out.last { g.append(m); out[out.count - 1] = .assistant(g) } else { out.append(.assistant([m])) }
+                if m.speaker.hasPrefix("§") { out.append(.divider(m)) }
+                else if case .assistant(var g)? = out.last, g[0].speaker == m.speaker { g.append(m); out[out.count - 1] = .assistant(g) } else { out.append(.assistant([m])) }
             }
         }
         return out
@@ -369,7 +370,8 @@ struct MessageList: View {
                             switch r {
                             case .user(let m): UserRow(message: m)
                             case .assistant(let g): TurnView(msgs: g, isLastTurn: r.id == rs.last?.id, showDisclaimer: r.id == firstAI)
-                            case .divider(let m): ContextDivider(message: m)
+                            case .divider(let m):
+                                if m.speaker.hasPrefix("§") { CollabMarker(message: m, isLast: r.id == rs.last?.id) } else { ContextDivider(message: m) }
                             }
                         }
                         .id(r.id)
@@ -436,7 +438,7 @@ struct ContextDivider: View {
     var body: some View {
         HStack(spacing: 10) {
             line
-            Label("上下文已清除", systemImage: "scissors").font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize()
+            Label(message.text == "zip" ? "上下文已压缩为摘要" : "上下文已清除", systemImage: message.text == "zip" ? "arrow.down.right.and.arrow.up.left" : "scissors").font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize()
             line
         }
         .padding(.vertical, 2)
@@ -561,6 +563,7 @@ struct TurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if !msgs[0].speaker.isEmpty { SpeakerHeader(name: msgs[0].speaker) }
             let bs = blocks
             let lastID = bs.last?.id
             ForEach(bs) { b in
@@ -628,7 +631,7 @@ struct TurnView: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             Button { Haptic.tap(); sharing = true } label: { Image(systemName: "square.and.arrow.up") }
-            if isLastTurn {
+            if isLastTurn, msgs[0].speaker.isEmpty {
                 Button { Haptic.confirm(); store.regenerate() } label: { Image(systemName: "arrow.clockwise") }
             }
             Menu {
