@@ -48,6 +48,8 @@ final class AppStore {
     var scrollTarget: UUID?
     var showModelPicker = false
     var notice: String?
+    /// 被中断（出错 / 手动停止）的对话：可以点“继续”接着做
+    var interrupted: Set<UUID> = []
     var sidebarTick = 0
     var pickerEffort = false
     /// 生成过程中继续发送的消息：排队，工具回合之间或回复结束后自动接上，不中断原任务
@@ -566,6 +568,7 @@ final class AppStore {
         let lparamsFinal = lparams
         let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens, reasoning: ModelCatalog.shared.effective(prefs.reasoning, remote, remoteModel))
         errorText = nil
+        interrupted.remove(id)
         let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
         if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }
         let activeAgent: BrowserAgent? = agentOn ? agent : nil
@@ -767,6 +770,7 @@ final class AppStore {
                 self.mutate(id) { var m = ChatMessage(role: .assistant, text: ""); m.speaker = seat?.name ?? ""; $0.messages.append(m) }
                 round += 1
             }
+            if let me = self, Task.isCancelled || me.errorText != nil { me.interrupted.insert(id) }
             self?.finish(id)
         }
     }

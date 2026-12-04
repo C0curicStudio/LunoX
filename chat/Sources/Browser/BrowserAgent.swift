@@ -38,7 +38,7 @@ final class BrowserAgent {
         guard tab.url != nil else { return false }
         if (await tab.js("typeof window.__lunoAgent")) as? String != "object" {
             _ = await tab.js(Self.script)
-            _ = await tab.js("window.__lunoAgent && (window.__lunoAgent.useBanner = false)")
+            _ = await tab.js("window.__lunoAgent && (window.__lunoAgent.useBanner = false, window.__lunoAgent.native = true)")
         }
         return (await tab.js("typeof window.__lunoAgent")) as? String == "object"
     }
@@ -48,6 +48,7 @@ final class BrowserAgent {
         await tab.waitForLoad()
         guard await inject(tab) else { return ("当前没有打开的网页，请先用 browser 工具的 open 打开一个地址。", true) }
         _ = await tab.js("window.__lunoAgent.setActive(true)")
+        tab.overlay?.setActive(true)
         let r = await tab.jsAwait("window.__lunoAgent.\(expr)")
         if waitAfter {
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -74,7 +75,10 @@ final class BrowserAgent {
         return s
     }
 
-    func finishActive() async { _ = await browser.current?.js("window.__lunoAgent&&window.__lunoAgent.setActive(false)") }
+    func finishActive() async {
+        browser.current?.overlay?.setActive(false)
+        _ = await browser.current?.js("window.__lunoAgent&&window.__lunoAgent.setActive(false)")
+    }
 
     func takePendingImage() -> Data? { defer { pendingImage = nil }; return pendingImage }
     func takeMeta() -> AgentPageMeta? { defer { meta = nil }; return meta }

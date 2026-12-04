@@ -144,8 +144,8 @@ struct ChatView: View {
             if let err = store.errorText {
                 HStack(spacing: 10) {
                     Text(err).font(.footnote).foregroundStyle(.red).lineLimit(3)
-                    if !store.isStreaming, !(store.current?.messages.isEmpty ?? true) {
-                        Button("重试") { Haptic.confirm(); store.errorText = nil; store.regenerate() }
+                    if store.canContinue {
+                        Button("继续") { store.continueTask() }
                             .font(.footnote.weight(.semibold)).buttonStyle(.plain).foregroundStyle(Theme.accent)
                     }
                 }
@@ -153,6 +153,15 @@ struct ChatView: View {
                 .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .onTapGesture { store.errorText = nil }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if store.canContinue, store.errorText == nil, !inCall {
+                Button { store.continueTask() } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "play.fill").font(.system(size: 11))
+                        Text("任务已中断 · 继续").font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.text).padding(.horizontal, 14).frame(height: 34).glass(Capsule())
+                }.buttonStyle(PressStyle(scale: 0.96)).transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let n = store.notice {
                 Text(n).font(.footnote).foregroundStyle(Theme.text)
@@ -181,6 +190,7 @@ struct ChatView: View {
         }
         .animation(.snappy(duration: 0.3), value: store.errorText)
         .animation(.snappy(duration: 0.3), value: store.notice)
+        .animation(.snappy(duration: 0.3), value: store.canContinue)
         .onChange(of: store.sidebarTick) { _, _ in openSidebar() }
         .animation(.snappy(duration: 0.3), value: store.approval?.id)
         .animation(.spring(response: 0.45, dampingFraction: 0.86), value: inCall)

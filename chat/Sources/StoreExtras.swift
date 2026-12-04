@@ -115,6 +115,32 @@ extension AppStore {
         save()
     }
 
+    /// 当前对话能不能“继续”（上次被中断，且是普通对话）。
+    var canContinue: Bool {
+        guard !isStreaming, let id = currentID, interrupted.contains(id), let c = current, c.seats.isEmpty else { return false }
+        return !c.messages.isEmpty
+    }
+
+    /// 接着上次中断的地方继续：已经跑完的工具结果都保留，模型从那里往下做。
+    func continueTask() {
+        guard !isStreaming, let id = currentID, let last = current?.messages.last else { return }
+        errorText = nil; interrupted.remove(id)
+        if last.role == .assistant {
+            mutate(id) { c in
+                let i = c.messages.count - 1
+                for k in c.messages[i].toolCalls.indices where c.messages[i].toolCalls[k].result == nil {
+                    c.messages[i].toolCalls[k].result = "（已中断）"; c.messages[i].toolCalls[k].isError = true
+                }
+                if c.messages[i].toolCalls.isEmpty {
+                    var h = ChatMessage(role: .user, text: "继续"); h.hidden = true
+                    c.messages.append(h)
+                }
+            }
+        }
+        Haptic.confirm()
+        run(id)
+    }
+
     /// 在聊天里跳到某条消息。
     func jump(to mid: UUID) { scrollTarget = mid }
 }
