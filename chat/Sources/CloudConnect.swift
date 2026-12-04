@@ -95,7 +95,7 @@ struct CloudConnectView: View {
             ok = true; result = "已连接 · \(ms.count) 个模型"
             if !ms.isEmpty { draft.models = ms; draft.baseURL = p.baseURL }
         } catch {
-            ok = false; result = (error as? APIError)?.message ?? error.localizedDescription
+            ok = false; result = error.localizedDescription
         }
     }
 }
