@@ -89,7 +89,7 @@ struct SidebarView: View {
                 } label: {
                     ZStack {
                         Circle().fill(Theme.surface)
-                        SparkLogo(size: 28, spinning: false)
+                        Image(systemName: "gearshape").font(.system(size: 24, weight: .regular)).foregroundStyle(Theme.text)
                     }
                     .frame(width: 54, height: 54)
                     .overlay(Circle().stroke(Theme.hairline, lineWidth: 0.5))
