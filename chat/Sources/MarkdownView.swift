@@ -137,7 +137,13 @@ enum MD {
 
     static func inline(_ s: String) -> AttributedString {
         let opts = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        guard var out = try? AttributedString(markdown: s, options: opts) else { return AttributedString(s) }
+        guard var out = try? AttributedString(markdown: s.contains("[[") ? Entity.link(s) : s, options: opts) else { return AttributedString(s) }
+        var ents: [Range<AttributedString.Index>] = [], links: [Range<AttributedString.Index>] = []
+        for run in out.runs {
+            if let u = run.link { if u.scheme == Entity.scheme { ents.append(run.range) } else { links.append(run.range) } }
+        }
+        for r in ents { out[r].swiftUI.underlineStyle = Text.LineStyle(pattern: .dot, color: nil) }
+        for r in links { out[r].swiftUI.underlineStyle = Text.LineStyle.single }
         // 行内代码：等宽 + 浅底色（ChatGPT 风格）
         var ranges: [Range<AttributedString.Index>] = []
         for run in out.runs {
@@ -165,6 +171,24 @@ struct MarkdownView: View {
     }
 
     private var rendered: some View {
+        content
+            .tint(Theme.selection)
+            .environment(\.openURL, OpenURLAction { url in
+                if url.scheme == Entity.scheme, let n = Entity.name(url) {
+                    Haptic.tap()
+                    store.entity = EntityRef(name: n, context: Entity.context(in: text, name: n))
+                    return .handled
+                }
+                if ["http", "https"].contains(url.scheme ?? "") {
+                    store.browserStore?.open(url.absoluteString, newTab: true)
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = true }
+                    return .handled
+                }
+                return .systemAction
+            })
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(live ? MD.parseUncached(text) : MD.parse(text)) { b in
                 switch b.kind {
@@ -196,7 +220,15 @@ struct MarkdownView: View {
                         }
                     }
                 case .code:
-                    CodeBlockView(code: b.text, lang: b.lang)
+                    if b.lang.lowercased() == "canvas" {
+                        if live {
+                            Label("正在生成画板…", systemImage: "square.on.square.dashed").font(.system(size: 14)).foregroundStyle(Theme.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 90)
+                                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        } else { CanvasBlock(html: b.text) }
+                    } else {
+                        CodeBlockView(code: b.text, lang: b.lang)
+                    }
                 case .quote:
                     HStack(alignment: .top, spacing: 10) {
                         RoundedRectangle(cornerRadius: 2).fill(Theme.accent.opacity(0.5)).frame(width: 3)

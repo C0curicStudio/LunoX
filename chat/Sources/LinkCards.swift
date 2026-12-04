@@ -14,7 +14,7 @@ enum LinkFetcher {
     private final class Box { let m: LinkMeta?; init(_ m: LinkMeta?) { self.m = m } }
     private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 80; return c }()
 
-    private static let imageExt = ["png", "jpg", "jpeg", "gif", "webp", "heic", "svg"]
+    private static let imageExt = ["png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "glb", "gltf", "usdz"]
 
     /// 从文本里取最多 n 个网址（去重，跳过图片直链）。
     static func urls(in text: String, max n: Int = 3) -> [String] {
@@ -26,6 +26,19 @@ enum LinkFetcher {
             while let l = u.last, ".,;:!?*_`".contains(l) { u.removeLast() }
             let ext = (URL(string: u)?.pathExtension ?? "").lowercased()
             if imageExt.contains(ext) { continue }
+            if !out.contains(u) { out.append(u) }
+            if out.count >= n { break }
+        }
+        return out
+    }
+
+    /// 3D 模型直链（.glb / .gltf）
+    static func modelURLs(in text: String, max n: Int = 2) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: "https?://[^\\s)\\]>\"'<]+\\.(?:glb|gltf)(?:\\?[^\\s)\\]>\"'<]*)?", options: [.caseInsensitive]) else { return [] }
+        let ns = text as NSString
+        var out: [String] = []
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let u = ns.substring(with: m.range)
             if !out.contains(u) { out.append(u) }
             if out.count >= n { break }
         }

@@ -203,23 +203,51 @@ struct ImageViewer: View {
 
 struct SelectableText: UIViewRepresentable {
     let text: String
+    var onQuote: (String) -> Void = { _ in }
+    var onAsk: (String) -> Void = { _ in }
+
+    func makeCoordinator() -> Coord { Coord() }
+
     func makeUIView(context: Context) -> UITextView {
         let v = UITextView()
         v.isEditable = false; v.isSelectable = true; v.backgroundColor = .clear
         v.font = .systemFont(ofSize: 17); v.textColor = .label
+        v.tintColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.56, alpha: 1) : UIColor(white: 0.30, alpha: 1) }
         v.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 24, right: 12)
         v.text = text
+        v.delegate = context.coordinator
         return v
     }
-    func updateUIView(_ v: UITextView, context: Context) {}
+
+    func updateUIView(_ v: UITextView, context: Context) {
+        context.coordinator.onQuote = onQuote; context.coordinator.onAsk = onAsk
+    }
+
+    final class Coord: NSObject, UITextViewDelegate {
+        var onQuote: (String) -> Void = { _ in }
+        var onAsk: (String) -> Void = { _ in }
+
+        func textView(_ tv: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard range.length > 0, let r = Range(range, in: tv.text) else { return UIMenu(children: suggestedActions) }
+            let sel = String(tv.text[r])
+            let quote = UIAction(title: "引用", image: UIImage(systemName: "quote.opening")) { [weak self] _ in self?.onQuote(sel) }
+            let ask = UIAction(title: "快捷提问", image: UIImage(systemName: "bubble.left.and.text.bubble.right")) { [weak self] _ in self?.onAsk(sel) }
+            return UIMenu(children: [quote, ask] + suggestedActions)
+        }
+    }
 }
 
 struct SelectTextSheet: View {
+    @Environment(AppStore.self) private var store
     let text: String
     @Environment(\.dismiss) private var dismiss
+    @State private var ask: AskRef?
+
     var body: some View {
         NavigationStack {
-            SelectableText(text: text)
+            SelectableText(text: text,
+                           onQuote: { s in withAnimation(.snappy) { store.quote = s }; Haptic.success(); dismiss() },
+                           onAsk: { s in ask = AskRef(text: s) })
                 .background(Theme.bg)
                 .navigationTitle("选择文字")
                 .navigationBarTitleDisplayMode(.inline)
@@ -230,6 +258,7 @@ struct SelectTextSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .sheet(item: $ask) { QuickAskSheet(selection: $0.text) }
     }
 }
 
@@ -454,6 +483,7 @@ struct TurnView: View {
     let msgs: [ChatMessage]
     let isLastTurn: Bool
     private let speaker = Speaker.shared
+    @State private var sharing = false
     @State private var selecting = false
     @State private var editing = false
 
@@ -510,6 +540,7 @@ struct TurnView: View {
             if !streaming, !blocks.isEmpty {
                 let links = LinkFetcher.urls(in: targetBody)
                 if !links.isEmpty { LinkCards(urls: links) }
+                ForEach(LinkFetcher.modelURLs(in: targetBody), id: \.self) { Model3DCard(url: $0) }
                 if store.prefs.showInfo, let info = msgs.last(where: { !$0.info.isEmpty })?.info {
                     Text(info).font(.system(size: 11.5)).foregroundStyle(Theme.secondary)
                 }
@@ -519,6 +550,7 @@ struct TurnView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(streaming ? nil : .snappy(duration: 0.3), value: blocks.count)
         .sheet(isPresented: $selecting) { SelectTextSheet(text: targetBody) }
+        .sheet(isPresented: $sharing) { ShareCardSheet(text: targetBody, title: store.current?.title ?? "LunoX") }
         .sheet(isPresented: $editing) { EditTextSheet(text: targetBody) { store.setText(target.id, $0) } }
     }
 
@@ -553,15 +585,13 @@ struct TurnView: View {
                 Image(systemName: speaker.speakingID == target.id ? "stop.circle" : "speaker.wave.2")
                     .contentTransition(.symbolEffect(.replace))
             }
-            Button { Haptic.tap(); store.translate(target.id) } label: {
-                if store.translatingID == target.id { ProgressView().controlSize(.small) } else { Image(systemName: "character.bubble") }
-            }
+            Button { Haptic.tap(); sharing = true } label: { Image(systemName: "square.and.arrow.up") }
             if isLastTurn {
                 Button { Haptic.confirm(); store.regenerate() } label: { Image(systemName: "arrow.clockwise") }
             }
             Menu {
                 Button { selecting = true } label: { Label("选择文字", systemImage: "selection.pin.in.out") }
-                ShareLink(item: targetBody) { Label("分享", systemImage: "square.and.arrow.up") }
+                Button { store.translate(target.id) } label: { Label(store.translatingID == target.id ? "翻译中…" : "翻译", systemImage: "character.bubble") }
                 Button { editing = true } label: { Label("编辑", systemImage: "pencil") }
                 Button { store.fork(from: target.id) } label: { Label("从这里分叉对话", systemImage: "arrow.triangle.branch") }
                 if isLastTurn {

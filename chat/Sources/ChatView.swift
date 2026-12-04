@@ -11,6 +11,7 @@ struct ChatView: View {
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var showExport = false
+    @State private var showPlus = false
     @State private var showCamera = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var speech = SpeechInput()
@@ -91,7 +92,12 @@ struct ChatView: View {
     private func send() {
         Haptic.confirm()
         speech.stop()
-        let t = text, att = pending
+        var t = text
+        if let q = store.quote {
+            t = q.split(separator: "\n", omittingEmptySubsequences: false).map { "> " + $0 }.joined(separator: "\n") + "\n\n" + t
+            store.quote = nil
+        }
+        let att = pending
         text = ""; pending = []
         withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { store.send(t, attachments: att) }
     }
@@ -138,6 +144,15 @@ struct ChatView: View {
         .sheet(isPresented: $store.showTools) { ToolsSheet() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet() }
         .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c) } }
+        .sheet(isPresented: $showPlus) {
+            PlusSheet(
+                addImages: { list in
+                    for d in list { if let a = Attachments.makeImage(d, name: "图片") { withAnimation(.snappy) { pending.append(a) } } }
+                },
+                camera: { showCamera = true }, files: { showFiles = true }, allPhotos: { showPhotos = true },
+                export: { showExport = true },
+                insertText: { text += (text.isEmpty ? "" : " ") + $0 })
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -395,6 +410,17 @@ struct ChatView: View {
 
     private var inputCard: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if let q = store.quote {
+                HStack(alignment: .top, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent.opacity(0.6)).frame(width: 3)
+                    Text(q).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(3)
+                    Spacer(minLength: 0)
+                    Button { withAnimation(.snappy) { store.quote = nil } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.secondary) }.buttonStyle(.plain)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12).padding(.top, 8)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             if !pending.isEmpty { pendingRow }
             inputField
             HStack(spacing: 2) {
@@ -402,16 +428,9 @@ struct ChatView: View {
                     BrandIcon(name: store.activeModelName ?? "", fallback: (store.provider?.name ?? "") + " " + (store.provider?.baseURL ?? ""), size: 26)
                         .frame(width: 36, height: 36)
                 }.buttonStyle(PressStyle(scale: 0.9))
-                toolbarIcon("globe", on: store.webSearch) {
-                    Haptic.select(); bounceSearch += 1
-                    withAnimation(.snappy) { store.webSearch.toggle() }
-                    store.save()
-                }
-                .symbolEffect(.bounce, value: bounceSearch)
                 if store.currentCaps?.reasoning == true {
                     toolbarIcon(reasoningIcon, on: (store.effortLabel ?? "") != "" && store.effortLabel != "关闭") { Haptic.tap(); store.pickerEffort = true; store.showModelPicker = true }
                 }
-                toolbarIcon("wrench.and.screwdriver", on: store.toolsEnabled || store.imageMode) { Haptic.tap(); store.showTools = true }
                 Spacer(minLength: 0)
                 Button { Haptic.tap(); store.showModelPicker = true } label: {
                     HStack(spacing: 5) {
@@ -422,39 +441,12 @@ struct ChatView: View {
                     .background(Theme.userBubble, in: Capsule())
                     .frame(maxWidth: 190)
                 }.buttonStyle(PressStyle(scale: 0.95))
-                Menu {
-                    Button { showPhotos = true } label: { Label("相册图片", systemImage: "photo") }
-                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                        Button { showCamera = true } label: { Label("拍照", systemImage: "camera") }
-                    }
-                    Button { showFiles = true } label: { Label("文件", systemImage: "doc") }
-                    if !store.prefs.quickPhrases.isEmpty {
-                        Menu {
-                            ForEach(store.prefs.quickPhrases, id: \.self) { ph in
-                                Button(ph) { text += (text.isEmpty ? "" : " ") + ph }
-                            }
-                        } label: { Label("快捷短语", systemImage: "text.badge.plus") }
-                    }
-                    if !store.presets.isEmpty {
-                        Menu {
-                            Button { store.selectPreset(nil) } label: { Label("默认", systemImage: store.presetID == nil ? "checkmark" : "bubble.left") }
-                            ForEach(store.presets) { pr in
-                                Button { store.selectPreset(pr.id) } label: {
-                                    Label("\(pr.emoji) \(pr.name)", systemImage: store.presetID == pr.id ? "checkmark" : "person.crop.circle")
-                                }
-                            }
-                        } label: { Label("助手", systemImage: "person.crop.circle") }
-                    }
-                    if !(store.current?.messages.isEmpty ?? true) {
-                        Button { showExport = true } label: { Label("导出对话", systemImage: "square.and.arrow.up") }
-                        Button { store.clearContext() } label: { Label("清除上下文", systemImage: "scissors") }
-                    }
-                } label: {
+                Button { Haptic.tap(); focused = false; showPlus = true } label: {
                     Image(systemName: "plus")
                         .font(.system(size: 22, weight: .regular))
                         .foregroundStyle(Theme.secondary)
                         .frame(width: 36, height: 36)
-                }
+                }.buttonStyle(PressStyle(scale: 0.9))
                 Button {
                     if store.isStreaming {
                         Haptic.confirm(); store.stop()

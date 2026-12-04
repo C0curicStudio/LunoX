@@ -89,6 +89,9 @@ struct RootView: View {
         .sheet(isPresented: $store.showSettings) {
             SettingsView()
         }
+        .sheet(item: $store.entity) { ref in
+            EntitySheet(ref: ref).presentationDetents([.fraction(0.78), .large]).presentationDragIndicator(.visible)
+        }
     }
 
     private func setOpen(_ v: Bool) {

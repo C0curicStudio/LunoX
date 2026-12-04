@@ -256,10 +256,16 @@ struct Prefs: Codable, Equatable {
     var contextCount = 0
     /// 收藏的模型（服务商 id|模型名）
     var favModels: [String] = []
+    /// 回答里的词条划线（点开看 AI 分析）
+    var entityLinks = true
+    /// 每条消息自动联网搜索（太短的消息会跳过）
+    var autoSearch = true
+    /// 允许模型输出画板（HTML / 3D）
+    var canvasOutput = true
 
     init() {}
     enum CodingKeys: String, CodingKey {
-        case favModels, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
+        case favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
@@ -282,6 +288,6 @@ struct Prefs: Codable, Equatable {
         asrCloud = c.get(.asrCloud, false); asrProviderID = try? c.decodeIfPresent(UUID.self, forKey: .asrProviderID)
         asrModel = c.get(.asrModel, "whisper-1"); asrOffline = c.get(.asrOffline, false)
         reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
-        favModels = c.get(.favModels, [])
+        favModels = c.get(.favModels, []); entityLinks = c.get(.entityLinks, true); autoSearch = c.get(.autoSearch, true); canvasOutput = c.get(.canvasOutput, true)
     }
 }

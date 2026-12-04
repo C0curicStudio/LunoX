@@ -46,6 +46,10 @@ final class AppStore {
     var scrollTarget: UUID?
     var showModelPicker = false
     var pickerEffort = false
+    /// 引用的文字（会作为引用块带进下一条消息）
+    var quote: String?
+    /// 正在查看的词条
+    var entity: EntityRef?
     var showTools = false
     var showMiniMap = false
     @ObservationIgnored var alwaysAllow = Set<String>()
@@ -493,7 +497,8 @@ final class AppStore {
         let basePrompt = (preset?.prompt ?? "") + worldBookPrompt(conv.messages) + extraSystem(tools: useToolsEarly)
         let lastImg = conv.messages.last(where: { $0.role == .user })?.attachments.first(where: { $0.kind == .image }).flatMap { Attachments.imageData($0) }
         let ctx = ToolContext(prefs: prefs, skills: prefs.skills.filter { $0.enabled }, remember: { [weak self] t in await MainActor.run { self?.addMemory(t) } }, lastImage: lastImg, agent: activeAgent)
-        let query = webSearch ? conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let lastUser = conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = prefs.autoSearch && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
         let cfg = searchConfig
         let useTools = (toolsEnabled || showBrowser) && local == nil
         let servers = mcpServers
@@ -688,6 +693,12 @@ final class AppStore {
         let inj = prefs.injections.filter { $0.enabled && !$0.text.isEmpty }.map { $0.text }
         if !inj.isEmpty { s += "\n\n" + inj.joined(separator: "\n\n") }
         if !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
+        if !voiceMode, prefs.entityLinks {
+            s += "\n\n[排版约定] 回答里值得点开了解的重要人物、组织、地点、作品、事件等专有名词，在它第一次出现时用 [[名称]] 标出（每次回答最多 8 个；标题、代码、链接文字里不要用）。"
+        }
+        if !voiceMode, prefs.canvasOutput {
+            s += "\n[画板] 需要直观展示时（图表、可交互演示、时间线、对比卡片、3D 模型等），输出一个 ```canvas 代码块：里面是一段 HTML（可含 <style> 和 <script>），会在回答里的画板渲染，宽度自适应、背景透明，不要用 vh 单位，高度用固定 px。可以引用 cdn.jsdelivr.net 上的库（three.js、echarts、d3 等）。3D 用 <model-viewer>（脚本 https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js，type=module）加载公开的 .glb 地址并带 camera-controls auto-rotate touch-action=\"pan-y\"，或用 three.js 现场生成几何体并加 OrbitControls，让用户能拖动旋转。普通回答不要滥用画板。"
+        }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
         if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
         let sk = prefs.skills.filter { $0.enabled }
