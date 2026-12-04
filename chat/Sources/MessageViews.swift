@@ -375,7 +375,6 @@ struct MessageList: View {
                             }
                         }
                         .id(r.id)
-                        .transition(.opacity.combined(with: .offset(y: 12)))
                     }
                     Color.clear.frame(height: 1).id("bottom")
                         .onAppear { atBottom = true; follow = true }

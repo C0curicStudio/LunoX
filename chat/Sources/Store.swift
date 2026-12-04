@@ -572,6 +572,7 @@ final class AppStore {
         let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
         if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }
         let activeAgent: BrowserAgent? = agentOn ? agent : nil
+        activeAgent?.convID = id
         let browserOpen = showBrowser
         let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
         var basePrompt = (preset?.prompt ?? "")

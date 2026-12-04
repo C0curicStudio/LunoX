@@ -121,6 +121,12 @@ struct RootView: View {
         .overlay {
             if showSplash { SplashView().transition(.opacity).zIndex(10) }
         }
+        .task(id: store.currentID) { store.browserStore?.chatContext = store.currentID }
+        .onChange(of: store.showBrowser) { _, on in
+            guard on else { return }
+            store.browserStore?.chatContext = store.currentID
+            store.browserStore?.focus(chat: store.currentID, create: true)
+        }
         .task(id: store.provider?.id) { await ModelCatalog.shared.autoSync(store.provider) }
         .task { LocalASR.shared.restore() }
         .task {

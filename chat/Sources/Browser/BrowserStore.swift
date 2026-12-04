@@ -103,17 +103,46 @@ final class BrowserStore {
     // MARK: 标签页
 
     @discardableResult
-    func newTab(url: URL?, isPrivate: Bool = false, config: WKWebViewConfiguration? = nil, select: Bool = true) -> BrowserTab {
+    func newTab(url: URL?, isPrivate: Bool = false, config: WKWebViewConfiguration? = nil, select: Bool = true, chat: UUID? = nil) -> BrowserTab {
         let t = BrowserTab(url: url, isPrivate: isPrivate, desktop: prefs.desktopDefault, config: config)
         t.store = self
         tabs.append(t)
-        if select { currentID = t.id }
+        if select { currentID = t.id; if let c = chat ?? chatContext, !isPrivate { bind(c, t) } }
         trimMemory()
         save()
         return t
     }
 
-    func select(_ t: BrowserTab) {
+    // MARK: 每个聊天一个网页
+
+    /// 现在正在看的聊天（用户手动开 / 切标签页时，归到这个聊天名下）
+    var chatContext: UUID?
+    @ObservationIgnored private var chatTabs: [String: String] = (UserDefaults.standard.dictionary(forKey: "chatTabs") as? [String: String]) ?? [:]
+
+    func bind(_ chat: UUID, _ t: BrowserTab) {
+        chatTabs[chat.uuidString] = t.id.uuidString
+        UserDefaults.standard.set(chatTabs, forKey: "chatTabs")
+    }
+
+    func tab(for chat: UUID?) -> BrowserTab? {
+        guard let chat, let tid = chatTabs[chat.uuidString] else { return nil }
+        return tabs.first { $0.id.uuidString == tid }
+    }
+
+    /// 切到这个聊天自己的网页；没有就（create 时）新开一个空白页。
+    @discardableResult
+    func focus(chat: UUID?, create: Bool) -> BrowserTab? {
+        guard let chat else { return current }
+        if let t = tab(for: chat) {
+            if currentID != t.id { select(t, bind: false) } else { t.ensureWebView() }
+            return t
+        }
+        guard create else { return nil }
+        return newTab(url: nil, chat: chat)
+    }
+
+    func select(_ t: BrowserTab, bind doBind: Bool = true) {
+        if doBind, let c = chatContext, !t.isPrivate { bind(c, t) }
         if let c = current, c.id != t.id { Task { await c.captureThumbnail() } }
         current?.lastTouched = Date()
         currentID = t.id
