@@ -324,6 +324,8 @@ private enum Row: Identifiable {
 struct MessageList: View {
     @Environment(AppStore.self) private var store
     let conv: Conversation
+    /// 小窗口（浏览器里的 AI 面板）用更紧凑的边距
+    var compact = false
     @State private var atBottom = true
     /// 是否跟随最新内容：用户向上滑动后停止自动滚动，回到底部或点“↓”再恢复
     @State private var follow = true
@@ -347,11 +349,20 @@ struct MessageList: View {
         return m.text.count &+ m.reasoning.count &+ m.toolCalls.count &* 997 &+ (m.toolCalls.last?.result?.count ?? 0) &+ conv.messages.count &* 31
     }
 
+    /// 滚到底。LazyVStack 里高度是估算的，一次滚动常常停在半路，所以隔一会儿没到底就再滚一次。
+    private func toBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
+        let go = { proxy.scrollTo("bottom", anchor: .bottom) }
+        if animated { withAnimation(.easeOut(duration: 0.28), go) } else { go() }
+        for d in [0.12, 0.35, 0.75] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { if !atBottom { go() } }
+        }
+    }
+
     var body: some View {
         let rs = rows
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 22) {
+                LazyVStack(alignment: .leading, spacing: compact ? 16 : 22) {
                     let firstAI = rs.first(where: { if case .assistant = $0 { return true } else { return false } })?.id
                     ForEach(rs) { r in
                         Group {
@@ -369,10 +380,14 @@ struct MessageList: View {
                         .onDisappear { atBottom = false }
                 }
                 .frame(maxWidth: Theme.maxWidth)
-                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 14)
+                .padding(.horizontal, compact ? 14 : 18).padding(.top, 8).padding(.bottom, 14)
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .background(GeometryReader { g in
+                // 小窗口被拖动改变高度、键盘弹出收起时，跟随状态下保持贴底，不错位
+                Color.clear.onChange(of: g.size.height) { _, _ in if follow { toBottom(proxy, animated: false) } }
+            })
             .defaultScrollAnchor(.bottom)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 6).onChanged { v in
@@ -382,29 +397,31 @@ struct MessageList: View {
             .onChange(of: tick) { _, _ in
                 if store.isStreaming, follow { proxy.scrollTo("bottom", anchor: .bottom) }
             }
+            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if follow, !atBottom { toBottom(proxy, animated: false) } } }
             .onChange(of: conv.messages.count) { old, new in
                 if new > old, conv.messages.last?.role == .user { follow = true }
-                if new > old, follow, store.isStreaming || conv.messages.last?.role == .user {
-                    withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
-                }
+                if new > old, follow, store.isStreaming || conv.messages.last?.role == .user { toBottom(proxy) }
             }
             .onChange(of: store.scrollTarget) { _, id in
                 guard let id else { return }
+                follow = false
                 withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(id, anchor: .top) }
+                for d in [0.15, 0.45] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { proxy.scrollTo(id, anchor: .top) } }
                 store.scrollTarget = nil
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom {
                     Button {
                         Haptic.tap(); follow = true
-                        withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                        toBottom(proxy)
                     } label: {
-                        Image(systemName: "arrow.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
-                            .frame(width: 36, height: 36).glass(Circle())
+                        Image(systemName: "arrow.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                            .frame(width: 40, height: 40).glass(Circle(), interactive: true)
                             .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
+                            .frame(width: 52, height: 52).contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle())
-                    .padding(.trailing, 16).padding(.bottom, 10)
+                    .padding(.trailing, 8).padding(.bottom, 2)
                     .transition(.scale.combined(with: .opacity))
                 }
             }
