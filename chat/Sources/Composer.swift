@@ -115,12 +115,10 @@ struct ComposerBar: View {
     }
 
     var body: some View {
-        inputCard
-            .overlay(alignment: .top) {
-                if !slashItems.isEmpty {
-                    SlashPanel(items: slashItems, pick: pickSlash).alignmentGuide(.top) { $0[.bottom] + 8 }
-                }
-            }
+        VStack(spacing: 8) {
+            if !slashItems.isEmpty { SlashPanel(items: slashItems, pick: pickSlash) }
+            inputCard
+        }
             .animation(.snappy(duration: 0.2), value: slashItems.map(\.name))
             .onChange(of: store.voiceTick) { _, _ in if !micOn { toggleMic() } }
             .onChange(of: store.draftText) { _, v in

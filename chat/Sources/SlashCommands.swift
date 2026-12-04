@@ -119,7 +119,7 @@ struct SlashPanel: View {
                 }
             }
         }
-        .frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
+        .frame(height: min(CGFloat(items.count) * 62, 250))
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.hairline, lineWidth: 1))
         .shadow(color: .black.opacity(0.08), radius: 14, y: 4)
