@@ -345,11 +345,12 @@ struct MessageList: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
+                    let firstAI = rs.first(where: { if case .assistant = $0 { return true } else { return false } })?.id
                     ForEach(rs) { r in
                         Group {
                             switch r {
                             case .user(let m): UserRow(message: m)
-                            case .assistant(let g): TurnView(msgs: g, isLastTurn: r.id == rs.last?.id)
+                            case .assistant(let g): TurnView(msgs: g, isLastTurn: r.id == rs.last?.id, showDisclaimer: r.id == firstAI)
                             case .divider(let m): ContextDivider(message: m)
                             }
                         }
@@ -482,6 +483,7 @@ struct TurnView: View {
     @Environment(AppStore.self) private var store
     let msgs: [ChatMessage]
     let isLastTurn: Bool
+    var showDisclaimer = false
     private let speaker = Speaker.shared
     @State private var sharing = false
     @State private var selecting = false
@@ -545,6 +547,9 @@ struct TurnView: View {
                     Text(info).font(.system(size: 11.5)).foregroundStyle(Theme.secondary)
                 }
                 if !targetBody.isEmpty || !target.attachments.isEmpty { actions }
+                if showDisclaimer, !targetBody.isEmpty {
+                    Text("LunoX 是 AI，可能会出错。").font(.system(size: 12)).foregroundStyle(Theme.secondary.opacity(0.8)).padding(.top, 2)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

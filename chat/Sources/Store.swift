@@ -294,6 +294,7 @@ final class AppStore {
     }
 
     func open(_ id: UUID) {
+        mutate(id) { $0.unread = false }
         currentID = id; errorText = nil; save()
     }
 

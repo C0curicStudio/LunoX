@@ -153,11 +153,25 @@ struct SidebarView: View {
         }.buttonStyle(.plain)
     }
 
+    private func preview(_ c: Conversation) -> some View {
+        let last = c.messages.last(where: { $0.role == .assistant && !ThinkSplit.split($0.text).body.isEmpty })
+        let body = String(ThinkSplit.split(last?.text ?? "").body.prefix(700))
+        let attr = (try? AttributedString(markdown: body, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(body)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(c.title).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
+            Text(body.isEmpty ? AttributedString("还没有回复") : attr).font(.system(size: 15)).foregroundStyle(Theme.text).lineSpacing(3)
+        }
+        .padding(20)
+        .frame(width: 340, alignment: .topLeading)
+        .background(Theme.surface)
+    }
+
     private func row(_ c: Conversation) -> some View {
         Button {
             Haptic.select(); store.open(c.id); close()
         } label: {
             HStack(spacing: 6) {
+                if c.unread { Circle().fill(Theme.accent).frame(width: 7, height: 7) }
                 if c.pinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
                 Text(c.title).lineLimit(1).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
@@ -171,19 +185,23 @@ struct SidebarView: View {
         }
         .buttonStyle(PressStyle(scale: 0.98))
         .contextMenu {
+            Button { store.togglePin(c.id) } label: { Label(c.pinned ? "取消置顶" : "置顶", systemImage: c.pinned ? "pin.slash" : "pin") }
+            Divider()
+            Button { store.mutate(c.id) { $0.unread.toggle() }; store.save() } label: { Label(c.unread ? "标为已读" : "标为未读", systemImage: "circle") }
             Button { renameText = c.title; renameTarget = c.id } label: { Label("重命名", systemImage: "pencil") }
-            Button { store.togglePin(c.id) } label: { Label(c.pinned ? "取消置顶" : "置顶", systemImage: "pin") }
+            Menu {
+                ForEach(store.prefs.projects) { p in
+                    Button { store.mutate(c.id) { $0.projectID = p.id }; store.save() } label: { Label(p.name.isEmpty ? "未命名项目" : p.name, systemImage: c.projectID == p.id ? "checkmark" : "folder") }
+                }
+                if c.projectID != nil { Button(role: .destructive) { store.mutate(c.id) { $0.projectID = nil }; store.save() } label: { Label("移出项目", systemImage: "minus.circle") } }
+                if store.prefs.projects.isEmpty { Button { close(); store.hub = .projects } label: { Label("先新建一个项目", systemImage: "plus") } }
+            } label: { Label("添加到项目", systemImage: "folder.badge.plus") }
             Button { tagText = c.tag; tagTarget = c.id } label: { Label("设置标签", systemImage: "tag") }
-            if !store.prefs.projects.isEmpty {
-                Menu {
-                    ForEach(store.prefs.projects) { p in
-                        Button { store.mutate(c.id) { $0.projectID = p.id }; store.save() } label: { Label(p.name.isEmpty ? "未命名项目" : p.name, systemImage: c.projectID == p.id ? "checkmark" : "folder") }
-                    }
-                    if c.projectID != nil { Button(role: .destructive) { store.mutate(c.id) { $0.projectID = nil }; store.save() } label: { Label("移出项目", systemImage: "minus.circle") } }
-                } label: { Label("加入项目", systemImage: "folder.badge.plus") }
-            }
             ShareLink(item: store.markdown(c)) { Label("导出为 Markdown", systemImage: "square.and.arrow.up") }
+            Divider()
             Button(role: .destructive) { Haptic.warning(); withAnimation(.snappy) { store.delete(c.id) } } label: { Label("删除", systemImage: "trash") }
+        } preview: {
+            preview(c)
         }
     }
 }
