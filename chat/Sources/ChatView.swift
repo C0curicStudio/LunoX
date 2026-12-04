@@ -41,6 +41,8 @@ struct ChatView: View {
             if store.showVoiceCall { startCall() }
         }
         .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet().popup() }
+        .sheet(isPresented: $store.showCloudConnect) { CloudConnectView(editing: nil).popup() }
+        .fullScreenCover(isPresented: $store.showDesktop) { DesktopView() }
         .sheet(isPresented: $store.showTools) { ToolsSheet().popup() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet().popup() }
         .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c).popup() } }
@@ -64,7 +66,9 @@ struct ChatView: View {
 
     private var emptyState: some View {
         VStack(spacing: 22) {
-            if store.providers.isEmpty && store.localModels.isEmpty {
+            if store.cloudMode && store.provider == nil {
+                CloudConnectPrompt()
+            } else if store.providers.isEmpty && store.localModels.isEmpty {
                 Text("还没有模型").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text)
                 Button("添加服务商或本地模型") { store.showSettings = true }
                     .buttonStyle(.borderedProminent)
@@ -105,6 +109,11 @@ struct ChatView: View {
                 Button { Haptic.tap(); store.showMiniMap = true } label: {
                     Image(systemName: "map").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
                 }.buttonStyle(PressStyle()).transition(.scale.combined(with: .opacity))
+            }
+            if store.cloudMode, store.provider?.desktopURL.isEmpty == false {
+                Button { Haptic.tap(); store.showDesktop = true } label: {
+                    Image(systemName: "display").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
+                }.buttonStyle(PressStyle())
             }
             Button { Haptic.tap(); withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = true } } label: {
                 Image(systemName: "safari").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)

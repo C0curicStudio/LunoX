@@ -5,5 +5,6 @@ char *LunoTSStart(char *stateDir, char *hostname, char *authKey);
 char *LunoTSStatus(void);
 void LunoTSStop(void);
 void LunoTSLogout(void);
+char *LunoTSForward(char *addr);
 void LunoTSFree(char *p);
 #endif

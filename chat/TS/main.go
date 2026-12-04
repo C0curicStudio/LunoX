@@ -132,6 +132,45 @@ func LunoTSLogout() {
 	LunoTSStop()
 }
 
+// LunoTSForward 在本机开一个端口，把连接转到 tailnet 里的 host:port（给 VNC 这类原始 TCP 用）。
+// 返回端口号字符串；失败时以 "!" 开头。
+//
+//export LunoTSForward
+func LunoTSForward(addr *C.char) *C.char {
+	mu.Lock()
+	s := srv
+	mu.Unlock()
+	if s == nil {
+		return cstr("!Tailscale 未连接")
+	}
+	target := C.GoString(addr)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return cstr("!" + err.Error())
+	}
+	go func() {
+		defer l.Close()
+		l.(*net.TCPListener).SetDeadline(time.Now().Add(20 * time.Second))
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		up, err := s.Dial(ctx, "tcp", target)
+		if err != nil {
+			return
+		}
+		defer up.Close()
+		done := make(chan struct{}, 2)
+		go func() { io.Copy(up, c); done <- struct{}{} }()
+		go func() { io.Copy(c, up); done <- struct{}{} }()
+		<-done
+	}()
+	return cstr(strconv.Itoa(l.Addr().(*net.TCPAddr).Port))
+}
+
 //export LunoTSFree
 func LunoTSFree(p *C.char) { C.free(unsafe_(p)) }
 

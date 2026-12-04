@@ -18,6 +18,8 @@ final class AppStore {
     var anyStreaming: Bool { !streamingIDs.isEmpty }
     var errorText: String?
     var showSettings = false
+    var showCloudConnect = false
+    var showDesktop = false
     var searching = false
     var webSearch = false
     var searchConfig = SearchConfig()
@@ -249,6 +251,7 @@ final class AppStore {
             if parts.count == 2, let id = UUID(uuidString: parts[0]) { providerID = id; model = parts[1] }
         }
         currentID = nil; errorText = nil; save()
+        if on, provider == nil { showCloudConnect = true }
     }
 
     var provider: Provider? {

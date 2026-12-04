@@ -97,6 +97,11 @@ final class Tailscale {
         return String(cString: p)
     }
 
+    /// 给原始 TCP（VNC 等）在本机开一个转发端口，返回端口号字符串；失败以 ! 开头
+    nonisolated static func forward(_ addr: String) -> String {
+        call { LunoTSForward(strdup(addr)) }
+    }
+
     /// 这个地址要不要走 tailnet：100.64.0.0/10、*.ts.net、没有点的 MagicDNS 短名
     nonisolated static func routes(host: String) -> Bool {
         let h = host.lowercased()

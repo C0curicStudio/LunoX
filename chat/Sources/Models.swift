@@ -50,6 +50,9 @@ struct Provider: Codable, Identifiable, Hashable {
     var multiKey = true
     /// 云端 Agent：对话和工具都在服务器上跑（如自建的 Hermes Agent），这里只负责对话和进度显示
     var cloud = false
+    /// 云端 Linux 桌面（VNC / noVNC 地址）和密码
+    var desktopURL = ""
+    var desktopPass = ""
     /// 0 轮询  1 随机
     var keyStrategy = 0
     var disabledKeys: [String] = []
@@ -88,7 +91,7 @@ struct Provider: Codable, Identifiable, Hashable {
         case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID, videoModel
         case enabled, group, multiKey, keyStrategy, disabledKeys, useResponses, cacheKey, claudeCache, cacheLong, apiPath
         case balancePath, balanceField, imageMaxSide, proxyOn, proxyType, proxyHost, proxyPort, proxyUser, proxyPass
-        case customHeaders, customBody, priceIn, priceOut, modelType, cloud
+        case customHeaders, customBody, priceIn, priceOut, modelType, cloud, desktopURL, desktopPass
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -99,7 +102,7 @@ struct Provider: Codable, Identifiable, Hashable {
         creds = try? c.decodeIfPresent(OAuthCreds.self, forKey: .creds)
         hidden = c.get(.hidden, [])
         accountToken = c.get(.accountToken, ""); accountUserID = c.get(.accountUserID, ""); videoModel = c.get(.videoModel, "")
-        cloud = c.get(.cloud, false)
+        cloud = c.get(.cloud, false); desktopURL = c.get(.desktopURL, ""); desktopPass = c.get(.desktopPass, "")
         enabled = c.get(.enabled, true); group = c.get(.group, ""); multiKey = c.get(.multiKey, true); keyStrategy = c.get(.keyStrategy, 0)
         disabledKeys = c.get(.disabledKeys, []); useResponses = c.get(.useResponses, false); cacheKey = c.get(.cacheKey, false)
         claudeCache = c.get(.claudeCache, false); cacheLong = c.get(.cacheLong, false); apiPath = c.get(.apiPath, "")
