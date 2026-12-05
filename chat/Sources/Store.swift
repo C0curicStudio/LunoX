@@ -18,6 +18,9 @@ final class AppStore {
     var anyStreaming: Bool { !streamingIDs.isEmpty }
     var errorText: String?
     var showSettings = false
+    var showCloudConnect = false
+    var showDesktop = false
+    var showDev = false
     var searching = false
     var webSearch = false
     var searchConfig = SearchConfig()
@@ -41,13 +44,16 @@ final class AppStore {
     /// 语音 / 通话没法用时的原因（弹窗提示，可一键打开系统设置）
     var voiceIssue: String?
     var voiceMode = false
-    var screenSharing = false
     var browserPrompt: String?
     /// 工具授权请求（等待用户点允许/拒绝）
     var approval: ApprovalRequest?
     /// 从“消息导航”跳转到某条消息
     var scrollTarget: UUID?
     var showModelPicker = false
+    var notice: String?
+    /// 被中断（出错 / 手动停止）的对话：可以点“继续”接着做
+    var interrupted: Set<UUID> = []
+    var sidebarTick = 0
     var pickerEffort = false
     /// 生成过程中继续发送的消息：排队，工具回合之间或回复结束后自动接上，不中断原任务
     struct Queued: Identifiable { let id = UUID(); let text: String; let attachments: [Attachment] }
@@ -234,7 +240,26 @@ final class AppStore {
 
     // MARK: 选择
 
-    var provider: Provider? { providers.first { $0.id == providerID } ?? providers.first }
+    /// 本地 / 云端：两边的对话记录分开，设置（服务商、助手、工具等）共用
+    var cloudMode = UserDefaults.standard.bool(forKey: "cloudMode")
+
+    func setCloudMode(_ on: Bool) {
+        guard on != cloudMode else { return }
+        let ud = UserDefaults.standard
+        ud.set("\(providerID?.uuidString ?? "")|\(model)", forKey: cloudMode ? "sel.cloud" : "sel.local")
+        cloudMode = on; ud.set(on, forKey: "cloudMode")
+        if let s = ud.string(forKey: on ? "sel.cloud" : "sel.local") {
+            let parts = s.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            if parts.count == 2, let id = UUID(uuidString: parts[0]) { providerID = id; model = parts[1] }
+        }
+        currentID = nil; errorText = nil; save()
+        if on, provider == nil { showCloudConnect = true }
+    }
+
+    var provider: Provider? {
+        let pool = providers.filter { $0.cloud == cloudMode }
+        return pool.first { $0.id == providerID } ?? pool.first
+    }
     var effectiveModel: String? {
         guard let p = provider else { return nil }
         return p.models.contains(model) ? model : (p.shownModels.first ?? p.models.first)
@@ -246,7 +271,7 @@ final class AppStore {
         providerID = p.id; model = m; localSelectedID = nil; save()
     }
 
-    var localModel: LocalModel? { localSelectedID.flatMap { id in localModels.first { $0.id == id } } }
+    var localModel: LocalModel? { cloudMode ? nil : localSelectedID.flatMap { id in localModels.first { $0.id == id } } }
     var activeModelName: String? { localModel?.name ?? effectiveModel }
 
     /// 当前模型的能力（本地模型不提供思考档位）
@@ -305,6 +330,7 @@ final class AppStore {
     }
 
     func open(_ id: UUID) {
+        if let c = conversations.first(where: { $0.id == id }), c.cloud != cloudMode { setCloudMode(c.cloud) }
         mutate(id) { $0.unread = false }
         currentID = id; errorText = nil; save()
     }
@@ -372,6 +398,7 @@ final class AppStore {
         }
         if current == nil {
             var c = Conversation()
+            c.cloud = cloudMode
             c.projectID = newProjectID; newProjectID = nil
             conversations.insert(c, at: 0)
             currentID = c.id
@@ -469,7 +496,7 @@ final class AppStore {
             return
         }
         errorText = nil
-        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "正在提交视频任务…")) }
+        mutate(id) { var m = ChatMessage(role: .assistant, text: ""); m.info = "§gen:video|\(Date().timeIntervalSince1970)"; $0.messages.append(m) }
         streamingIDs.insert(id); beginBG()
         searching = false
         tasks[id] = Task { [weak self] in
@@ -498,7 +525,7 @@ final class AppStore {
             return
         }
         errorText = nil
-        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+        mutate(id) { var m = ChatMessage(role: .assistant, text: ""); m.info = "§gen:image|\(Date().timeIntervalSince1970)"; $0.messages.append(m) }
         streamingIDs.insert(id); beginBG()
         searching = false
         tasks[id] = Task { [weak self] in
@@ -566,14 +593,18 @@ final class AppStore {
         let lparamsFinal = lparams
         let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens, reasoning: ModelCatalog.shared.effective(prefs.reasoning, remote, remoteModel))
         errorText = nil
-        let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
+        interrupted.remove(id)
+        let isCloud = conv.cloud
+        let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil && !isCloud
         if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }
         let activeAgent: BrowserAgent? = agentOn ? agent : nil
+        activeAgent?.convID = id
         let browserOpen = showBrowser
-        let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
+        let useToolsEarly = (toolsEnabled || showBrowser) && local == nil && !isCloud
         var basePrompt = (preset?.prompt ?? "")
         if let seat { basePrompt += collabIntro(conv, seat) } else { basePrompt += worldBookPrompt(conv.messages) }
         basePrompt += extraSystem(tools: useToolsEarly)
+        if isCloud { basePrompt = preset?.prompt ?? "" }   // 云端 Agent 有自己的人设和记忆，不叠加本地的系统提示
         if let pid = conv.projectID, let proj = prefs.projects.first(where: { $0.id == pid }), !proj.instructions.isEmpty {
             basePrompt += "\n\n[项目指令：\(proj.name)]\n" + proj.instructions
         }
@@ -589,7 +620,7 @@ final class AppStore {
         ctx.ops = AgentOps(store: self, chatID: id)
         let lastUser = conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = prefs.autoSearch && !useToolsEarly && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
-        let useTools = (toolsEnabled || showBrowser) && local == nil
+        let useTools = (toolsEnabled || showBrowser) && local == nil && !isCloud
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
         let smart = prefs.smartTools
@@ -640,6 +671,8 @@ final class AppStore {
             }
 
             var round = 0
+            var gpLive = gp
+            var retriedNoThink = false
             loop: while true {
                 guard let self else { return }
                 let schemas = router?.schemas() ?? []
@@ -683,7 +716,7 @@ final class AppStore {
                             cont.onTermination = { _ in t.cancel() }
                         }
                     } else {
-                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gp,
+                        stream = ChatAPI.stream(provider: remote!, model: remoteModel!, system: system, messages: payload, tools: schemas, params: gpLive,
                                                 usage: UsageTag(kind: "对话", convID: id, convTitle: convTitle))
                     }
                     for try await ev in stream {
@@ -693,6 +726,7 @@ final class AppStore {
                             if !gotFirst { gotFirst = true; Haptic.tick() }
                             buf.add(text: d, store: self, id)
                         case .reasoning(let r):
+                            if local == nil { ModelCatalog.shared.learnReasoning(remote, remoteModel ?? "") }
                             if self.prefs.reasoning == 1 { continue }   // 关闭思考：服务端仍返回时也不显示
                             if thinkStart == nil { thinkStart = Date(); if !gotFirst { gotFirst = true; Haptic.tick() } }
                             buf.add(reason: r, store: self, id)
@@ -712,6 +746,16 @@ final class AppStore {
                     }
                 } catch {
                     buf.flush(self, id)
+                    // 带思考参数被服务商拒绝：记下该模型不支持思考，去掉参数自动重试一次
+                    let msg = error.localizedDescription.lowercased()
+                    if !retriedNoThink, !gotFirst, local == nil, gpLive.reasoning != 0, !Task.isCancelled,
+                       msg.contains("http 400") || msg.contains("http 422"),
+                       msg.contains("reasoning") || msg.contains("thinking") || msg.contains("effort") {
+                        retriedNoThink = true
+                        ModelCatalog.shared.learnNoReasoning(remote, remoteModel ?? "")
+                        gpLive.reasoning = 0
+                        continue loop
+                    }
                     if !Task.isCancelled { self.errorText = error.localizedDescription }
                     break loop
                 }
@@ -754,12 +798,14 @@ final class AppStore {
                 self.mutate(id) { var m = ChatMessage(role: .assistant, text: ""); m.speaker = seat?.name ?? ""; $0.messages.append(m) }
                 round += 1
             }
+            if let me = self, Task.isCancelled || me.errorText != nil { me.interrupted.insert(id) }
             self?.finish(id)
         }
     }
 
     private func finish(_ id: UUID) {
         mutate(id) { c in
+            if let i = c.messages.indices.last, c.messages[i].info.hasPrefix("§gen:") { c.messages[i].info = "" }
             if let l = c.messages.last, l.role == .assistant, l.text.isEmpty, l.toolCalls.isEmpty, l.attachments.isEmpty { c.messages.removeLast() }
             c.updated = Date()
         }
@@ -801,7 +847,6 @@ final class AppStore {
         // 记忆：开了工具就走 recall_memory 工具按需读取；没开工具才直接带上
         if !tools, !prefs.memories.isEmpty { s += "\n\n[关于用户的记忆]\n" + prefs.memories.map { "- " + $0 }.joined(separator: "\n") }
         if voiceMode { s += "\n\n这是实时语音通话：请用简短、口语化的中文回答，一两句话为宜；不要使用 Markdown、列表、表格或代码块。" }
-        if screenSharing { s += "\n用户正在共享手机屏幕：随最新一条消息附上的图片就是他此刻的屏幕画面，请结合画面回答，并可以指引他下一步怎么操作。" }
         return s
     }
 

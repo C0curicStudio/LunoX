@@ -45,6 +45,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     @ObservationIgnored var lastTouched = Date()
     @ObservationIgnored var frames: [String: WKFrameInfo] = [:]
     @ObservationIgnored private let probe = FrameProbe()
+    @ObservationIgnored private let ptr = PtrProbe()
+    @ObservationIgnored private(set) var overlay: AgentOverlay?
 
     init(id: UUID = UUID(), url: URL? = nil, title: String = "", isPrivate: Bool = false, desktop: Bool = false, config: WKWebViewConfiguration? = nil) {
         self.id = id; self.url = url; self.title = title; self.isPrivate = isPrivate; self.desktop = desktop
@@ -69,6 +71,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         if let list = store?.blocker.list, store?.prefs.blockTrackers == true { cfg.userContentController.add(list) }
         if let sp = store.flatMap({ EnvSpoof.userScript(prefs: $0.prefs) }) { cfg.userContentController.addUserScript(sp) }
         probe.tab = self
+        ptr.tab = self
+        cfg.userContentController.add(ptr, contentWorld: .page, name: "lunoPtr")
         cfg.userContentController.add(probe, contentWorld: .page, name: "lunoFrame")
         cfg.userContentController.addUserScript(FrameProbe.script)
 
@@ -83,6 +87,8 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         w.scrollView.refreshControl = rc
         w.scrollView.contentInset.bottom = 88
         w.scrollView.verticalScrollIndicatorInsets.bottom = 88
+        let ov = AgentOverlay(frame: .zero)
+        w.addSubview(ov); overlay = ov
 
         observers = [
             w.observe(\.estimatedProgress) { [weak self] w, _ in let v = w.estimatedProgress; MainActor.assumeIsolated { if let s = self, abs(s.progress - v) > 0.02 || v >= 1 { s.progress = v } } },
@@ -121,7 +127,7 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
         observers.removeAll()
         w.navigationDelegate = nil; w.uiDelegate = nil
         w.removeFromSuperview()
-        webView = nil
+        webView = nil; overlay = nil
         isLoading = false; progress = 0
     }
 
@@ -199,6 +205,10 @@ final class BrowserTab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelega
     func snapshotImage(width: CGFloat = 900, grid: Bool = false) async -> UIImage? {
         guard let w = webView, w.bounds.width > 0 else { return nil }
         let cfg = WKSnapshotConfiguration(); cfg.snapshotWidth = NSNumber(value: Double(width))
+        // 后台运行的网页 alpha 很低，直接截图会发白发淡：截图时临时拉到不透明（在 App 界面后面，用户看不到）
+        let oldAlpha = w.alpha
+        if oldAlpha < 1 { w.alpha = 1; try? await Task.sleep(nanoseconds: 80_000_000) }
+        defer { if oldAlpha < 1 { w.alpha = oldAlpha } }
         guard let img = try? await w.takeSnapshot(configuration: cfg) else { return nil }
         guard grid else { return img }
         // 画坐标网格：每 100 个页面像素一条线并标出数字，模型按图上的位置就能算出 click_at 的坐标

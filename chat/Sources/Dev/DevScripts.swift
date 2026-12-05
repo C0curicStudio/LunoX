@@ -1,0 +1,415 @@
+import Foundation
+
+/// 在 claude-dev 服务器上用 python3 执行的脚本（通过 SSH 的 stdin 送过去，不落地、不放进命令行）。
+/// 记忆服务只绑 127.0.0.1，所以所有记忆请求都在服务器本机发出，Bearer 密钥由服务器自己读取，客户端不保存。
+enum DevScripts {
+    static let launcher = "python3 -c 'import sys;s=sys.stdin.read();h,p=s.split(\"\\n#PAYLOAD\\n\",1);exec(h)'"
+
+    static let source = #"""
+import json, os, re, shlex, subprocess, time, shutil, urllib.request, urllib.error
+
+P = json.loads(p)
+HOME = os.path.expanduser("~")
+
+def sh(cmd, inp=None, timeout=20):
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, input=inp, timeout=timeout)
+    return r.stdout.strip()
+
+def read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def backup(path):
+    if os.path.exists(path):
+        shutil.copy2(path, path + ".bak-" + time.strftime("%Y%m%d-%H%M%S"))
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    backup(path)
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    json.loads(text)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+def am_secret():
+    if os.environ.get("AGENTMEMORY_SECRET"):
+        return os.environ["AGENTMEMORY_SECRET"]
+    for path in (HOME + "/.agentmemory/secret", HOME + "/.agentmemory/.env"):
+        try:
+            t = open(path).read().strip()
+        except Exception:
+            continue
+        m = re.search(r"AGENTMEMORY_SECRET=(\S+)", t)
+        if m:
+            return m.group(1).strip("'\"")
+        if "=" not in t and t:
+            return t
+    return ""
+
+def am(method, path, body=None):
+    url = "http://127.0.0.1:" + str(P.get("port", 3111)) + path
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Content-Type", "application/json")
+    sec = am_secret()
+    if sec:
+        req.add_header("Authorization", "Bearer " + sec)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            raw = r.read().decode()
+            return r.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {"error": raw[:200]}
+    except Exception as e:
+        return 0, {"error": str(e)}
+
+op = P["op"]
+out = {}
+
+if op == "status":
+    settings = read_json(HOME + "/.claude/settings.json")
+    env = settings.get("env", {})
+    out["claude"] = {"base": env.get("ANTHROPIC_BASE_URL", ""), "model": env.get("ANTHROPIC_MODEL", ""),
+                     "api": bool(env.get("ANTHROPIC_AUTH_TOKEN")), "cleanup": settings.get("cleanupPeriodDays")}
+    out["mode"] = sh("cat ~/work/.agent_mode 2>/dev/null")
+    out["tmux"] = sh("tmux ls -F '#{session_name}' 2>/dev/null").split()
+    out["claudeVersion"] = sh("claude --version 2>&1 | head -1")
+    out["hermesVersion"] = sh("hermes --version 2>&1 | head -1")
+    out["files"] = {n: os.path.exists(HOME + "/work/" + n) for n in ("AGENTS.md", "PROGRESS.md")}
+    hit = sh("grep -rIl agentmemory ~/.claude/settings.json ~/.claude.json ~/.claude/plugins ~/.hermes/config.yaml ~/.hermes/plugins 2>/dev/null | head -20")
+    out["amClaude"] = any(("/.claude" in x) for x in hit.split("\n") if x)
+    out["amHermes"] = any(("/.hermes" in x) for x in hit.split("\n") if x)
+
+elif op == "claude_env":
+    path = HOME + "/.claude/settings.json"
+    settings = read_json(path)
+    env = settings.setdefault("env", {})
+    keys = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+            "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL"]
+    for k in keys:
+        env.pop(k, None)
+    if not P.get("clear"):
+        env["ANTHROPIC_BASE_URL"] = P["base"]
+        env["ANTHROPIC_AUTH_TOKEN"] = P["token"]
+        env["ANTHROPIC_MODEL"] = P["model"]
+        if P.get("allTiers"):
+            env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = P["model"]
+            env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = P["model"]
+            env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = P["model"]
+    if not env:
+        settings.pop("env", None)
+    write_json(path, settings)
+    out["ok"] = True
+
+elif op == "cleanup":
+    path = HOME + "/.claude/settings.json"
+    settings = read_json(path)
+    cur = settings.get("cleanupPeriodDays", 30)
+    new = int(P["days"])
+    if new < int(cur):
+        out["error"] = "不能改小：会让旧会话无法 resume（当前 %s 天）" % cur
+    else:
+        settings["cleanupPeriodDays"] = new
+        write_json(path, settings)
+        out["ok"] = True
+
+elif op == "hermes_set":
+    cfg = HOME + "/.hermes/config.yaml"
+    backup(cfg)
+    res = []
+    for k, v in (("model.provider", "custom"), ("model.base_url", P["base"]), ("model.default", P["model"])):
+        r = subprocess.run(["hermes", "config", "set", k, v], capture_output=True, text=True, timeout=30)
+        res.append(r.returncode)
+    envp = HOME + "/.hermes/.env"
+    backup(envp)
+    lines = []
+    try:
+        lines = open(envp).read().splitlines()
+    except Exception:
+        pass
+    lines = [l for l in lines if not l.startswith("OPENAI_API_KEY=")]
+    lines.append("OPENAI_API_KEY=" + P["token"])
+    os.makedirs(os.path.dirname(envp), exist_ok=True)
+    with open(envp, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(envp, 0o600)
+    out["codes"] = res
+    out["ok"] = all(c == 0 for c in res)
+
+elif op == "sessions":
+    base = HOME + "/.claude/projects"
+    items = []
+    for d in os.listdir(base) if os.path.isdir(base) else []:
+        dp = os.path.join(base, d)
+        for fn in os.listdir(dp) if os.path.isdir(dp) else []:
+            if fn.endswith(".jsonl"):
+                fp = os.path.join(dp, fn)
+                items.append((os.path.getmtime(fp), fp, d, fn[:-6]))
+    items.sort(reverse=True)
+    res = []
+    for mt, fp, d, sid in items[:int(P.get("limit", 30))]:
+        cwd, title = "", ""
+        try:
+            with open(fp) as f:
+                for i, line in enumerate(f):
+                    if i > 400:
+                        break
+                    try:
+                        o = json.loads(line)
+                    except Exception:
+                        continue
+                    if not cwd and o.get("cwd"):
+                        cwd = o["cwd"]
+                    if not title and o.get("type") == "user":
+                        c = (o.get("message") or {}).get("content")
+                        if isinstance(c, list):
+                            c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+                        if isinstance(c, str) and c.strip() and not c.startswith("<"):
+                            title = c.strip().replace("\n", " ")[:60]
+                    if cwd and title:
+                        break
+        except Exception:
+            pass
+        res.append({"id": sid, "cwd": cwd, "dir": d, "mtime": int(mt), "title": title})
+    out["sessions"] = res
+
+elif op == "tmux_start":
+    name, cmd, cwd = P["session"], P["cmd"], P.get("cwd") or (HOME + "/work")
+    os.makedirs(cwd, exist_ok=True)
+    exists = subprocess.run(["tmux", "has-session", "-t", name], capture_output=True).returncode == 0
+    if exists and P.get("restart"):
+        subprocess.run(["tmux", "respawn-pane", "-k", "-t", name, "-c", cwd, cmd], capture_output=True)
+    elif not exists:
+        subprocess.run(["tmux", "new-session", "-d", "-s", name, "-c", cwd, "-x", "110", "-y", "40", cmd], capture_output=True)
+    out["ok"] = subprocess.run(["tmux", "has-session", "-t", name], capture_output=True).returncode == 0
+    if P.get("mode"):
+        os.makedirs(HOME + "/work", exist_ok=True)
+        open(HOME + "/work/.agent_mode", "w").write(P["mode"])
+
+elif op == "capture":
+    r = subprocess.run(["tmux", "capture-pane", "-p", "-J", "-t", P["session"], "-S", "-" + str(P.get("lines", 120))],
+                       capture_output=True, text=True)
+    out["alive"] = r.returncode == 0
+    out["text"] = r.stdout.rstrip()
+
+elif op == "send":
+    if P.get("text"):
+        subprocess.run(["tmux", "send-keys", "-t", P["session"], "-l", "--", P["text"]], capture_output=True)
+        time.sleep(0.15)
+    for k in P.get("keys", []):
+        subprocess.run(["tmux", "send-keys", "-t", P["session"], k], capture_output=True)
+    out["ok"] = True
+
+elif op == "am_health":
+    code, body = am("GET", "/agentmemory/health")
+    out["code"], out["body"] = code, body
+    c2, b2 = am("GET", "/agentmemory/memories?count=true&latest=true&agentId=*")
+    out["counts"] = b2 if c2 == 200 else {}
+
+elif op == "am_list":
+    q = "/agentmemory/memories?latest=true&agentId=*&includeOrphans=true&limit=%d" % int(P.get("limit", 200))
+    if P.get("q"):
+        q += "&q=" + urllib.request.quote(P["q"])
+    if P.get("project"):
+        q += "&project=" + urllib.request.quote(P["project"])
+    code, body = am("GET", q)
+    mems = []
+    for m in body.get("memories", []) if code == 200 else []:
+        mems.append({"id": m.get("id"), "title": m.get("title", ""), "type": m.get("type", ""),
+                     "snippet": (m.get("content") or "")[:240], "project": m.get("project", ""),
+                     "agent": m.get("agentId", ""), "channel": (m.get("origin") or {}).get("channel", ""),
+                     "created": m.get("createdAt", ""), "forgetAfter": m.get("forgetAfter", "")})
+    out["code"], out["memories"], out["total"] = code, mems, body.get("total", len(mems)) if code == 200 else 0
+    if code != 200:
+        out["error"] = body.get("error", "HTTP %s" % code)
+
+elif op == "am_get":
+    code, body = am("GET", "/agentmemory/memories/" + P["id"])
+    m = body.get("memory", {}) if code == 200 else {}
+    out["code"], out["memory"] = code, m
+
+elif op == "am_remember":
+    body = {"content": P["content"], "type": P.get("type", "fact")}
+    for k in ("project", "agentId", "concepts", "files"):
+        if P.get(k):
+            body[k] = P[k]
+    if P.get("ttlDays"):
+        body["ttlDays"] = P["ttlDays"]
+    code, resp = am("POST", "/agentmemory/remember", body)
+    out["code"] = code
+    out["ok"] = code in (200, 201)
+    if not out["ok"]:
+        out["error"] = resp.get("error", "HTTP %s" % code)
+
+elif op == "am_permanent":
+    code, body = am("GET", "/agentmemory/memories/" + P["id"])
+    m = body.get("memory", {}) if code == 200 else {}
+    if not m:
+        out["ok"], out["error"] = False, "找不到这条记忆"
+    else:
+        b = {"content": m.get("content", ""), "type": m.get("type", "fact")}
+        for k in ("project", "concepts", "files", "agentId"):
+            if m.get(k):
+                b[k] = m[k]
+        c, resp = am("POST", "/agentmemory/remember", b)
+        out["ok"] = c in (200, 201)
+        if not out["ok"]:
+            out["error"] = resp.get("error", "HTTP %s" % c)
+
+elif op == "am_delete":
+    code, resp = am("DELETE", "/agentmemory/governance/memories", {"memoryIds": P["ids"], "reason": "client"})
+    out["code"], out["ok"] = code, code == 200
+    if code != 200:
+        out["error"] = resp.get("error", "HTTP %s" % code)
+
+elif op == "am_bulk":
+    code, resp = am("POST", "/agentmemory/governance/bulk-delete", {"project": P["project"], "dryRun": bool(P.get("dryRun"))})
+    out["code"], out["resp"] = code, resp
+
+elif op == "am_sweep":
+    code, resp = am("POST", "/agentmemory/auto-forget", {"dryRun": bool(P.get("dryRun"))})
+    out["code"], out["resp"] = code, resp
+
+elif op == "am_ttl_all":
+    code, body = am("GET", "/agentmemory/memories?latest=true&agentId=*&includeOrphans=true&limit=1000")
+    n = 0
+    for m in body.get("memories", []) if code == 200 else []:
+        if m.get("forgetAfter"):
+            continue
+        b = {"content": m.get("content", ""), "type": m.get("type", "fact"), "ttlDays": P["ttlDays"]}
+        for k in ("project", "concepts", "files"):
+            if m.get(k):
+                b[k] = m[k]
+        if m.get("agentId"):
+            b["agentId"] = m["agentId"]
+        c, _ = am("POST", "/agentmemory/remember", b)
+        if c in (200, 201):
+            n += 1
+    out["code"], out["updated"] = code, n
+
+elif op == "watch_install":
+    d = HOME + "/.luno"
+    os.makedirs(d, exist_ok=True)
+    with open(d + "/watch.py", "w") as f:
+        f.write(P["script"])
+    cfgp = d + "/watch.json"
+    with open(cfgp, "w") as f:
+        json.dump({"kind": P.get("kind", ""), "url": P.get("url", "")}, f)
+    os.chmod(cfgp, 0o600)
+    subprocess.run(["tmux", "kill-session", "-t", "lunowatch"], capture_output=True)
+    r = subprocess.run(["tmux", "new-session", "-d", "-s", "lunowatch", "python3 " + d + "/watch.py"], capture_output=True)
+    out["ok"] = r.returncode == 0
+    if not out["ok"]:
+        out["error"] = "启动 tmux 失败（服务器装了 tmux 吗）"
+
+elif op == "watch_stop":
+    subprocess.run(["tmux", "kill-session", "-t", "lunowatch"], capture_output=True)
+    out["ok"] = True
+
+elif op == "events":
+    fp = HOME + "/.luno/events.jsonl"
+    size = os.path.getsize(fp) if os.path.exists(fp) else 0
+    since = int(P.get("since", -1))
+    evs = []
+    if since >= 0 and size > since:
+        with open(fp, "rb") as f:
+            f.seek(since)
+            for line in f.read().decode(errors="ignore").splitlines():
+                try:
+                    evs.append(json.loads(line))
+                except Exception:
+                    pass
+    out["events"], out["offset"] = evs[-20:], size
+    out["running"] = subprocess.run(["tmux", "has-session", "-t", "lunowatch"], capture_output=True).returncode == 0
+
+print(json.dumps(out, ensure_ascii=False))
+"""#
+
+    /// 服务器上常驻的观察者：盯着 tmux 里的 cc / hermes，发现“完成 / 等待确认 / 额度用尽”就记录并（可选）推送。
+    /// 判断靠画面文字匹配，是经验规则，Claude Code / Hermes 改了提示语就要调整。
+    static let watcher = #"""
+import json, os, re, subprocess, time, urllib.parse, urllib.request
+
+H = os.path.expanduser("~")
+D = H + "/.luno"
+os.makedirs(D, exist_ok=True)
+SESS = ["cc", "hermes"]
+NAME = {"cc": "Claude Code", "hermes": "Hermes"}
+QUOTA = re.compile(r"(usage limit reached|5-hour limit reached|limit reached|hit your (usage )?limit|quota exceeded|insufficient_quota|credit balance is too low|rate limit exceeded)", re.I)
+PERM = re.compile(r"(do you want to (proceed|make this edit|create|run|allow)|\(y/n\)|\[y/n\]|allow this|approve this|permission to)", re.I)
+BUSY = re.compile(r"esc to interrupt", re.I)
+
+def cfg():
+    try:
+        return json.load(open(D + "/watch.json"))
+    except Exception:
+        return {}
+
+def push(title, msg):
+    c = cfg()
+    kind, url = c.get("kind", ""), c.get("url", "")
+    if not kind or not url:
+        return
+    try:
+        if kind == "ntfy":
+            req = urllib.request.Request(url, data=msg.encode(), method="POST")
+            req.add_header("Title", "LunoX")
+            urllib.request.urlopen(req, timeout=10)
+        elif kind == "bark":
+            u = url.rstrip("/") + "/" + urllib.parse.quote(title) + "/" + urllib.parse.quote(msg)
+            urllib.request.urlopen(u, timeout=10)
+        else:
+            req = urllib.request.Request(url, data=json.dumps({"title": title, "message": msg}).encode(), method="POST")
+            req.add_header("Content-Type", "application/json")
+            urllib.request.urlopen(req, timeout=10)
+    except Exception:
+        pass
+
+def emit(kind, sess, msg):
+    with open(D + "/events.jsonl", "a") as f:
+        f.write(json.dumps({"t": int(time.time()), "kind": kind, "session": sess, "msg": msg}, ensure_ascii=False) + "\n")
+    push(NAME.get(sess, sess), msg)
+
+def cap(s):
+    r = subprocess.run(["tmux", "capture-pane", "-p", "-J", "-t", s, "-S", "-40"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+st = {s: {"text": "", "changed": time.time(), "busy": False, "quota": False, "perm": False} for s in SESS}
+while True:
+    now = time.time()
+    for s in SESS:
+        text = cap(s)
+        if text is None:
+            continue
+        x = st[s]
+        if text != x["text"]:
+            x["text"], x["changed"] = text, now
+        tail = "\n".join(text.splitlines()[-30:])
+        stable = now - x["changed"]
+        q = bool(QUOTA.search(tail))
+        if q and not x["quota"]:
+            emit("quota", s, NAME[s] + " 额度用尽了")
+        x["quota"] = q
+        pm = bool(PERM.search(tail)) and stable >= 4
+        if pm and not x["perm"]:
+            emit("permission", s, NAME[s] + " 在等你确认")
+        x["perm"] = pm
+        busy = bool(BUSY.search(tail)) if s == "cc" else stable < 6
+        if busy:
+            x["busy"] = True
+        elif x["busy"] and stable >= (8 if s == "cc" else 25) and not q and not pm:
+            emit("done", s, NAME[s] + " 任务完成了")
+            x["busy"] = False
+    time.sleep(3)
+"""#
+}

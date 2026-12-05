@@ -57,6 +57,7 @@ extension AppStore {
     func startCollab(seats: [Seat], topic: String, rounds: Int, summary: Bool) {
         guard !isStreaming, seats.count >= 2 else { return }
         var c = Conversation()
+        c.cloud = cloudMode
         c.seats = seats; c.collabRounds = max(1, min(rounds, 6)); c.collabSummary = summary
         c.title = String(topic.prefix(24))
         c.messages.append(marker(seats.map(\.name).joined(separator: "、"), "§start"))
@@ -350,5 +351,18 @@ struct SeatPicker: View {
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("选择模型").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("取消") { dismiss() } } }
+    }
+}
+
+
+/// 云端 Agent 对话在聊天记录里的专属图标：云朵里一颗星
+struct CloudGlyph: View {
+    var pinned = false
+    var body: some View {
+        ZStack {
+            Image(systemName: "cloud").font(.system(size: 22, weight: .regular)).foregroundStyle(Theme.text)
+            Image(systemName: pinned ? "pin.fill" : "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent).offset(y: 1)
+        }
+        .frame(width: 30, height: 28)
     }
 }

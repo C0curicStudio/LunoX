@@ -48,6 +48,11 @@ struct Provider: Codable, Identifiable, Hashable {
     var group = ""
     /// 多 Key：开启后在多个 Key 之间轮换；关闭只用第一个
     var multiKey = true
+    /// 云端 Agent：对话和工具都在服务器上跑（如自建的 Hermes Agent），这里只负责对话和进度显示
+    var cloud = false
+    /// 云端 Linux 桌面（VNC / noVNC 地址）和密码
+    var desktopURL = ""
+    var desktopPass = ""
     /// 0 轮询  1 随机
     var keyStrategy = 0
     var disabledKeys: [String] = []
@@ -86,7 +91,7 @@ struct Provider: Codable, Identifiable, Hashable {
         case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID, videoModel
         case enabled, group, multiKey, keyStrategy, disabledKeys, useResponses, cacheKey, claudeCache, cacheLong, apiPath
         case balancePath, balanceField, imageMaxSide, proxyOn, proxyType, proxyHost, proxyPort, proxyUser, proxyPass
-        case customHeaders, customBody, priceIn, priceOut, modelType
+        case customHeaders, customBody, priceIn, priceOut, modelType, cloud, desktopURL, desktopPass
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -97,6 +102,7 @@ struct Provider: Codable, Identifiable, Hashable {
         creds = try? c.decodeIfPresent(OAuthCreds.self, forKey: .creds)
         hidden = c.get(.hidden, [])
         accountToken = c.get(.accountToken, ""); accountUserID = c.get(.accountUserID, ""); videoModel = c.get(.videoModel, "")
+        cloud = c.get(.cloud, false); desktopURL = c.get(.desktopURL, ""); desktopPass = c.get(.desktopPass, "")
         enabled = c.get(.enabled, true); group = c.get(.group, ""); multiKey = c.get(.multiKey, true); keyStrategy = c.get(.keyStrategy, 0)
         disabledKeys = c.get(.disabledKeys, []); useResponses = c.get(.useResponses, false); cacheKey = c.get(.cacheKey, false)
         claudeCache = c.get(.claudeCache, false); cacheLong = c.get(.cacheLong, false); apiPath = c.get(.apiPath, "")
@@ -237,14 +243,16 @@ struct Conversation: Codable, Identifiable, Hashable {
     var collabRounds = 2
     /// 结束时由最后一位参与者收尾总结
     var collabSummary = true
+    /// 云端 Agent 的对话（和本地对话分开列出）
+    var cloud = false
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary }
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary, cloud }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
         updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, []); projectID = try? c.decodeIfPresent(UUID.self, forKey: .projectID); unread = c.get(.unread, false)
-        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true)
+        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true); cloud = c.get(.cloud, false)
     }
 }
 

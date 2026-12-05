@@ -73,36 +73,6 @@ final class SpeechInput {
     }
 }
 
-/// 云端语音识别：录音 → /audio/transcriptions。
-@MainActor @Observable
-final class CloudRecorder: NSObject {
-    var isRecording = false
-    @ObservationIgnored private var recorder: AVAudioRecorder?
-    @ObservationIgnored private var url: URL { FileManager.default.temporaryDirectory.appendingPathComponent("asr.m4a") }
-
-    func start() async -> String? {
-        guard await AVAudioApplication.requestRecordPermission() else { return "未授权麦克风，请到 系统设置 里开启" }
-        do {
-            let s = AVAudioSession.sharedInstance()
-            try s.setCategory(.record, mode: .default)
-            try s.setActive(true)
-            let settings: [String: Any] = [AVFormatIDKey: Int(kAudioFormatMPEG4AAC), AVSampleRateKey: 16000,
-                                           AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue]
-            let r = try AVAudioRecorder(url: url, settings: settings)
-            r.record()
-            recorder = r
-            isRecording = true
-            return nil
-        } catch { return "无法开始录音：\(error.localizedDescription)" }
-    }
-
-    func stop() -> Data? {
-        recorder?.stop(); recorder = nil; isRecording = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        return try? Data(contentsOf: url)
-    }
-}
-
 /// 朗读回复（系统语音或云端 TTS）。
 @MainActor @Observable
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {

@@ -16,7 +16,7 @@ struct ComposerBar: View {
     @State private var showCamera = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var speech = SpeechInput()
-    @State private var recorder = CloudRecorder()
+    @State private var recorder = SampleRecorder()
     @State private var transcribing = false
     @State private var dictationBase = ""
     @State private var holding = false
@@ -31,7 +31,8 @@ struct ComposerBar: View {
     // MARK: 语音输入
 
     private func startDictation() {
-        if store.prefs.asrCloud {
+        ASRRouter.warmUp(store)
+        if ASRRouter.engine(store) != .system {
             Task { if let err = await recorder.start() { store.errorText = err; store.voiceIssue = err } }
         } else {
             dictationBase = text.isEmpty ? "" : text + " "
@@ -43,18 +44,14 @@ struct ComposerBar: View {
     }
 
     private func stopDictation(cancel: Bool = false) {
-        if store.prefs.asrCloud {
-            guard recorder.isRecording else { return }
-            let data = recorder.stop()
+        if recorder.isRecording {
+            let samples = recorder.stop()
             if cancel { return }
-            guard let data, let pid = store.prefs.asrProviderID, let p = store.providers.first(where: { $0.id == pid }) else {
-                store.errorText = "请先在 设置 › 朗读与语音 里选择识别服务商"; return
-            }
             transcribing = true
             Task {
                 do {
-                    let t = try await ChatAPI.transcribe(provider: p, model: store.prefs.asrModel, audio: data)
-                    text += (text.isEmpty ? "" : " ") + t
+                    let t = try await ASRRouter.transcribe(samples, store: store)
+                    if !t.isEmpty { text += (text.isEmpty ? "" : " ") + t }
                 } catch { store.errorText = "识别失败：\(error.localizedDescription)" }
                 transcribing = false
             }
@@ -87,7 +84,24 @@ struct ComposerBar: View {
 
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty }
 
+    private var slashItems: [SlashCommand] {
+        guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n"), !holding, !micOn else { return [] }
+        return Slash.match(String(text.dropFirst()))
+    }
+    private var slashEnv: SlashEnv { SlashEnv(export: { onExport() }, setText: { text = $0 }) }
+
+    private func runSlash(_ c: SlashCommand, arg: String = "") {
+        Haptic.select()
+        text = ""
+        c.run(store, arg, slashEnv)
+    }
+    private func pickSlash(_ c: SlashCommand) {
+        if c.arg != nil { text = "/" + c.name + " "; focused = true } else { runSlash(c) }
+    }
+
     private func send() {
+        if let (c, a) = Slash.parse(text) { runSlash(c, arg: a); return }
+        if text.hasPrefix("/"), !text.contains(" "), let c = slashItems.first, text.count > 1 { pickSlash(c); return }
         Haptic.confirm()
         speech.stop()
         var t = text
@@ -101,7 +115,11 @@ struct ComposerBar: View {
     }
 
     var body: some View {
-        inputCard
+        VStack(spacing: 8) {
+            if !slashItems.isEmpty { SlashPanel(items: slashItems, pick: pickSlash) }
+            inputCard
+        }
+            .animation(.snappy(duration: 0.2), value: slashItems.map(\.name))
             .onChange(of: store.voiceTick) { _, _ in if !micOn { toggleMic() } }
             .onChange(of: store.draftText) { _, v in
                 guard let v else { return }
@@ -220,7 +238,7 @@ struct ComposerBar: View {
                         Text(text).font(.system(size: 16)).foregroundStyle(Theme.secondary).lineLimit(3)
                     }
                     HStack(spacing: 10) {
-                        WaveBars(level: speech.level, color: holdCancel ? .red : Theme.accent).frame(height: 26)
+                        WaveBars(level: max(speech.level, recorder.level), color: holdCancel ? .red : Theme.accent).frame(height: 26)
                         Text(holdCancel ? "松开取消" : "正在听…松开完成，上滑取消")
                             .font(.system(size: 13, weight: .medium)).foregroundStyle(holdCancel ? Color.red : Theme.accent)
                     }

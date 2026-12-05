@@ -28,17 +28,21 @@ final class BrowserAgent {
 
     /// 确保浏览器已显示并有一个当前标签页。
     private func prepare() async -> BrowserTab {
-        let t = browser.current ?? browser.newTab(url: nil)
+        let t = browser.focus(chat: convID, create: true) ?? browser.newTab(url: nil)
         t.ensureWebView()
         if store?.showBrowser != true { browser.parkOffscreen() }   // 页面在后台实时运行，左滑即可查看
         return t
     }
 
+    /// 这个聊天自己的网页（没有就是 nil，不会碰到别的聊天的页面）
+    private var chatTab: BrowserTab? { convID == nil ? browser.current : browser.tab(for: convID) }
+    var convID: UUID?
+
     private func inject(_ tab: BrowserTab) async -> Bool {
         guard tab.url != nil else { return false }
         if (await tab.js("typeof window.__lunoAgent")) as? String != "object" {
             _ = await tab.js(Self.script)
-            _ = await tab.js("window.__lunoAgent && (window.__lunoAgent.useBanner = false)")
+            _ = await tab.js("window.__lunoAgent && (window.__lunoAgent.useBanner = false, window.__lunoAgent.native = true)")
         }
         return (await tab.js("typeof window.__lunoAgent")) as? String == "object"
     }
@@ -48,6 +52,7 @@ final class BrowserAgent {
         await tab.waitForLoad()
         guard await inject(tab) else { return ("当前没有打开的网页，请先用 browser 工具的 open 打开一个地址。", true) }
         _ = await tab.js("window.__lunoAgent.setActive(true)")
+        tab.overlay?.setActive(true)
         let r = await tab.jsAwait("window.__lunoAgent.\(expr)")
         if waitAfter {
             try? await Task.sleep(nanoseconds: 350_000_000)
@@ -68,19 +73,22 @@ final class BrowserAgent {
     }
 
     func contextBlock() async -> String {
-        guard let tab = browser.current, tab.url != nil else { return "\n\n[内置浏览器] 目前没有打开网页。需要时可以用 browser 工具的 open 打开。" }
+        guard let tab = chatTab, tab.url != nil else { return "\n\n[内置浏览器] 目前没有打开网页。需要时可以用 browser 工具的 open 打开。" }
         var s = "\n\n[内置浏览器] 用户正在看：\(tab.title)（\(tab.url?.absoluteString ?? "")）。"
         if await inject(tab), let t = await tab.js("window.__lunoAgent.text(2500)") as? String, !t.isEmpty { s += "\n页面开头的文字：\n" + t }
         return s
     }
 
-    func finishActive() async { _ = await browser.current?.js("window.__lunoAgent&&window.__lunoAgent.setActive(false)") }
+    func finishActive() async {
+        chatTab?.overlay?.setActive(false)
+        _ = await chatTab?.js("window.__lunoAgent&&window.__lunoAgent.setActive(false)")
+    }
 
     func takePendingImage() -> Data? { defer { pendingImage = nil }; return pendingImage }
     func takeMeta() -> AgentPageMeta? { defer { meta = nil }; return meta }
 
     private func captureMeta(_ act: String) async {
-        guard let t = browser.current, let u = t.url else { return }
+        guard let t = chatTab, let u = t.url else { return }
         var thumb: String?
         if ["open", "new_tab", "click", "screenshot", "back", "forward", "reload", "press", "type"].contains(act),
            let img = await t.snapshotImage(width: 260), let d = img.jpegData(compressionQuality: 0.6) {
@@ -138,7 +146,7 @@ final class BrowserAgent {
         case "open": return await open((a["url"] as? String) ?? "")
         case "new_tab":
             _ = await prepare()
-            let t = browser.newTab(url: nil)
+            let t = browser.newTab(url: nil, chat: convID)
             if let u = URLResolver.resolve((a["url"] as? String) ?? "", engine: browser.engine) { t.load(u) }
             try? await Task.sleep(nanoseconds: 400_000_000)
             await t.waitForLoad(timeout: 15)
@@ -184,7 +192,7 @@ final class BrowserAgent {
             let i = intArg(a, "tab_id")
             guard browser.tabs.indices.contains(i) else { return ("没有这个标签页", true) }
             let t = browser.tabs[i]
-            if act == "switch_tab" { browser.select(t); return ("已切换到：\(t.title)", false) }
+            if act == "switch_tab" { browser.select(t, bind: false); if let c = convID { browser.bind(c, t) }; return ("已切换到：\(t.title)", false) }
             browser.close(t); return ("已关闭", false)
         default: return ("未知操作：\(act)", true)
         }

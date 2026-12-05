@@ -28,16 +28,53 @@ enum ChatAPI {
     private static let rotation = NSLock()
     nonisolated(unsafe) private static var rotateIndex = 0
 
+    /// 额度用完 / 被拒的 Key：到期时间之前不再使用（顺序模式会自动换下一个）
+    nonisolated(unsafe) private static var spent: [String: Date] = [:]
+    nonisolated(unsafe) private static var lastKey: [UUID: String] = [:]
+
+    static func exhaustedUntil(_ k: String) -> Date? {
+        rotation.lock(); defer { rotation.unlock() }
+        if let d = spent[k], d > Date() { return d }
+        return nil
+    }
+    static func clearExhausted(_ k: String? = nil) {
+        rotation.lock(); defer { rotation.unlock() }
+        if let k { spent[k] = nil } else { spent = [:] }
+    }
+
+    /// 取下一个 Key。策略 0：顺序——一个用完（额度耗尽 / 失效）再用下一个；1 随机；2 轮询。
     static func nextKey(_ p: Provider) -> String {
         if p.isOAuth { return p.creds?.accessToken ?? "" }
         var ks = p.keys.filter { !p.disabledKeys.contains($0) }
         if ks.isEmpty { ks = p.keys }
         guard !ks.isEmpty else { return "" }
         if !p.multiKey { return ks[0] }
-        if p.keyStrategy == 1 { return ks.randomElement() ?? ks[0] }
         rotation.lock(); defer { rotation.unlock() }
-        rotateIndex += 1
-        return ks[rotateIndex % ks.count]
+        let now = Date()
+        let live = ks.filter { (spent[$0] ?? .distantPast) <= now }
+        let pool = live.isEmpty ? [ks.min { (spent[$0] ?? .distantPast) < (spent[$1] ?? .distantPast) } ?? ks[0]] : live
+        let k: String
+        switch p.keyStrategy {
+        case 1: k = pool.randomElement() ?? pool[0]
+        case 2: rotateIndex += 1; k = pool[rotateIndex % pool.count]
+        default: k = pool[0]
+        }
+        lastKey[p.id] = k
+        return k
+    }
+
+    /// 请求失败后判断是不是“这个 Key 用不了了”，是就记下来（返回 true 表示可以换 Key 重试）。
+    static func markIfSpent(_ p: Provider, _ error: Error) -> Bool {
+        guard p.multiKey, !p.isOAuth, p.keys.count > 1 else { return false }
+        let m = error.localizedDescription.lowercased()
+        let quota = ["insufficient", "quota", "balance", "billing", "arrear", "exceeded your", "余额", "额度", "欠费", "充值", "no available", "credit"].contains { m.contains($0) }
+        let auth = m.contains("http 401") || m.contains("http 402") || m.contains("http 403")
+        let limited = m.contains("http 429")
+        guard quota || auth || limited else { return false }
+        rotation.lock(); defer { rotation.unlock() }
+        guard let k = lastKey[p.id] else { return false }
+        spent[k] = Date().addingTimeInterval(quota || auth ? 6 * 3600 : 90)
+        return true
     }
 
     // MARK: 按服务商定制：网络代理 / 自定义请求 / 接口路径 / 图片预算
@@ -45,6 +82,16 @@ enum ChatAPI {
     nonisolated(unsafe) private static var sessions: [String: URLSession] = [:]
 
     static func session(_ p: Provider) -> URLSession {
+        // 指向 tailnet 的地址（100.x / *.ts.net / MagicDNS 短名）自动走内置 Tailscale 的本机 SOCKS5
+        if Tailscale.socksPort > 0, let h = URL(string: p.baseURL)?.host, Tailscale.routes(host: h) {
+            let port = Tailscale.socksPort
+            rotation.lock(); defer { rotation.unlock() }
+            let k = "ts|\(port)"
+            if let s = sessions[k] { return s }
+            let c = URLSessionConfiguration.default
+            c.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port]
+            let s = URLSession(configuration: c); sessions[k] = s; return s
+        }
         guard p.proxyOn, !p.proxyHost.isEmpty, let port = Int(p.proxyPort.trimmingCharacters(in: .whitespaces)) else { return .shared }
         let k = "\(p.proxyType)|\(p.proxyHost)|\(port)|\(p.proxyUser)"
         rotation.lock(); defer { rotation.unlock() }
@@ -152,16 +199,25 @@ enum ChatAPI {
         AsyncThrowingStream { cont in
             let work = ReqCtx.$conv.withValue(tag.convID) { ReqCtx.$maxSide.withValue(provider.imageMaxSide) { Task {
                 let meter = UsageMeter(provider: provider, model: model, tag: tag, system: system, messages: messages)
-                do {
-                    for try await ev in rawStream(provider: provider, model: model, system: system, messages: messages, tools: tools, params: params) {
-                        meter.see(ev)
-                        cont.yield(ev)
+                var attempt = 0
+                while true {
+                    var emitted = false
+                    do {
+                        for try await ev in rawStream(provider: provider, model: model, system: system, messages: messages, tools: tools, params: params) {
+                            emitted = true
+                            meter.see(ev)
+                            cont.yield(ev)
+                        }
+                        meter.finish(error: nil, cancelled: Task.isCancelled)
+                        cont.finish()
+                    } catch {
+                        // 这个 Key 额度用完 / 被拒，还没输出任何内容：自动换下一个 Key 重试
+                        attempt += 1
+                        if !emitted, !Task.isCancelled, attempt < min(provider.keys.count, 6), markIfSpent(provider, error) { continue }
+                        meter.finish(error: error, cancelled: Task.isCancelled || UsageProbe.isCancel(error))
+                        cont.finish(throwing: error)
                     }
-                    meter.finish(error: nil, cancelled: Task.isCancelled)
-                    cont.finish()
-                } catch {
-                    meter.finish(error: error, cancelled: Task.isCancelled || UsageProbe.isCancel(error))
-                    cont.finish(throwing: error)
+                    break
                 }
             } } }
             cont.onTermination = { _ in work.cancel() }
@@ -226,6 +282,7 @@ enum ChatAPI {
         let key = nextKey(p)
         if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         p.oauthHeaders.forEach { req.setValue($1, forHTTPHeaderField: $0) }
+        if p.cloud, let c = ReqCtx.conv { req.setValue(c.uuidString, forHTTPHeaderField: "X-Hermes-Session-Id") }   // 让服务器端会话和这个对话一一对应
 
         var msgs: [[String: Any]] = []
         if let s = system, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -269,6 +326,12 @@ enum ChatAPI {
             guard let obj = json(Substring(line)) else { continue }
             if let u = obj["usage"] as? [String: Any], let i = u["prompt_tokens"] as? Int, let o = u["completion_tokens"] as? Int {
                 cont.yield(.usage(input: i, output: o))
+            }
+            // 云端 Agent 的工具进度事件（Hermes 的 hermes.tool.progress）：显示在思考里，不在本地执行
+            if p.cloud, obj["choices"] == nil, let tool = obj["tool"] as? String {
+                let tag = (obj["emoji"] as? String) ?? "🔧"
+                cont.yield(.reasoning("\(tag) \(tool) \((obj["label"] as? String) ?? "")\n"))
+                continue
             }
             guard let choices = obj["choices"] as? [[String: Any]], let delta = choices.first?["delta"] as? [String: Any] else { continue }
             if let s = delta["content"] as? String, !s.isEmpty { cont.yield(.text(s)) }
@@ -556,6 +619,8 @@ enum ChatAPI {
             }
             guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw APIError(message: "返回格式无法识别") }
             let rows = ((obj["models"] ?? obj["data"]) as? [[String: Any]]) ?? []
+            let meta = ModelCatalog.parse(p.kind, rows), prov = p0
+            Task { @MainActor in ModelCatalog.shared.ingest(prov, meta) }
             return rows.compactMap { r -> String? in
                 if let v = (r["visibility"] as? String)?.lowercased(), v == "hide" || v == "hidden" { return nil }
                 return (r["slug"] as? String) ?? (r["id"] as? String)
@@ -578,7 +643,7 @@ enum ChatAPI {
             req.setValue(nextKey(p), forHTTPHeaderField: "x-goog-api-key")
         }
         req.timeoutInterval = 30
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let (data, resp) = try await session(p).data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw APIError(message: "HTTP \(http.statusCode)：\(errorMessage(data) ?? "获取失败")")
         }
@@ -653,11 +718,11 @@ enum ChatAPI {
         return data
     }
 
-    static func transcribe(provider p: Provider, model: String, audio: Data) async throws -> String {
-        try await UsageProbe.timed(p, model: model, kind: "语音识别") { try await transcribeRaw(provider: p, model: model, audio: audio) }
+    static func transcribe(provider p: Provider, model: String, audio: Data, file: String = "audio.m4a", mime: String = "audio/m4a") async throws -> String {
+        try await UsageProbe.timed(p, model: model, kind: "语音识别") { try await transcribeRaw(provider: p, model: model, audio: audio, file: file, mime: mime) }
     }
 
-    private static func transcribeRaw(provider p: Provider, model: String, audio: Data) async throws -> String {
+    private static func transcribeRaw(provider p: Provider, model: String, audio: Data, file: String, mime: String) async throws -> String {
         guard let url = endpoint(p.baseURL, "/audio/transcriptions") else { throw APIError(message: "服务商地址无效") }
         let boundary = "luno-\(UUID().uuidString)"
         var req = URLRequest(url: url)
@@ -667,7 +732,7 @@ enum ChatAPI {
         var body = Data()
         func field(_ n: String, _ v: String) { body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(n)\"\r\n\r\n\(v)\r\n".utf8)) }
         field("model", model)
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.m4a\"\r\nContent-Type: audio/m4a\r\n\r\n".utf8))
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(file)\"\r\nContent-Type: \(mime)\r\n\r\n".utf8))
         body.append(audio)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         req.httpBody = body

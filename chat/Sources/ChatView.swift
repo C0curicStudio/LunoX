@@ -41,6 +41,9 @@ struct ChatView: View {
             if store.showVoiceCall { startCall() }
         }
         .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet().popup() }
+        .sheet(isPresented: $store.showCloudConnect) { CloudConnectView(editing: nil).popup() }
+        .fullScreenCover(isPresented: $store.showDesktop) { DesktopView() }
+        .sheet(isPresented: $store.showDev) { DevServerView(standalone: true).popup() }
         .sheet(isPresented: $store.showTools) { ToolsSheet().popup() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet().popup() }
         .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c).popup() } }
@@ -64,7 +67,9 @@ struct ChatView: View {
 
     private var emptyState: some View {
         VStack(spacing: 22) {
-            if store.providers.isEmpty && store.localModels.isEmpty {
+            if store.cloudMode && store.provider == nil {
+                CloudConnectPrompt()
+            } else if store.providers.isEmpty && store.localModels.isEmpty {
                 Text("还没有模型").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text)
                 Button("添加服务商或本地模型") { store.showSettings = true }
                     .buttonStyle(.borderedProminent)
@@ -106,6 +111,16 @@ struct ChatView: View {
                     Image(systemName: "map").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
                 }.buttonStyle(PressStyle()).transition(.scale.combined(with: .opacity))
             }
+            if store.cloudMode {
+                Button { Haptic.tap(); store.showDev = true } label: {
+                    Image(systemName: "terminal").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
+                }.buttonStyle(PressStyle())
+            }
+            if store.cloudMode, store.provider?.desktopURL.isEmpty == false {
+                Button { Haptic.tap(); store.showDesktop = true } label: {
+                    Image(systemName: "display").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
+                }.buttonStyle(PressStyle())
+            }
             Button { Haptic.tap(); withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = true } } label: {
                 Image(systemName: "safari").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
             }.buttonStyle(PressStyle())
@@ -144,8 +159,8 @@ struct ChatView: View {
             if let err = store.errorText {
                 HStack(spacing: 10) {
                     Text(err).font(.footnote).foregroundStyle(.red).lineLimit(3)
-                    if !store.isStreaming, !(store.current?.messages.isEmpty ?? true) {
-                        Button("重试") { Haptic.confirm(); store.errorText = nil; store.regenerate() }
+                    if store.canContinue {
+                        Button("继续") { store.continueTask() }
                             .font(.footnote.weight(.semibold)).buttonStyle(.plain).foregroundStyle(Theme.accent)
                     }
                 }
@@ -153,6 +168,23 @@ struct ChatView: View {
                 .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .onTapGesture { store.errorText = nil }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if store.canContinue, store.errorText == nil, !inCall {
+                Button { store.continueTask() } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "play.fill").font(.system(size: 11))
+                        Text("任务已中断 · 继续").font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.text).padding(.horizontal, 14).frame(height: 34).glass(Capsule())
+                }.buttonStyle(PressStyle(scale: 0.96)).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let n = store.notice {
+                Text(n).font(.footnote).foregroundStyle(Theme.text)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .onTapGesture { store.notice = nil }
+                    .task(id: n) { try? await Task.sleep(nanoseconds: 3_500_000_000); if store.notice == n { store.notice = nil } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let plan = store.current?.plan, !plan.isEmpty, !inCall {
                 PlanCard(items: plan).transition(.move(edge: .bottom).combined(with: .opacity))
@@ -172,6 +204,9 @@ struct ChatView: View {
                 .padding(.top, -26).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
         }
         .animation(.snappy(duration: 0.3), value: store.errorText)
+        .animation(.snappy(duration: 0.3), value: store.notice)
+        .animation(.snappy(duration: 0.3), value: store.canContinue)
+        .onChange(of: store.sidebarTick) { _, _ in openSidebar() }
         .animation(.snappy(duration: 0.3), value: store.approval?.id)
         .animation(.spring(response: 0.45, dampingFraction: 0.86), value: inCall)
         .animation(.snappy, value: store.current?.plan)

@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var open = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var drag: CGFloat = 0
     /// 本次手势的方向：0 未定 1 横向 2 竖向（竖向滚动时侧边栏和浏览器手势都不响应）
     @State private var axis = 0
@@ -121,6 +122,21 @@ struct RootView: View {
         .overlay {
             if showSplash { SplashView().transition(.opacity).zIndex(10) }
         }
+        .task(id: store.currentID) { store.browserStore?.chatContext = store.currentID }
+        .onChange(of: store.showBrowser) { _, on in
+            guard on else { return }
+            store.browserStore?.chatContext = store.currentID
+            store.browserStore?.focus(chat: store.currentID, create: true)
+        }
+        .task(id: store.provider?.id) { await ModelCatalog.shared.autoSync(store.provider) }
+        .task { LocalASR.shared.restore(); Tailscale.shared.resume() }
+        .task(id: scenePhase) { if scenePhase == .active { await DevServer.shared.pollEvents() } }
+        .alert("Claude Code 额度用尽", isPresented: Binding(get: { DevServer.shared.showQuota }, set: { DevServer.shared.showQuota = $0 })) {
+            Button("切换到 API 模型") { Task { let ok = await DevServer.shared.handleQuota(.ccAPI, providers: store.providers); if !ok { store.showDev = true } } }
+            Button("切换到 Hermes") { Task { let ok = await DevServer.shared.handleQuota(.hermes, providers: store.providers); if !ok { store.showDev = true } } }
+            Button("稍后", role: .cancel) {}
+        } message: { Text(DevServer.shared.quotaNote ?? "选一个继续：会自动接着当前会话，Hermes 则按 PROGRESS.md 交接。") }
+        .onChange(of: scenePhase) { _, ph in if ph == .active { Tailscale.shared.resume() } }
         .task {
             try? await Task.sleep(nanoseconds: 700_000_000)
             withAnimation(.easeOut(duration: 0.35)) { showSplash = false }

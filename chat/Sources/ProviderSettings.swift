@@ -137,6 +137,8 @@ struct ProviderEditView: View {
                 TextField("其他", text: $draft.group).multilineTextAlignment(.trailing).foregroundStyle(Theme.secondary)
             }
             Toggle("是否启用", isOn: $draft.enabled)
+            Toggle("云端 Agent", isOn: $draft.cloud)
+            if draft.cloud { Text("连接自己服务器上的 Agent（如 Hermes Agent 的 API Server，地址形如 http://主机:8642/v1）。对话和工具都在云端执行，这里显示进度；设置共用，聊天记录与本地分开。").font(.footnote).foregroundStyle(Theme.secondary) }
             Toggle("多Key模式", isOn: $draft.multiKey)
             if draft.multiKey {
                 NavigationLink { KeyManageView(draft: $draft) } label: {
@@ -222,7 +224,7 @@ struct KeyManageView: View {
                 row("正常", "\(keys.filter { status[$0] == 1 }.count)")
                 row("错误", "\(keys.filter { status[$0] == 2 }.count)")
                 Picker("负载均衡策略", selection: $draft.keyStrategy) {
-                    Text("轮询").tag(0); Text("随机").tag(1)
+                    Text("顺序（用完再换下一个）").tag(0); Text("随机").tag(1); Text("轮询").tag(2)
                 }
             }
             .listRowBackground(Theme.surface)
@@ -234,6 +236,7 @@ struct KeyManageView: View {
                     HStack(spacing: 10) {
                         Circle().fill(color(status[k])).frame(width: 9, height: 9)
                         Text(masked(k)).font(.system(size: 15, design: .monospaced)).foregroundStyle(draft.disabledKeys.contains(k) ? Theme.secondary : Theme.text)
+                        if ChatAPI.exhaustedUntil(k) != nil { Text("已用完").font(.system(size: 11)).foregroundStyle(.orange) }
                         Spacer()
                         Toggle("", isOn: Binding(
                             get: { !draft.disabledKeys.contains(k) },
@@ -245,9 +248,10 @@ struct KeyManageView: View {
                     .swipeActions {
                         Button(role: .destructive) { remove(k) } label: { Label("删除", systemImage: "trash") }
                         Button { Task { await test(k) } } label: { Label("检测", systemImage: "waveform.path.ecg") }.tint(.green)
+                        Button { ChatAPI.clearExhausted(k); status[k] = nil } label: { Label("恢复", systemImage: "arrow.counterclockwise") }.tint(.orange)
                     }
                 }
-            } footer: { Text("左滑可检测或删除；关掉开关的 Key 不会被使用。") }
+            } footer: { Text("按顺序使用：第一个用完（额度耗尽或失效）才会换下一个，换的时候会自动重试。左滑可检测、恢复或删除；关掉开关的 Key 不会被使用。") }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("多Key管理").navigationBarTitleDisplayMode(.inline)

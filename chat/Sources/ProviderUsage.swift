@@ -182,7 +182,7 @@ enum ProviderQuota {
     static func money(_ v: Double, _ cur: String) -> String {
         let table: [String: String] = ["CNY": "¥", "RMB": "¥", "USD": "$", "EUR": "€"]
         let sym = table[cur.uppercased()] ?? (cur.isEmpty ? "" : cur + " ")
-        return sym + String(format: "%.2f", v)
+        return sym + String(format: v > 0 && v < 0.01 ? "%.4f" : "%.2f", v)
     }
 
     static func after(_ s: Double) -> String {
@@ -523,10 +523,8 @@ enum ProviderQuota {
             if let s = sub, let b = openAIBilling(s, usage: use) { o = b }
         }
         if pr.id == "newapi" {
-            var per = 500_000.0
-            if let st = try? await get(root + "/api/status", key: "", timeout: 6),
-               let q = num((st["data"] as? [String: Any])?["quota_per_unit"]), q > 0 { per = q }
-            if let t = try? await get(root + pr.path, key: key, timeout: 8), let d = t["data"] as? [String: Any] { o = newAPI(d, per: per) }
+            let (per, disp) = await siteStatus(root)
+            if let t = try? await get(root + pr.path, key: key, timeout: 8), let d = t["data"] as? [String: Any] { o = newAPI(d, per: per, disp: disp) }
         }
         o.source = pr.path
         return o
@@ -694,21 +692,43 @@ enum ProviderQuota {
         for root in roots {
             guard let o = try? await get(root + "/api/user/self", key: "", headers: hs, timeout: 10),
                   let d = o["data"] as? [String: Any], let quota = num(d["quota"]) else { continue }
-            var per = 500_000.0
-            if let st = try? await get(root + "/api/status", key: "", timeout: 6),
-               let q = num((st["data"] as? [String: Any])?["quota_per_unit"]), q > 0 { per = q }
-            var rows = [QuotaRow(label: "账户余额", value: money(quota / per, "USD"), note: "剩余额度 \(units(quota))")]
-            if let u = num(d["used_quota"]) { rows.append(QuotaRow(label: "账户累计已用", value: money(u / per, "USD"))) }
+            let (per, disp) = await siteStatus(root)
+            var rows = [QuotaRow(label: "账户余额", value: disp.fmt(quota, per: per), note: "剩余额度 \(units(quota))")]
+            if let u = num(d["used_quota"]) { rows.append(QuotaRow(label: "账户累计已用", value: disp.fmt(u, per: per))) }
             return rows
         }
         return [QuotaRow(label: "账户余额", value: "查询失败", note: "请检查系统访问令牌和用户 ID")]
     }
 
+    /// 站点自己设置的显示币种（美元 / 人民币 / 自定义 / 只显示额度）：按站点说的来，不自己换算。
+    private struct Disp {
+        var cur = "USD"; var mul = 1.0; var tokens = false
+        func fmt(_ units: Double, per: Double) -> String {
+            tokens ? ProviderQuota.unitsText(units) : ProviderQuota.money(units / per * mul, cur)
+        }
+    }
+
+    private static func siteStatus(_ root: String) async -> (per: Double, disp: Disp) {
+        var per = 500_000.0, disp = Disp()
+        if let st = try? await get(root + "/api/status", key: "", timeout: 6), let d = st["data"] as? [String: Any] {
+            if let q = num(d["quota_per_unit"]), q > 0 { per = q }
+            switch (d["quota_display_type"] as? String)?.uppercased() ?? "" {
+            case "CNY": disp = Disp(cur: "CNY", mul: num(d["usd_exchange_rate"]) ?? 1)
+            case "CUSTOM": disp = Disp(cur: (d["custom_currency_symbol"] as? String) ?? "", mul: num(d["custom_currency_exchange_rate"]) ?? 1)
+            case "TOKENS": disp.tokens = true
+            default: if (d["display_in_currency"] as? Bool) == false { disp.tokens = true }
+            }
+        }
+        return (per, disp)
+    }
+
+    static func unitsText(_ v: Double) -> String { units(v) + " 额度" }
+
     private static func units(_ v: Double) -> String {
         abs(v) >= 10_000 ? String(format: "%.1f 万", v / 10_000) : String(Int(v.rounded()))
     }
 
-    private static func newAPI(_ d: [String: Any], per: Double = 500_000) -> Out {
+    private static func newAPI(_ d: [String: Any], per: Double = 500_000, disp: Disp = Disp()) -> Out {
         var r = Out(vendor: "中转站（New API）", source: "/api/usage/token")
         let granted = num(d["total_granted"]), used = num(d["total_used"]), avail = num(d["total_available"])
         let unlimited = (d["unlimited_quota"] as? Bool) == true || ((granted ?? 0) < 0)
@@ -716,13 +736,13 @@ enum ProviderQuota {
             // 无限额的 Key 花的是账户余额，只靠 Key 查不到账户里还剩多少
             r.rows.append(QuotaRow(label: "账户余额", value: "需要访问令牌",
                                    note: "这个 Key 没有限额，花的是账户余额。在服务商设置 → 获取账户余额里填系统访问令牌和用户 ID 才能看到。"))
-            if let u = used { r.rows.append(QuotaRow(label: "这个 Key 累计已用", value: money(u / per, "USD"))) }
+            if let u = used { r.rows.append(QuotaRow(label: "这个 Key 累计已用", value: disp.fmt(u, per: per))) }
         } else if let a = avail {
             var frac: Double? = nil
             if let g = granted, g > 0, let u = used { frac = min(1, max(0, u / g)) }
-            r.rows.append(QuotaRow(label: "剩余余额", value: money(max(0, a / per), "USD"), fraction: frac, note: "剩余额度 \(units(a))"))
-            if let u = used { r.rows.append(QuotaRow(label: "已用", value: money(u / per, "USD"))) }
-            if let g = granted { r.rows.append(QuotaRow(label: "Key 总限额", value: money(g / per, "USD"))) }
+            r.rows.append(QuotaRow(label: "剩余余额", value: disp.fmt(max(0, a), per: per), fraction: frac, note: "剩余额度 \(units(a))"))
+            if let u = used { r.rows.append(QuotaRow(label: "已用", value: disp.fmt(u, per: per))) }
+            if let g = granted { r.rows.append(QuotaRow(label: "Key 总限额", value: disp.fmt(g, per: per))) }
         }
         if let n = d["name"] as? String, !n.isEmpty { r.plan = n }
         return r

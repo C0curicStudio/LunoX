@@ -68,6 +68,23 @@ jobs:
           test -n "$X"
           mv "$X" ../llama.xcframework
           cd .. && rm -rf tmp
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Build built-in Tailscale (Go tsnet -> static lib)
+        working-directory: chat/TS
+        run: |
+          export GOTOOLCHAIN=auto
+          go version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          export CGO_ENABLED=1 GOOS=ios GOARCH=arm64
+          export CC="$(xcrun --sdk iphoneos --find clang) -arch arm64 -isysroot $SDK -miphoneos-version-min=17.0"
+          export CGO_CFLAGS="-arch arm64 -isysroot $SDK -miphoneos-version-min=17.0"
+          export CGO_LDFLAGS="-arch arm64 -isysroot $SDK -miphoneos-version-min=17.0"
+          mkdir -p out
+          go build -buildmode=c-archive -trimpath -ldflags="-s -w" -o out/libluno_ts.a .
+          ls -lh out
       - name: Generate project
         working-directory: chat
         run: xcodegen generate

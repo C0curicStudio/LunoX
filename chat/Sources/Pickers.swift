@@ -246,7 +246,7 @@ struct AllModelsView: View {
     private func match(_ s: String) -> Bool { query.isEmpty || s.localizedCaseInsensitiveContains(query) }
 
     private var providerTabs: [(id: String, name: String)] {
-        store.providers.filter { $0.enabled }.map { ($0.id.uuidString, $0.name.isEmpty ? "未命名" : $0.name) }
+        store.providers.filter { $0.enabled && $0.cloud == store.cloudMode }.map { ($0.id.uuidString, $0.name.isEmpty ? "未命名" : $0.name) }
     }
 
     var body: some View {
@@ -266,11 +266,11 @@ struct AllModelsView: View {
                             }
                         }
                     }
-                    ForEach(store.providers.filter { $0.enabled }) { p in
+                    ForEach(store.providers.filter { $0.enabled && $0.cloud == store.cloudMode }) { p in
                         if tab == "all" || tab == p.id.uuidString { providerSection(p) }
                     }
-                    if store.providers.isEmpty && store.localModels.isEmpty {
-                        Text("还没有模型").font(.system(size: 15)).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 40)
+                    if store.provider == nil && (store.cloudMode || store.localModels.isEmpty) {
+                        Text(store.cloudMode ? "还没有云端 Agent（设置 › 服务商 里添加并打开“云端 Agent”）" : "还没有模型").font(.system(size: 15)).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     Button {
                         Haptic.tap(); close()
