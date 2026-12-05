@@ -205,6 +205,7 @@ struct HubSwitchView: View {
 
 struct HubProvidersView: View {
     @Environment(HubModel.self) private var hub
+    @Environment(AppStore.self) private var store
     @State private var editing: JObj?
     @State private var isNew = false
     @State private var err: String?
@@ -237,6 +238,11 @@ struct HubProvidersView: View {
             }
             if let note { Section("网关") { Text(note).font(.system(size: 13)).foregroundStyle(Theme.secondary) } }
             Section {
+                Button { Task { await syncFromApp() } } label: { Label("同步 App 里的服务商到服务器", systemImage: "arrow.triangle.2.circlepath") }.disabled(busy)
+                Text("把设置 › 服务商 里已有的（非账号登录的）逐个推到服务器，已有同名的跳过，不用重新填一遍 key。")
+                    .font(.system(size: 13)).foregroundStyle(Theme.secondary)
+            }
+            Section {
                 Button { Task { await rebuild() } } label: { Label("重新生成网关配置并重启", systemImage: "arrow.clockwise") }
                 Text("key 只提交给后端，这里永远只显示掩码。保存后会自动让网关生效。").font(.system(size: 13)).foregroundStyle(Theme.secondary)
             }
@@ -257,6 +263,26 @@ struct HubProvidersView: View {
         }
         .hubErrorAlert($err)
         .overlay { if busy { ProgressView() } }
+    }
+
+    /// App 里的服务商（本地和云端共用的那份）→ 服务器备用 API
+    private func syncFromApp() async {
+        busy = true; defer { busy = false }
+        let have = Set(items.map(hubName))
+        var added = 0
+        var failed: [String] = []
+        for p in store.providers where p.enabled && !p.cloud && p.oauth == nil && !p.baseURL.isEmpty && !(p.keys.first ?? "").isEmpty {
+            let name = p.name.isEmpty ? "app-" + p.id.uuidString.prefix(4) : p.name
+            if have.contains(name) { continue }
+            let k = p.keys.first ?? ""
+            let m = p.shownModels.first ?? p.models.first ?? ""
+            let body: JObj = ["name": name, "baseUrl": p.baseURL, "base_url": p.baseURL, "model": m, "apiKey": k, "api_key": k, "key": k]
+            let r = await hub.send("POST", HubPath.providers, body: body)
+            if r.ok { added += 1 } else { failed.append(name + "：" + r.text) }
+        }
+        await hub.loadProviders()
+        if added > 0 { await rebuild() }
+        note = "已同步 \(added) 个" + (failed.isEmpty ? "" : "；失败：" + failed.joined(separator: "；"))
     }
 
     private func rebuild() async {
@@ -863,37 +889,13 @@ struct HubSettingsView: View {
 
     var body: some View {
         Form {
-            Section("连接") {
-                TextField("后端地址", text: $url).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                SecureField("访问令牌（后端加了再填，可留空）", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("保存并测试连接") {
-                    hub.update { $0.baseURL = url }
-                    hub.setToken(token)
-                    Task { await test() }
-                }
-                if let testResult { Text(testResult).font(.system(size: 13)).foregroundStyle(Theme.secondary).textSelection(.enabled) }
-                Text("只有加入同一个 Tailscale 网络的设备能访问。不要填公网地址。令牌存在系统钥匙串里。").font(.system(size: 12)).foregroundStyle(Theme.secondary)
-            }
             Section {
-                TextField("局域网地址（可选，如 http://192.168.1.10:8000）", text: Binding(
-                    get: { hub.cfg.lanURL }, set: { v in hub.update { $0.lanURL = v } }))
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                if !hub.cfg.lanURL.isEmpty {
-                    HStack { Text("局域网"); Spacer(); Dot(ok: hub.lanUp); Text(hub.lanUp ? "已连上，不走 Tailscale" : "没连上，用 Tailscale").foregroundStyle(Theme.secondary) }
-                }
-                Picker("Lunos 对话走", selection: Binding(get: { hub.cfg.chatVia }, set: { v in hub.update { $0.chatVia = v } })) {
-                    Text("自动").tag("auto"); Text("后端").tag("hub"); Text("API").tag("api")
-                }
-                if hub.cfg.chatVia != "hub" {
-                    Picker("API 服务商", selection: Binding(get: { hub.cfg.apiProviderID }, set: { v in hub.update { $0.apiProviderID = v } })) {
-                        Text("自动选（先云端 Agent）").tag("")
-                        ForEach(store.providers.filter { $0.enabled && !$0.models.isEmpty }) { p in
-                            Text((p.cloud ? "云端 · " : "") + (p.name.isEmpty ? "未命名" : p.name)).tag(p.id.uuidString)
-                        }
-                    }
-                }
-            } header: { Text("局域网与 API") } footer: {
-                Text("同一个后端在局域网里连得上就直接用局域网，不需要 Tailscale。对话通道：自动 = 后端连不上时改走 API；API 用的是设置 › 服务商 里的连接，局域网里的 Hermes 在“云端 Agent”里选 Responses API 即可，本地和云端共用。")
+                HStack { Text("中枢地址"); Spacer(); Text(hub.baseText).font(.system(size: 13)).foregroundStyle(Theme.secondary).lineLimit(1) }
+                HStack { Text("状态"); Spacer(); Dot(ok: hub.healthOK); Text(hub.healthOK == nil ? "未检测" : (hub.healthOK! ? "在线" : "离线")).foregroundStyle(Theme.secondary) }
+                Button("测试连接") { Task { await test() } }
+                if let testResult { Text(testResult).font(.system(size: 13)).foregroundStyle(Theme.secondary).textSelection(.enabled) }
+            } header: { Text("连接") } footer: {
+                Text("不用单独填：地址跟着 设置 › 服务商 里的“云端 Agent”连接走（高级设置 › 中枢地址，局域网里直接填局域网地址就不需要 Tailscale）。服务商和密钥本地、云端共用。")
             }
             Section {
                 Toggle("新消息 / 待确认通知", isOn: Binding(get: { notify }, set: { on in

@@ -246,7 +246,7 @@ struct AllModelsView: View {
     private func match(_ s: String) -> Bool { query.isEmpty || s.localizedCaseInsensitiveContains(query) }
 
     private var providerTabs: [(id: String, name: String)] {
-        store.providers.filter { $0.enabled && $0.cloud == store.cloudMode }.map { ($0.id.uuidString, $0.name.isEmpty ? "未命名" : $0.name) }
+        store.providers.filter { $0.enabled }.map { ($0.id.uuidString, $0.name.isEmpty ? "未命名" : $0.name) }
     }
 
     var body: some View {
@@ -266,7 +266,7 @@ struct AllModelsView: View {
                             }
                         }
                     }
-                    ForEach(store.providers.filter { $0.enabled && $0.cloud == store.cloudMode }) { p in
+                    ForEach(store.providers.filter { $0.enabled }) { p in
                         if tab == "all" || tab == p.id.uuidString { providerSection(p) }
                     }
                     if store.provider == nil && (store.cloudMode || store.localModels.isEmpty) {

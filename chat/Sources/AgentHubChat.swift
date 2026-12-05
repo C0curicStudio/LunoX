@@ -251,11 +251,8 @@ final class HubChat {
     /// auto：后端连不上才用；api：一直用；hub：不用。
     func apiProvider() -> Provider? {
         guard let model, let store = model.store else { return nil }
-        let via = model.cfg.chatVia
-        if via == "hub" { return nil }
-        if via == "auto" && model.healthOK != false { return nil }
+        if model.healthOK != false { return nil }   // 后端能连上走后端；连不上改走 API 服务商（先云端 Agent，再本地的）
         let ps = store.providers.filter { $0.enabled && !$0.models.isEmpty }
-        if let id = UUID(uuidString: model.cfg.apiProviderID), let p = ps.first(where: { $0.id == id }) { return p }
         return ps.first(where: { $0.cloud }) ?? ps.first
     }
 

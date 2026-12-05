@@ -40,6 +40,22 @@ struct SettingsView: View {
                     NavigationLink { CloudBackupView() } label: { Label("云备份", systemImage: "icloud.and.arrow.up") }
                     NavigationLink { BackupView() } label: { Label("备份与导入", systemImage: "externaldrive") }
                 }
+                Section {
+                    NavigationLink { HubSwitchView() } label: { Label("切换 Claude Code / Hermes", systemImage: "arrow.left.arrow.right") }
+                    NavigationLink { HubProjectsView() } label: { Label("项目与会话（服务器）", systemImage: "terminal") }
+                    NavigationLink { HubProgressView() } label: { Label("进度", systemImage: "list.bullet.rectangle") }
+                    NavigationLink { HubProvidersView() } label: { Label("服务器备用 API", systemImage: "key") }
+                    NavigationLink { HubConnectorsView() } label: { Label("连接器与账号", systemImage: "person.badge.key") }
+                    NavigationLink { HubHermesMemoryView() } label: { Label("助手记忆与资料", systemImage: "books.vertical") }
+                    NavigationLink { HubModulesView() } label: { Label("Hermes 模块", systemImage: "square.stack.3d.up") }
+                    NavigationLink { HubMailView() } label: { Label("邮件", systemImage: "envelope") }
+                    NavigationLink { HubDashboardView() } label: { Label("Hermes 面板", systemImage: "gauge.with.dots.needle.bottom.50percent") }
+                    NavigationLink { HubMCPView() } label: { Label("服务器 MCP / 插件 / Skill", systemImage: "link") }
+                    NavigationLink { HubBridgeView() } label: { Label("手机浏览器桥", systemImage: "iphone.and.arrow.forward") }
+                    NavigationLink { HubSettingsView() } label: { Label("通知、缓存与连接状态", systemImage: "gearshape") }
+                } header: { Text("Agent（Hermes / Claude Code）") } footer: {
+                    Text("连接用下面“服务商”里的云端 Agent（高级设置里填中枢地址）。服务商、密钥、项目本地和云端共用，不用重复填。")
+                }
                 Section("服务商") {
                     ForEach(store.providers.sorted { ($0.group.isEmpty ? "￿" : $0.group) < ($1.group.isEmpty ? "￿" : $1.group) }) { p in
                         NavigationLink {

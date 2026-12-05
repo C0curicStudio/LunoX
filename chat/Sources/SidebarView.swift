@@ -193,12 +193,9 @@ struct SidebarView: View {
         return VStack(alignment: .leading, spacing: 0) {
             if store.cloudMode {
                 navRow(AnyView(AgentMark(size: 30, active: hub.chat.busy)), "Lunos", nil) { close(); store.showLunos = true }
-                nav("server.rack", "Agent 中枢", nil) { close(); store.hub = .agentHub }
             }
             nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
-            if !store.cloudMode {
-                nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
-            }
+            nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }
     }

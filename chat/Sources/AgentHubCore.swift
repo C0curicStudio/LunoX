@@ -312,10 +312,10 @@ final class HubModel {
 
     // MARK: 请求
 
-    /// 局域网地址能连上时用局域网（不走 Tailscale），否则用 Tailscale 地址
+    /// 中枢地址：优先用“云端 Agent 连接”里填的（和连接一起保存），没填用默认的 Tailscale 地址
     var baseText: String {
-        let lan = cfg.lanURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        var s = (lanUp && !lan.isEmpty ? lan : cfg.baseURL).trimmingCharacters(in: .whitespacesAndNewlines)
+        let fromProvider = store?.providers.first(where: { $0.cloud && $0.enabled && !$0.hubURL.trimmingCharacters(in: .whitespaces).isEmpty })?.hubURL
+        var s = (fromProvider ?? cfg.baseURL).trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }
         return s
     }

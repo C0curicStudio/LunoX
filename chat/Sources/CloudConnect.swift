@@ -59,6 +59,9 @@ struct CloudConnectView: View {
     private var advanced: some View {
         Form {
             Section {
+                LabeledField("中枢地址", "https://agent-hub.xxx.ts.net 或 http://192.168.1.10:8000", $draft.hubURL, url: true)
+            } header: { Text("Agent 中枢") } footer: { Text("Lunos 的待确认、收件箱、定时任务、桌面画面等走这个地址；可留空（用默认的 Tailscale 地址）。局域网里填局域网地址就不需要 Tailscale。和这个连接一起保存，不用在别处再填。") }
+            Section {
                 LabeledField("桌面地址", "100.x.x.x:5900", $draft.desktopURL, url: true)
                 LabeledField("桌面密码", "VNC 密码（没有可留空）", $draft.desktopPass, secure: true)
             } header: { Text("云端桌面") } footer: { Text("填 Agent 所在 Linux 桌面的 VNC 地址（vnc://主机:5900），或 noVNC 的 ws:// 地址。连接后聊天顶栏会出现桌面按钮，可实时看 Agent 操作。") }

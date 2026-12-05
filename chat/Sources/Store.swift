@@ -261,8 +261,8 @@ final class AppStore {
     }
 
     var provider: Provider? {
-        let pool = providers.filter { $0.cloud == cloudMode }
-        return pool.first { $0.id == providerID } ?? pool.first
+        // 服务商本地、云端共用：选了哪个用哪个；没选时优先用当前模式对应的那类
+        providers.first { $0.id == providerID } ?? providers.first { $0.cloud == cloudMode } ?? providers.first
     }
     var effectiveModel: String? {
         guard let p = provider else { return nil }
