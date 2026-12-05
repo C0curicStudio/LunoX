@@ -38,7 +38,9 @@ extension AppStore {
         let rid = String(UUID().uuidString.prefix(8)).lowercased()
         let system = cloudSystem(conv.messages)
         errorText = nil
-        mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
+        let am = ChatMessage(role: .assistant, text: "")
+        if conv.lunos { paceIDs.insert(am.id) }
+        mutate(id) { $0.messages.append(am) }
         streamingIDs.insert(id); beginBG()
         tasks[id] = Task { [weak self] in
             guard let self else { return }
@@ -134,11 +136,12 @@ extension AppStore {
     }
 
     /// agent 主动找你：把通知事件作为对方的消息放进它的对话里
-    func receiveAgentMessage(agent: String, text: String, label: String = "") {
+    func receiveAgentMessage(agent: String, text: String, label: String = "", draftID: String? = nil) {
         let id = ensureLunos()
         mutate(id) { c in
             var m = ChatMessage(role: .assistant, text: text)
-            m.speaker = label
+            m.speaker = draftID.map { "draft:" + $0 } ?? label
+            if draftID == nil { self.paceIDs.insert(m.id) }
             c.messages.append(m)
             c.updated = Date()
             if currentID != id { c.unread = true }
@@ -152,6 +155,7 @@ struct CloudChatView: View {
     let openSidebar: () -> Void
     @State private var text = ""
     @State private var expanded: Set<UUID> = []
+    @State private var revealed: [UUID: Int] = [:]
     @State private var showModels = false
     @State private var showConn = false
     @State private var showDrafts = false
@@ -262,27 +266,39 @@ struct CloudChatView: View {
     @ViewBuilder private func bubble(_ m: ChatMessage) -> some View {
         let mine = m.role == .user
         let live = store.isStreaming && m.id == conv?.messages.last?.id
-        let parts: [String] = mine ? (m.text.isEmpty ? [] : [m.text]) : Self.paragraphs(m.text)
-        VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-            if !mine, !m.speaker.isEmpty {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.square").font(.system(size: 12))
-                    Text(m.speaker).font(.system(size: 13))
-                }.foregroundStyle(Theme.secondary).padding(.leading, 8)
-            }
-            if mine, !m.attachments.isEmpty {
-                HStack(spacing: 6) { ForEach(m.attachments) { AttachmentChip(att: $0, size: 120) } }
-            }
-            if parts.isEmpty {
-                if live, !mine { typing(m) }
-            } else {
-                ForEach(Array(parts.enumerated()), id: \.offset) { i, t in
-                    bubbleBody(t, mine: mine, last: i == parts.count - 1, live: live && i == parts.count - 1, m: m)
+        let all: [String] = mine ? (m.text.isEmpty ? [] : [m.text]) : Self.paragraphs(m.text)
+        // 流式时：出现空行（\n\n）才算前一段写完，写完的段落按 0.4–0.9 秒的间隔一个个冒出来
+        let completed = (live && !m.text.hasSuffix("\n\n") && !all.isEmpty) ? all.count - 1 : all.count
+        let paced = !mine && store.paceIDs.contains(m.id)
+        let visible = paced ? min(completed, revealed[m.id] ?? 0) : completed
+        let waiting = !mine && (visible < completed || live)
+        if !mine, m.speaker.hasPrefix("draft:") {
+            DraftCard(id: String(m.speaker.dropFirst(6)), fallback: m.text).frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+                if !mine, !m.speaker.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.square").font(.system(size: 12))
+                        Text(m.speaker).font(.system(size: 13))
+                    }.foregroundStyle(Theme.secondary).padding(.leading, 8)
                 }
+                if mine, !m.attachments.isEmpty {
+                    HStack(spacing: 6) { ForEach(m.attachments) { AttachmentChip(att: $0, size: 120) } }
+                }
+                ForEach(Array(all.prefix(visible).enumerated()), id: \.offset) { i, t in
+                    bubbleBody(t, mine: mine, last: i == visible - 1 && !waiting, live: false, m: m)
+                }
+                if waiting { typing(m) }
+            }
+            .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: visible)
+            .task(id: "\(completed)|\(visible)") {
+                guard paced, visible < completed else { return }
+                try? await Task.sleep(nanoseconds: UInt64.random(in: 400_000_000...900_000_000))
+                guard !Task.isCancelled else { return }
+                revealed[m.id] = visible + 1
             }
         }
-        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: parts.count)
     }
 
     private static func shape(mine: Bool, tail: Bool) -> UnevenRoundedRectangle {

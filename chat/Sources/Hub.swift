@@ -495,6 +495,7 @@ final class HubDrafts {
     static let shared = HubDrafts()
     var items: [HubDraft] = []
     var error: String?
+    var loaded = false
     var open: [HubDraft] { items.filter { $0.open } }
 
     func refresh(_ p: Provider?) async {
@@ -502,7 +503,7 @@ final class HubDrafts {
         do {
             let d = try await c.ok("GET", "/api/hermes/drafts?status=pending")
             items = J.list(J.parse(d), keys: ["drafts", "items", "data", "list"]).enumerated().map { HubDraft($1, index: $0) }
-            error = nil
+            error = nil; loaded = true
         } catch { self.error = HubClient.explain(error) }
     }
 
@@ -561,7 +562,7 @@ enum LunosPoller {
         if let m = items.map(\.ts).max(), !m.isEmpty { ud.set(m, forKey: "hub.since") }
         ud.set(Array(seen.prefix(800)), forKey: "hub.seen"); ud.set(true, forKey: "hub.seeded")
         guard !first, !fresh.isEmpty else { return }
-        for f in fresh { store.receiveAgentMessage(agent: "hermes", text: f.text) }
+        for f in fresh { store.receiveAgentMessage(agent: "hermes", text: f.text, draftID: f.draftId) }
         let ids = fresh.map(\.rawID).filter { !$0.isEmpty }
         if !ids.isEmpty { _ = try? await c.ok("POST", "/api/hermes/inbox/read", body: ["ids": ids]) }
         if !store.isLunosOpen {
@@ -631,6 +632,71 @@ enum LunosBG {
 extension AppStore {
     /// 当前正停在 Lunos 对话页
     var isLunosOpen: Bool { cloudMode && current?.lunos == true }
+}
+
+func draftLeft(_ d: Date) -> String {
+    let s = Int(d.timeIntervalSinceNow)
+    if s <= 0 { return "已过期" }
+    if s < 3600 { return "还剩 \(s / 60) 分 \(s % 60) 秒" }
+    if s < 86400 { return "还剩 \(s / 3600) 小时 \((s % 3600) / 60) 分" }
+    return "还剩 \(s / 86400) 天"
+}
+
+/// Lunos 对话里的草稿确认卡片（需要你操作的内容用卡片，不拆成气泡）
+struct DraftCard: View {
+    @Environment(AppStore.self) private var store
+    @State private var model = HubDrafts.shared
+    let id: String
+    let fallback: String
+
+    private var d: HubDraft? { model.items.first { $0.id == id } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.accent)
+                Text(d?.title ?? "待你确认").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+            }
+            let txt = (d?.body.isEmpty == false ? d?.body : nil) ?? fallback
+            if !txt.isEmpty { Text(txt).font(.system(size: 14)).foregroundStyle(Theme.secondary).lineLimit(8) }
+            if let d, d.open {
+                if let e = d.expires {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(draftLeft(e)).font(.system(size: 12, weight: .medium)).foregroundStyle(e.timeIntervalSinceNow < 300 ? Color.orange : Theme.secondary)
+                    }
+                }
+                HStack(spacing: 8) {
+                    cardButton("批准", fill: true) { Task { await model.act(store.hubProvider, d, "approve") } }
+                    cardButton("拒绝", fill: false) { Task { await model.act(store.hubProvider, d, "reject") } }
+                    cardButton("稍后", fill: false) { Task { await model.act(store.hubProvider, d, "snooze", minutes: 60) } }
+                }
+            } else if model.loaded {
+                if let d, d.status == "handoff", let u = d.payUrl.flatMap(URL.init(string:)) {
+                    Link(destination: u) { Label("去付款", systemImage: "cart") }.font(.system(size: 15, weight: .medium))
+                } else {
+                    Text(d.map { Self.statusName($0.status) } ?? "已处理").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                }
+            } else { ProgressView().controlSize(.small) }
+            if let e = model.error { Text(e).font(.system(size: 12)).foregroundStyle(.red) }
+        }
+        .padding(14)
+        .frame(maxWidth: UIScreen.main.bounds.width * 0.86, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .task { await model.refresh(store.hubProvider) }
+    }
+
+    private static func statusName(_ s: String) -> String {
+        switch s { case "sent": return "已发送"; case "rejected": return "已拒绝"; case "expired": return "已过期"; case "handoff": return "已交接"; default: return s }
+    }
+
+    private func cardButton(_ t: String, fill: Bool, _ act: @escaping () -> Void) -> some View {
+        Button { Haptic.tap(); act() } label: {
+            Text(t).font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 40)
+                .foregroundStyle(fill ? Theme.onAccent : Theme.text)
+                .background(fill ? Theme.accent : Theme.userBubble, in: Capsule())
+        }.buttonStyle(PressStyle(scale: 0.96))
+    }
 }
 
 /// 待确认的草稿：批准 / 拒绝 / 稍后；带过期倒计时

@@ -53,6 +53,8 @@ final class AppStore {
     var scrollTarget: UUID?
     var showModelPicker = false
     var notice: String?
+    /// Lunos 的回复气泡要按节奏一条条出现的消息
+    var paceIDs = Set<UUID>()
     /// 被中断（出错 / 手动停止）的对话：可以点“继续”接着做
     var interrupted: Set<UUID> = []
     var sidebarTick = 0
@@ -650,6 +652,7 @@ final class AppStore {
             var m = ChatMessage(role: .assistant, text: "")
             if let carried { m.versions = carried }
             m.speaker = seat?.name ?? ""
+            if c.lunos { self.paceIDs.insert(m.id) }
             c.messages.append(m)
         }
         streamingIDs.insert(id); beginBG()
