@@ -37,7 +37,7 @@ struct SidebarView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
-                modeSwitch.padding(.horizontal, 20).padding(.top, 12)
+                modeSwitch.padding(.horizontal, 16).padding(.top, 12)
                 HStack {
                     Text("LunoX").font(.system(size: 30, weight: .semibold, design: .serif)).foregroundStyle(Theme.text)
                     Spacer()
@@ -135,29 +135,32 @@ struct SidebarView: View {
         }
     }
 
-    /// 顶部两格胶囊：左 = 本地（App 里的对话），右 = 云端 agent（Agent 中枢，遥控服务器上的 Claude Code / Hermes）。
+    /// 顶部通栏切换：本地（App 里的对话）/ 云端（Agent 中枢，遥控服务器上的 Claude Code / Hermes）。
     private var modeSwitch: some View {
         let cloud = store.hub == .agentHub
-        return HStack(spacing: 2) {
-            modeSeg("bubble.left.and.bubble.right", on: !cloud) { Haptic.select() }
-            modeSeg("chevron.left.forwardslash.chevron.right", on: cloud) {
+        return HStack(spacing: 4) {
+            modeSeg("iphone", "本地", on: !cloud) { Haptic.select() }
+            modeSeg("cloud", "云端", on: cloud) {
                 Haptic.select(); close()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.hub = .agentHub }
             }
         }
-        .padding(3)
-        .background(Theme.surface, in: Capsule())
-        .overlay(Capsule().stroke(Theme.hairline, lineWidth: 0.5))
+        .padding(4)
+        .background(Theme.userBubble.opacity(0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .animation(.snappy, value: cloud)
     }
 
-    private func modeSeg(_ icon: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+    private func modeSeg(_ icon: String, _ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 17, weight: .medium))
-                .foregroundStyle(on ? Theme.text : Theme.secondary)
-                .frame(width: 56, height: 34)
-                .background(on ? Theme.userBubble : Color.clear, in: Capsule())
-                .contentShape(Capsule())
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 18, weight: .regular))
+                Text(title).font(.system(size: 18, weight: .medium))
+            }
+            .foregroundStyle(on ? Theme.text : Theme.secondary)
+            .frame(maxWidth: .infinity).frame(height: 46)
+            .background(on ? Theme.surface : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(on ? 0.08 : 0), radius: 4, y: 1)
+            .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 
