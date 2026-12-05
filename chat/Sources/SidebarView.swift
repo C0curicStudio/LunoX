@@ -50,8 +50,6 @@ struct SidebarView: View {
                 }
                 .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 10)
 
-                modeSwitch
-
                 if searching {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Theme.secondary)
@@ -229,36 +227,6 @@ struct SidebarView: View {
         .frame(width: 270, height: 300, alignment: .topLeading)
         .clipped()
         .background(Theme.surface)
-    }
-
-    /// 方方的双段滑钮：本地 / 云端（聊天记录各自独立，设置共用）
-    private var modeSwitch: some View {
-        HStack(spacing: 0) {
-            ForEach([false, true], id: \.self) { cloud in
-                let on = store.cloudMode == cloud
-                Button {
-                    Haptic.select(); withAnimation(.snappy(duration: 0.28)) { store.setCloudMode(cloud) }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: cloud ? "cloud" : "iphone").font(.system(size: 14, weight: .medium))
-                        Text(cloud ? "云端" : "本地").font(.system(size: 15, weight: .medium))
-                    }
-                    .foregroundStyle(on ? Theme.text : Theme.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 9)
-                    .background {
-                        if on {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.bg)
-                                .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
-                                .matchedGeometryEffect(id: "modeThumb", in: modeNS)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        }
-        .padding(3)
-        .background(Theme.userBubble.opacity(0.8), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .padding(.horizontal, 16).padding(.bottom, 8)
     }
 
     private func row(_ c: Conversation) -> some View {
