@@ -257,41 +257,82 @@ struct CloudChatView: View {
         }
     }
 
+    /// iMessage / Duet 风格：长回复按段落拆成多个气泡，最后一个带“尾巴”；思考时是三个跳动的点。
+    /// 不显示思考和工作过程，只在“打字中”下面露出当前正在做的那一步（一行小字）。
     @ViewBuilder private func bubble(_ m: ChatMessage) -> some View {
         let mine = m.role == .user
         let live = store.isStreaming && m.id == conv?.messages.last?.id
+        let parts: [String] = mine ? (m.text.isEmpty ? [] : [m.text]) : Self.paragraphs(m.text)
         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-            if !mine, !m.reasoning.isEmpty {
-                let lines = m.reasoning.split(separator: "\n").map(String.init)
-                let shown = expanded.contains(m.id) ? lines : (live ? Array(lines.suffix(2)) : [])
-                if !live {
-                    Button { withAnimation(.snappy) { if expanded.contains(m.id) { expanded.remove(m.id) } else { expanded.insert(m.id) } } } label: {
-                        Text("\(lines.count) 步操作").font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                    }.buttonStyle(.plain).padding(.leading, 6)
-                }
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, l in
-                    Text(l).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1).padding(.leading, 6)
-                }
-            }
             if !mine, !m.speaker.isEmpty {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.square").font(.system(size: 12))
                     Text(m.speaker).font(.system(size: 13))
                 }.foregroundStyle(Theme.secondary).padding(.leading, 8)
             }
-            if m.text.isEmpty {
-                if live { ProgressView().controlSize(.small).padding(.horizontal, 16).padding(.vertical, 12).background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous)) }
+            if mine, !m.attachments.isEmpty {
+                HStack(spacing: 6) { ForEach(m.attachments) { AttachmentChip(att: $0, size: 120) } }
+            }
+            if parts.isEmpty {
+                if live, !mine { typing(m) }
             } else {
-                Group {
-                    if mine { Text(m.text).foregroundStyle(Theme.onAccent) } else { BriefCard(text: m.text, live: live, branches: conv?.branches ?? [:], msgID: m.id) { t, l in if let pid = conv?.id { store.openBranch(parent: pid, msgID: m.id, title: t, line: l) } } }
+                ForEach(Array(parts.enumerated()), id: \.offset) { i, t in
+                    bubbleBody(t, mine: mine, last: i == parts.count - 1, live: live && i == parts.count - 1, m: m)
                 }
-                .font(.system(size: 17))
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(mine ? Theme.selection : Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .frame(maxWidth: UIScreen.main.bounds.width * 0.82, alignment: mine ? .trailing : .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: parts.count)
+    }
+
+    private static func shape(mine: Bool, tail: Bool) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: !mine && tail ? 5 : 20,
+                               bottomTrailingRadius: mine && tail ? 5 : 20, topTrailingRadius: 20, style: .continuous)
+    }
+
+    private func bubbleBody(_ t: String, mine: Bool, last: Bool, live: Bool, m: ChatMessage) -> some View {
+        Group {
+            if mine { Text(t).foregroundStyle(Theme.onAccent) }
+            else {
+                BriefCard(text: t, live: live, branches: conv?.branches ?? [:], msgID: m.id) { title, line in
+                    if let pid = conv?.id { store.openBranch(parent: pid, msgID: m.id, title: title, line: line) }
+                }
+            }
+        }
+        .font(.system(size: 17))
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .background(mine ? Theme.selection : Theme.userBubble, in: Self.shape(mine: mine, tail: last))
+        .frame(maxWidth: UIScreen.main.bounds.width * 0.82, alignment: mine ? .trailing : .leading)
+        .transition(.scale(scale: 0.85, anchor: mine ? .bottomTrailing : .bottomLeading).combined(with: .opacity))
+    }
+
+    private func typing(_ m: ChatMessage) -> some View {
+        let step = m.reasoning.split(separator: "\n").last(where: { $0.hasPrefix("• ") }).map { String($0.dropFirst(2)) } ?? ""   // 只露出“正在做的那一步”，不显示模型的思考内容
+        return VStack(alignment: .leading, spacing: 4) {
+            TypingDots().padding(.horizontal, 16).padding(.vertical, 14)
+                .background(Theme.userBubble, in: Self.shape(mine: false, tail: true))
+            if !step.isEmpty {
+                Text(step).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1).padding(.leading, 8)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: step)
+        .transition(.scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity))
+    }
+
+    /// 按空行拆段（代码块里的空行不拆）
+    private static func paragraphs(_ text: String) -> [String] {
+        var out: [String] = [], cur: [String] = []
+        var fence = false
+        for line in text.components(separatedBy: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("```") { fence.toggle() }
+            if !fence, t.isEmpty {
+                if !cur.isEmpty { out.append(cur.joined(separator: "\n")); cur = [] }
+            } else { cur.append(line) }
+        }
+        if !cur.isEmpty { out.append(cur.joined(separator: "\n")) }
+        return out
     }
 
     // MARK: 输入
@@ -471,5 +512,21 @@ struct BriefCard: View {
             .padding(.horizontal, 8).padding(.vertical, 2)
             .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }.buttonStyle(.plain)
+    }
+}
+
+/// “对方正在输入”：三个依次跳动的点
+struct TypingDots: View {
+    var body: some View {
+        TimelineView(.animation) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in
+                    let p = (sin(t * 5 - Double(i) * 0.9) + 1) / 2
+                    Circle().fill(Theme.secondary).frame(width: 8, height: 8)
+                        .scaleEffect(0.7 + 0.3 * p).opacity(0.35 + 0.65 * p)
+                }
+            }
+        }
     }
 }
