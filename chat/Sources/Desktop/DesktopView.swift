@@ -16,12 +16,21 @@ struct DesktopView: View {
 
     private var provider: Provider? { store.hubProvider ?? store.provider }
 
-    /// 桌面地址：设置里填了就用；没填就用云端服务器的主机 + 5900（VNC 默认端口）
+    /// 桌面地址：设置里手动填了就用；没填就用云端自带桌面的观看接口（WebSocket 里跑 RFB，和 noVNC 同一种）
     private var address: String? {
         if let d = provider?.desktopURL, !d.isEmpty { return d }
-        let host = HubClient(provider).flatMap { URL(string: $0.root)?.host }
-            ?? (DevServer.shared.configured ? DevServer.shared.host.split(separator: ":").first.map(String.init) : nil)
-        return host.map { "vnc://\($0):5900" }
+        guard let c = HubClient(provider) else { return nil }
+        return c.root.replacingOccurrences(of: "https://", with: "wss://").replacingOccurrences(of: "http://", with: "ws://") + "/api/hermes/desktop/observe"
+    }
+
+    /// 云桌面没在运行就先启动（它不用时会停掉省内存）
+    private func ensureRunning(_ c: HubClient) async {
+        if let d = try? await c.ok("GET", "/api/hermes/desktop/status"), let o = J.parse(d) as? [String: Any] {
+            if let r = o["running"] as? Bool, r { return }
+            if let st = J.pick(o, ["state", "status"])?.lowercased(), ["running", "up", "ready", "started", "on", "active"].contains(st) { return }
+        }
+        _ = try? await c.ok("POST", "/api/hermes/desktop/start", body: [String: String](), timeout: 40)
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
     }
 
     var body: some View {
@@ -121,7 +130,11 @@ struct DesktopView: View {
 
     private func connect() {
         guard let a = address else { return }
-        session.connect(address: a, password: String((provider?.desktopPass ?? "").prefix(8)))
+        let manual = provider?.desktopURL.isEmpty == false
+        Task {
+            if !manual, let c = HubClient(provider) { await ensureRunning(c) }
+            session.connect(address: a, password: String((provider?.desktopPass ?? "").prefix(8)))
+        }
     }
 
     private var topBar: some View {
@@ -139,6 +152,9 @@ struct DesktopView: View {
                 Button { Haptic.tap(); withAnimation(.snappy) { session.viewOnly.toggle(); if session.viewOnly { kb = false } } } label: {
                     Image(systemName: session.viewOnly ? "eye" : "hand.tap").font(.system(size: 19))
                         .foregroundStyle(session.viewOnly ? Theme.text : Theme.accent).frame(width: 40, height: 40)
+                }.buttonStyle(PressStyle())
+                Button { Haptic.tap(); session.disconnect(); Task { if let c = HubClient(provider) { _ = try? await c.ok("POST", "/api/hermes/desktop/stop", body: [String: String]()); store.notice = "云桌面已停止（省内存），再点刷新会重新启动" } } } label: {
+                    Image(systemName: "power").font(.system(size: 18)).foregroundStyle(Theme.text).frame(width: 40, height: 40)
                 }.buttonStyle(PressStyle())
                 Button { Haptic.tap(); showPlatforms = true } label: {
                     Image(systemName: "list.bullet.rectangle").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 40, height: 40)

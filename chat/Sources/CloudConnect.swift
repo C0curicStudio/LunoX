@@ -80,7 +80,7 @@ struct CloudConnectView: View {
                 NavigationLink { TailscaleView() } label: { HStack { Label("Tailscale", systemImage: "network"); Spacer(); Text(Tailscale.shared.stateText).font(.footnote).foregroundStyle(Theme.secondary) } }
             } footer: { Text("服务器在 tailnet 里（100.x、*.ts.net）时需要。App 内置，不占用系统 VPN。") }
             Section {
-                LabeledField("桌面地址", "留空 = 服务器主机:5900", $draft.desktopURL, url: true)
+                LabeledField("桌面地址", "留空 = 云端自带桌面", $draft.desktopURL, url: true)
                 LabeledField("桌面密码", "VNC 密码（只取前 8 位）", $draft.desktopPass, secure: true)
             } header: { Text("云端桌面（VNC）") }
             Section {
