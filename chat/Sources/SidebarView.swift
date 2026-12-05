@@ -37,6 +37,7 @@ struct SidebarView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
+                modeSwitch.padding(.horizontal, 20).padding(.top, 12)
                 HStack {
                     Text("LunoX").font(.system(size: 30, weight: .semibold, design: .serif)).foregroundStyle(Theme.text)
                     Spacer()
@@ -45,7 +46,7 @@ struct SidebarView: View {
                             .frame(width: 48, height: 48).glass(Circle(), interactive: true).contentShape(Circle())
                     }.buttonStyle(PressStyle(scale: 0.92))
                 }
-                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
+                .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 10)
 
                 if searching {
                     HStack(spacing: 8) {
@@ -134,12 +135,37 @@ struct SidebarView: View {
         }
     }
 
+    /// 顶部两格胶囊：左 = 本地（App 里的对话），右 = 云端 agent（Agent 中枢，遥控服务器上的 Claude Code / Hermes）。
+    private var modeSwitch: some View {
+        let cloud = store.hub == .agentHub
+        return HStack(spacing: 2) {
+            modeSeg("bubble.left.and.bubble.right", on: !cloud) { Haptic.select() }
+            modeSeg("chevron.left.forwardslash.chevron.right", on: cloud) {
+                Haptic.select(); close()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.hub = .agentHub }
+            }
+        }
+        .padding(3)
+        .background(Theme.surface, in: Capsule())
+        .overlay(Capsule().stroke(Theme.hairline, lineWidth: 0.5))
+        .animation(.snappy, value: cloud)
+    }
+
+    private func modeSeg(_ icon: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 17, weight: .medium))
+                .foregroundStyle(on ? Theme.text : Theme.secondary)
+                .frame(width: 56, height: 34)
+                .background(on ? Theme.userBubble : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }.buttonStyle(.plain)
+    }
+
     private var navRows: some View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
             nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
             nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
-            nav("server.rack", "Agent 中枢", nil) { close(); store.hub = .agentHub }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }
     }
