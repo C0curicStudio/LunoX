@@ -139,9 +139,9 @@ struct HubHermesMemoryView: View {
                 }
                 if results.isEmpty, let raw { Text(raw).font(.system(size: 13)).foregroundStyle(Theme.secondary).textSelection(.enabled) }
             }
-            Section("资料库") {
+            Section {
                 NavigationLink { HubLibraryView() } label: { Label("资料库文件", systemImage: "books.vertical") }
-            } footer: { Text("资料库只放 .md / .txt。不要放密码、证件号。") }
+            } header: { Text("资料库") } footer: { Text("资料库只放 .md / .txt。不要放密码、证件号。") }
         }
         .hubPage("助手记忆与资料")
     }
@@ -239,7 +239,7 @@ struct HubLibraryFile: View {
         }
         .padding(14).background(Theme.bg)
         .navigationTitle((path as NSString).lastPathComponent).navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(busy ? "保存中…" : "保存") { isNew ? Task { await save(false) } : (askOverwrite = true) }.disabled(busy || text.utf8.count > 200_000) } }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(busy ? "保存中…" : "保存") { if isNew { Task { await save(false) } } else { askOverwrite = true } }.disabled(busy || text.utf8.count > 200_000) } }
         .confirmationDialog("覆盖这个文件？", isPresented: $askOverwrite, titleVisibility: .visible) {
             Button("覆盖保存", role: .destructive) { Task { await save(true) } }
         }
