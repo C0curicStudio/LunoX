@@ -55,6 +55,12 @@ struct AgentHubHub: View {
                     }
                 }
             }
+            let hs = hermesRows
+            if !hs.isEmpty {
+                Section("Hermes 状态") {
+                    ForEach(hs, id: \.0) { kv($0.0, $0.1) }
+                }
+            }
             Section("状态") {
                 HStack { Text("Claude Code"); Spacer(); Text(hub.activeSummary("claude")).foregroundStyle(Theme.secondary) }
                 HStack { Text("Hermes"); Spacer(); Text(hub.activeSummary("hermes")).foregroundStyle(Theme.secondary) }
@@ -74,7 +80,8 @@ struct AgentHubHub: View {
             }
             Section("备用 API 与能力") {
                 NavigationLink { HubProvidersView() } label: { Label("备用 API", systemImage: "key") }
-                NavigationLink { HubMCPView() } label: { Label("MCP 连接器", systemImage: "link") }
+                NavigationLink { HubConnectorsView() } label: { Label("连接器与账号", systemImage: "person.badge.key") }
+                NavigationLink { HubMCPView() } label: { Label("MCP 服务（高级）", systemImage: "link") }
                 NavigationLink { HubPluginsView() } label: { Label("插件", systemImage: "puzzlepiece.extension") }
                 NavigationLink { HubSkillsView() } label: { Label("Skill", systemImage: "sparkles") }
                 NavigationLink { HubMemoryView() } label: { Label("记忆", systemImage: "brain") }
@@ -86,8 +93,27 @@ struct AgentHubHub: View {
             }
         }
         .hubPage("Agent 中枢")
-        .task { await hub.refreshStatus() }
-        .refreshable { await hub.refreshStatus() }
+        .task { await hub.refreshStatus(); await hub.loadHermesStatus() }
+        .refreshable { await hub.refreshStatus(); await hub.loadHermesStatus() }
+    }
+
+    /// GET /api/hermes/status：已知字段翻成中文，其余标量字段原样列出（后端加字段不用改客户端）
+    private var hermesRows: [(String, String)] {
+        let st = hub.hermesStatus
+        var out: [(String, String)] = []
+        if let m = st.b("modelConnected", "model_connected") { out.append(("模型", m ? "已连接" : "未连接")) }
+        if let g = st["gateway"] {
+            if let b = (g as? JObj)?.b("ok", "online", "running") ?? (g as? NSNumber)?.boolValue { out.append(("网关", b ? "在线" : "离线")) }
+            else { out.append(("网关", (g as? String) ?? hubPretty(g))) }
+        }
+        if let n = st.i("draftsPending", "drafts_pending") { out.append(("待确认", "\(n)")) }
+        if let n = st.i("inboxUnread", "inbox_unread") { out.append(("未读消息", "\(n)")) }
+        let known: Set<String> = ["modelConnected", "model_connected", "gateway", "draftsPending", "drafts_pending", "inboxUnread", "inbox_unread"]
+        for k in st.keys.sorted() where !known.contains(k) {
+            if let t = st[k] as? String, !t.isEmpty { out.append((k, t)) }
+            else if let n = st[k] as? NSNumber { out.append((k, n.stringValue)) }
+        }
+        return out
     }
 }
 

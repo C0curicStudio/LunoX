@@ -89,6 +89,8 @@ struct HubChatMsg: Codable, Identifiable, Equatable {
     var error = false
     /// 助手主动发来的消息的标题（早报、提醒…）
     var title: String?
+    /// 话题标签（同一个 topic 的消息聚成一串）
+    var topic: String?
     /// 内容来自外部（邮件、网页…），界面标“来自外部”，不当成助手自己的话
     var external: Bool?
 }
@@ -134,14 +136,15 @@ final class HubChat {
             var added = false
             for it in hubItems(v, ["messages", "items", "data", "inbox"]) {
                 guard let id = it.s("id"), !seen.contains(id) else { continue }
-                let text = it.s("text", "body", "content", "message") ?? ""
+                let text = it.s("body", "text", "content", "message") ?? ""
                 guard !text.isEmpty else { continue }
                 seen.append(id)
                 var m = HubChatMsg(role: "assistant", text: text)
                 m.title = it.s("title", "subject")
+                m.topic = it.s("topic")
                 m.external = it.b("external")
                 messages.append(m)
-                since = it.s("createdAt", "created_at", "time") ?? id
+                since = it.s("ts", "createdAt", "created_at", "time") ?? id
                 added = true
             }
             if added { save() }

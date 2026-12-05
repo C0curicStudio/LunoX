@@ -218,6 +218,7 @@ struct HubDesktopView: View {
     @State private var zoomBase: CGFloat = 1
     @State private var pan = CGSize.zero
     @State private var panBase = CGSize.zero
+    @State private var showUI = true
 
     var body: some View {
         ZStack {
@@ -227,9 +228,10 @@ struct HubDesktopView: View {
             }
             .ignoresSafeArea(edges: .bottom)
             VStack(spacing: 0) {
-                topBar
+                if showUI { topBar.transition(.move(edge: .top).combined(with: .opacity)) }
                 Spacer()
-                if !d.note.isEmpty { noteChip }
+                if d.frame != nil, d.state != .live { reconnectChip }
+                if showUI, !d.note.isEmpty { noteChip.transition(.opacity) }
             }
         }
         .statusBarHidden(false)
@@ -265,7 +267,10 @@ struct HubDesktopView: View {
             .contentShape(Rectangle())
             .gesture(
                 MagnifyGesture()
-                    .onChanged { zoom = min(max(zoomBase * $0.magnification, 1), 5); clampPan(fitW, fitH, box) }
+                    .onChanged {
+                        zoom = min(max(zoomBase * $0.magnification, 1), 5)
+                        if zoom <= 1.001 { pan = .zero; panBase = .zero } else { clampPan(fitW, fitH, box) }
+                    }
                     .onEnded { _ in zoomBase = zoom }
             )
             .simultaneousGesture(
@@ -280,6 +285,7 @@ struct HubDesktopView: View {
             .onTapGesture(count: 2) {
                 withAnimation(.snappy) { zoom = 1; zoomBase = 1; pan = .zero; panBase = .zero }
             }
+            .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { showUI.toggle() } }
         } else {
             VStack(spacing: 14) {
                 if case .failed(let m) = d.state {
@@ -331,6 +337,13 @@ struct HubDesktopView: View {
         case .failed: return .red
         default: return .orange
         }
+    }
+
+    private var reconnectChip: some View {
+        HStack(spacing: 8) { ProgressView().controlSize(.small).tint(.white); Text("连接中断，正在重连…").font(.system(size: 13)).foregroundStyle(.white) }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.bottom, 10)
     }
 
     private var noteChip: some View {

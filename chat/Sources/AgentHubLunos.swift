@@ -6,7 +6,33 @@ import SwiftUI
 // 来自外部的内容标“来自外部”。
 
 extension HubModel {
-    func loadDrafts() async { await load("drafts", HubPath.drafts, keys: ["drafts", "items", "data"]) }
+    func loadDrafts() async { await load("drafts", HubPath.drafts, keys: ["drafts", "items", "data"], query: ["status": "pending"]) }
+
+    func loadHermesStatus() async {
+        if let v = try? await request("GET", HubPath.hermesStatus, timeout: 8).value as? JObj { hermesStatus = v }
+    }
+
+    /// 批准。过期（410）给中文提示；购买类批准后返回 payUrl，由调用方打开商品页（付款永远是用户自己）。
+    func draftApprove(_ id: String) async -> (err: String?, pay: URL?) {
+        let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        do {
+            let r = try await request("POST", HubPath.drafts + "/" + enc + "/approve", body: [:] as JObj)
+            await loadDrafts()
+            let j = (r.value as? JObj) ?? [:]
+            let u = j.s("payUrl", "pay_url") ?? j.o("draft")?.s("payUrl", "pay_url")
+            return (nil, u.flatMap { URL(string: $0) })
+        } catch {
+            await loadDrafts()
+            let t = error.localizedDescription
+            if t.contains("410") || t.lowercased().contains("expired") { return ("这个确认已过期，需要的话让 Lunos 重新发一次", nil) }
+            return (t, nil)
+        }
+    }
+
+    /// 稍后再问
+    func draftSnooze(_ id: String, minutes: Int = 60) async -> String? {
+        await draftAction(id, "snooze", body: ["minutes": minutes] as JObj)
+    }
 
     /// action：approve / reject / edit。返回 nil 表示成功，否则是后端原始错误。
     func draftAction(_ id: String, _ action: String, body: JObj = [:]) async -> String? {
@@ -26,6 +52,27 @@ private func draftKind(_ d: JObj) -> String {
     case let t where !t.isEmpty: return t
     default: return "草稿"
     }
+}
+
+/// expiresAt：ISO 字符串或秒 / 毫秒时间戳
+private func draftExpiry(_ d: JObj) -> Date? {
+    let v = d["expiresAt"] ?? d["expires_at"]
+    if let n = v as? NSNumber { let x = n.doubleValue; return Date(timeIntervalSince1970: x > 1e11 ? x / 1000 : x) }
+    if let t = v as? String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let dt = f.date(from: t) { return dt }
+        f.formatOptions = [.withInternetDateTime]
+        if let dt = f.date(from: t) { return dt }
+        if let x = Double(t) { return Date(timeIntervalSince1970: x > 1e11 ? x / 1000 : x) }
+    }
+    return nil
+}
+
+private func draftPrice(_ d: JObj) -> String? {
+    if let s = d.s("price", "amount") { return s }
+    if let n = (d["price"] ?? d["amount"]) as? NSNumber { return n.stringValue }
+    return nil
 }
 
 private func draftBody(_ d: JObj) -> String { d.s("body", "content", "text", "message") ?? "" }
@@ -54,6 +101,7 @@ struct HubChatView: View {
 
     private var chat: HubChat { hub.chat }
     private var drafts: [JObj] { hub.lists["drafts"] ?? [] }
+    private var modelOff: Bool { hub.hermesStatus.b("modelConnected", "model_connected") == false }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -62,12 +110,13 @@ struct HubChatView: View {
                 switch tab {
                 case 1: ScheduleHub()
                 case 2: AgentHubHub(embedded: true)
+                case 3: makePage
                 default: chatPage
                 }
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) { tabBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !focused { tabBar } }
         .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(isPresented: $showDesktop) { HubDesktopView().environment(hub) }
         .sheet(isPresented: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } })) {
@@ -79,6 +128,7 @@ struct HubChatView: View {
         .task {
             if hub.healthOK == nil { await hub.refreshStatus() }
             while !Task.isCancelled {
+                await hub.loadHermesStatus()
                 if tab == 0 { await chat.pullInbox(); await hub.loadDrafts() }
                 try? await Task.sleep(nanoseconds: 20_000_000_000)
             }
@@ -91,12 +141,13 @@ struct HubChatView: View {
         ZStack {
             if tab == 0 {
                 VStack(spacing: 4) {
-                    AgentBadge(size: 64, active: chat.busy)
-                    Text(hub.healthOK == false ? "后端离线" : "Lunos")
+                    AgentBadge(size: 64, active: chat.busy || (hub.hermesStatus.i("inboxUnread", "inbox_unread") ?? 0) > 0)
+                        .saturation(modelOff ? 0 : 1).opacity(modelOff ? 0.45 : 1)
+                    Text(hub.healthOK == false ? "后端离线" : (modelOff ? "还没连接模型" : "Lunos"))
                         .font(.system(size: 12)).foregroundStyle(hub.healthOK == false ? Color.red : Theme.secondary)
                 }
             } else {
-                Text(tab == 1 ? "任务" : "更多").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(tab == 1 ? "任务" : (tab == 3 ? "创作" : "更多")).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
                     .frame(height: 64)
             }
             HStack {
@@ -130,18 +181,19 @@ struct HubChatView: View {
         HStack(spacing: 4) {
             tabItem(0, "bubble.left.and.bubble.right", "对话", badge: drafts.count)
             tabItem(1, "checklist", "任务", badge: 0)
+            tabItem(3, "wand.and.stars", "创作", badge: 0)
             tabItem(2, "square.grid.2x2", "更多", badge: 0)
         }
         .padding(4)
         .background(Theme.surface, in: Capsule())
         .overlay(Capsule().stroke(Theme.hairline, lineWidth: 0.5))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
-        .padding(.horizontal, 40).padding(.bottom, 6).padding(.top, 4)
+        .padding(.horizontal, 24).padding(.bottom, 6).padding(.top, 4)
         .background(Theme.bg.opacity(0.01))
     }
 
     private func tabItem(_ i: Int, _ icon: String, _ title: String, badge: Int) -> some View {
-        Button { Haptic.select(); withAnimation(.snappy) { tab = i } } label: {
+        Button { Haptic.select(); focused = false; withAnimation(.snappy) { tab = i } } label: {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 18)).overlay(alignment: .topTrailing) {
                     if badge > 0 { Circle().fill(Color.red).frame(width: 8, height: 8).offset(x: 5, y: -3) }
@@ -155,6 +207,42 @@ struct HubChatView: View {
         }.buttonStyle(.plain)
     }
 
+    // MARK: 创作（先做成带提示的聊天入口）
+
+    private static let starters: [(String, String, String)] = [
+        ("doc.text", "写一份文档", "帮我写一份文档，主题是："),
+        ("tray.full", "整理资料", "帮我整理这些资料，提炼要点并归类："),
+        ("envelope", "起草邮件", "帮我起草一封邮件，对象和要点："),
+        ("sun.max", "总结今天", "帮我总结今天的收件箱和待办，告诉我最该先做什么。"),
+        ("rectangle.on.rectangle", "做演示大纲", "帮我做一份演示文稿的大纲，主题是："),
+        ("magnifyingglass", "查资料写报告", "帮我查资料并写一份简短报告，主题是："),
+    ]
+
+    private var makePage: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                ForEach(Array(Self.starters.enumerated()), id: \.offset) { _, st in
+                    Button {
+                        Haptic.select(); input = st.2
+                        withAnimation(.snappy) { tab = 0 }
+                        focused = true
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: st.0).font(.system(size: 20)).frame(width: 34).foregroundStyle(Theme.text)
+                            Text(st.1).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text)
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                        }
+                        .padding(.horizontal, 18).padding(.vertical, 16)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
+                    }.buttonStyle(.plain)
+                }
+            }
+            .padding(16).frame(maxWidth: Theme.maxWidth).frame(maxWidth: .infinity)
+        }
+    }
+
     // MARK: 对话页
 
     private var chatPage: some View {
@@ -163,7 +251,13 @@ struct HubChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         if chat.messages.isEmpty && drafts.isEmpty { empty }
-                        ForEach(chat.messages) { m in
+                        ForEach(Array(chat.messages.enumerated()), id: \.element.id) { i, m in
+                            if let t = m.topic, !t.isEmpty, i == 0 || chat.messages[i - 1].topic != t {
+                                Text(t).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondary)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(Theme.userBubble, in: Capsule())
+                                    .padding(.top, 10).padding(.leading, 4)
+                            }
                             message(m, live: chat.busy && m.id == chat.messages.last?.id)
                         }
                         ForEach(Array(drafts.enumerated()), id: \.offset) { _, d in draftCard(d) }
@@ -266,9 +360,15 @@ struct HubChatView: View {
         let line = [draftKind(d), to.isEmpty ? nil : "发给 " + to, d.s("account", "from").map { "用 " + $0 }].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(d.s("amount") ?? d.s("title", "subject") ?? "待确认").font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
+                Text(draftPrice(d) ?? d.s("title", "subject") ?? "待确认").font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
                 Spacer(minLength: 8)
-                if let e = hubTime(d["expiresAt"] ?? d["expires_at"]) { Text("截止 " + e).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
+                if let e = draftExpiry(d) {
+                    TimelineView(.periodic(from: .now, by: 20)) { ctx in
+                        let left = e.timeIntervalSince(ctx.date)
+                        Text(left <= 0 ? "已过期" : (left < 3600 ? "还剩 \(max(1, Int(left / 60))) 分钟" : "还剩 \(Int(left / 3600)) 小时"))
+                            .font(.system(size: 13)).foregroundStyle(left <= 0 ? Color.red : Theme.secondary)
+                    }
+                }
             }
             Text(line).font(.system(size: 15)).foregroundStyle(Theme.secondary).padding(.top, 2)
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.vertical, 10)
@@ -286,8 +386,11 @@ struct HubChatView: View {
                 Button { Task { await act(id, "approve") } } label: { cardButton(busy ? "处理中…" : "确认", filled: true) }
                     .buttonStyle(.plain).disabled(busy || id.isEmpty).padding(.top, 14)
             }
-            Button { Task { await act(id, "reject") } } label: { cardButton("不用了", filled: false) }
+            Button { Task { await act(id, "snooze") } } label: { cardButton("稍后再问", filled: false) }
                 .buttonStyle(.plain).disabled(busy || id.isEmpty).padding(.top, 8)
+            Button { Task { await act(id, "reject") } } label: {
+                Text("不要这个").font(.system(size: 14)).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 10)
+            }.buttonStyle(.plain).disabled(busy || id.isEmpty)
         }
         .padding(18)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
@@ -306,7 +409,12 @@ struct HubChatView: View {
     private func act(_ id: String, _ action: String) async {
         guard !working.contains(id) else { return }   // 防止连点发两次
         working.insert(id); defer { working.remove(id) }
-        if let err = await hub.draftAction(id, action) { actionError = err } else { Haptic.success() }
+        if action == "approve" {
+            let r = await hub.draftApprove(id)
+            if let e = r.err { actionError = e } else { Haptic.success(); if let u = r.pay { UIApplication.shared.open(u) } }
+        } else if action == "snooze" {
+            if let e = await hub.draftSnooze(id) { actionError = e } else { Haptic.select() }
+        } else if let err = await hub.draftAction(id, action) { actionError = err } else { Haptic.success() }
     }
 
     // MARK: 输入栏
@@ -410,7 +518,8 @@ struct HubDraftDetail: View {
         guard !busy else { return }
         busy = true; defer { busy = false }
         if text != draftBody(draft), let e = await hub.draftAction(id, "edit", body: ["body": text, "content": text]) { err = e; return }
-        if let e = await hub.draftAction(id, "approve") { err = e } else { Haptic.success(); dismiss() }
+        let r = await hub.draftApprove(id)
+        if let e = r.err { err = e } else { Haptic.success(); if let u = r.pay { UIApplication.shared.open(u) }; dismiss() }
     }
 
     private func reject() async {
