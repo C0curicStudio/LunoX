@@ -259,7 +259,7 @@ struct StudyHub: View {
     var body: some View {
         NavigationStack {
             if initial == .cron {
-                CloudCronHub()
+                CloudCronHub(only: "hermes")
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) { Button("关闭") { dismiss() } }
                         ToolbarItem(placement: .topBarTrailing) { askButton(.cron) }

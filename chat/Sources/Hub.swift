@@ -858,6 +858,8 @@ struct RunsSheet: View {
 // MARK: 云端模式的“选择模型”：云端供应商（和本地 API 同步）
 
 struct CloudModelPicker: View {
+    /// Lunos 里只有 Hermes：不显示 Claude Code 和订阅用量
+    var lunos = false
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var hub = HubModel.shared
@@ -867,8 +869,8 @@ struct CloudModelPicker: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    agentCard
-                    if store.cloudAgent == "cc", ClaudeUsageModel.shared.isSubscription || DevServer.shared.status == nil { UsageCard() }
+                    if !lunos { agentCard }
+                    if !lunos, store.cloudAgent == "cc", ClaudeUsageModel.shared.isSubscription || DevServer.shared.status == nil { UsageCard() }
                     providersCard
                     Button {
                         Haptic.tap()

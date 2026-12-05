@@ -6,7 +6,8 @@ extension AppStore {
     func sendCloud(_ raw: String, attachments: [Attachment] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
-        let agent = current.map { $0.agent.isEmpty ? cloudAgent : $0.agent } ?? (DevServer.shared.configured ? "cc" : "hermes")
+        // Lunos 只连 Hermes；Claude Code 只在普通聊天窗口
+        let agent = current?.lunos == true ? "hermes" : (current.map { $0.agent.isEmpty ? cloudAgent : $0.agent } ?? (DevServer.shared.configured ? "cc" : "hermes"))
         if agent == "hermes" {
             guard provider != nil else { showCloudConnect = true; return }
             send(text, attachments: attachments); return
@@ -157,7 +158,6 @@ struct CloudChatView: View {
     @State private var expanded: Set<UUID> = []
     @State private var revealed: [UUID: Int] = [:]
     @State private var showModels = false
-    @State private var showConn = false
     @State private var showDrafts = false
     @State private var showRuns = false
     @State private var study: StudyKind?
@@ -177,8 +177,7 @@ struct CloudChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { if ready { composer } }
-        .sheet(isPresented: $showModels) { CloudModelPicker().popup() }
-        .sheet(isPresented: $showConn) { NavigationStack { ConnectionPage(done: { showConn = false }) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showModels) { CloudModelPicker(lunos: true).popup() }
         .sheet(isPresented: $showDrafts) { DraftsSheet() }
         .sheet(isPresented: $showRuns) { RunsSheet() }
         .sheet(item: $study) { k in
@@ -225,7 +224,6 @@ struct CloudChatView: View {
                     Button { showDrafts = true } label: { Label("待确认", systemImage: "checkmark.circle") }
                     Button { showRuns = true } label: { Label("任务与提问", systemImage: "questionmark.bubble") }
                     Button { study = .todo } label: { Label("学习笔记", systemImage: "checklist") }
-                    Button { store.showDev = true } label: { Label("终端与管理", systemImage: "terminal") }
                     Button { store.showCloudConnect = true } label: { Label("连接设置", systemImage: "cloud") }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
@@ -367,7 +365,6 @@ struct CloudChatView: View {
         Menu {
             Button { showPhotos = true } label: { Label("相册（作业照片）", systemImage: "photo") }
             Button { showCamera = true } label: { Label("拍照", systemImage: "camera") }
-            Button { showConn = true } label: { Label("连接方式（API / 订阅 / Hermes）", systemImage: "arrow.left.arrow.right") }
             Button { showModels = true } label: { Label("模型与供应商", systemImage: "cpu") }
             Button { store.openCloudDesktop() } label: { Label("云端桌面", systemImage: "desktopcomputer") }
             if let id = conv?.id, !(conv?.messages.isEmpty ?? true) {

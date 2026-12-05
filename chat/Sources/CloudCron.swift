@@ -33,11 +33,14 @@ final class CloudCronModel {
         return f.string(from: d)
     }
 
+    /// only: "hermes"（Lunos）或 "cc"（普通聊天窗口里的 Claude Code），nil 两种都列
+    var only: String?
+
     func refresh(_ store: AppStore) async {
         loading = true; defer { loading = false }
         var out: [CloudJob] = []
         var errs: [String] = []
-        if let c = store.hubClient {
+        if only != "cc", let c = store.hubClient {
             do {
                 let d = try await c.ok("GET", "/api/hermes/cron")
                 let root = J.parse(d)
@@ -51,7 +54,7 @@ final class CloudCronModel {
                 }
             } catch { errs.append("Hermes：" + HubClient.explain(error)) }
         }
-        if DevServer.shared.configured {
+        if only != "hermes", DevServer.shared.configured {
             do {
                 await Tailscale.shared.ensureRunning()
                 let r = try await DevServer.shared.run(["op": "cc_cron_list"])
@@ -111,6 +114,7 @@ final class CloudCronModel {
 
 struct CloudCronHub: View {
     @Environment(AppStore.self) private var store
+    var only: String? = nil
     @State private var model = CloudCronModel()
     @State private var editing: CloudJob?
     @State private var isNew = false
@@ -119,7 +123,7 @@ struct CloudCronHub: View {
         List {
             VStack(alignment: .leading, spacing: 6) {
                 Text("云端定时任务").font(.system(size: 28, weight: .bold)).foregroundStyle(Theme.text)
-                Text("到点由服务器上的 Hermes 或 Claude Code 自己执行，不需要 App 在前台。Hermes 的结果发到 Lunos 收件箱。")
+                Text(only == "hermes" ? "到点由服务器上的 Hermes 自己执行，不需要 App 在前台，结果发到 Lunos 收件箱。" : (only == "cc" ? "到点由服务器上的 Claude Code 自己执行，不需要 App 在前台，输出保存在服务器上。" : "到点由服务器上的 Hermes 或 Claude Code 自己执行，不需要 App 在前台。Hermes 的结果发到 Lunos 收件箱。"))
                     .font(.system(size: 15)).foregroundStyle(Theme.secondary)
             }.listRowBackground(Color.clear)
             if let e = model.error { Text(e).font(.footnote).foregroundStyle(.red).listRowBackground(Color.clear) }
@@ -135,15 +139,15 @@ struct CloudCronHub: View {
         .safeAreaInset(edge: .bottom) {
             BottomButton(title: "新建任务", icon: "plus") {
                 isNew = true
-                editing = CloudJob(id: "", agent: store.hubClient != nil ? "hermes" : "cc", name: "", schedule: "0 8 * * *", prompt: "", model: "", enabled: false, next: "")
+                editing = CloudJob(id: "", agent: only ?? (store.hubClient != nil ? "hermes" : "cc"), name: "", schedule: "0 8 * * *", prompt: "", model: "", enabled: false, next: "")
             }
         }
         .sheet(item: $editing) { j in
-            CloudJobEditor(job: j, isNew: isNew) { saved, pid in
+            CloudJobEditor(job: j, isNew: isNew, only: only) { saved, pid in
                 Task { await model.save(store, saved, isNew: isNew, providerID: pid) }
             }.presentationDetents([.large])
         }
-        .task { await model.refresh(store) }
+        .task { model.only = only; await model.refresh(store) }
         .refreshable { await model.refresh(store) }
     }
 
@@ -175,14 +179,16 @@ struct CloudJobEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var job: CloudJob
     let isNew: Bool
+    var only: String? = nil
     let onSave: (CloudJob, String?) -> Void
     @State private var providerID: String?
     @State private var hub = HubModel.shared
     @State private var spec: CronSpec
 
-    init(job: CloudJob, isNew: Bool, onSave: @escaping (CloudJob, String?) -> Void) {
+    init(job: CloudJob, isNew: Bool, only: String? = nil, onSave: @escaping (CloudJob, String?) -> Void) {
         _job = State(initialValue: job)
         self.isNew = isNew
+        self.only = only
         self.onSave = onSave
         _spec = State(initialValue: CronSpec.parse(job.schedule))
     }
@@ -198,8 +204,8 @@ struct CloudJobEditor: View {
                 Section {
                     TextField("名称", text: $job.name)
                     Picker("Agent", selection: $job.agent) {
-                        if store.hubClient != nil { Text("Hermes").tag("hermes") }
-                        if DevServer.shared.configured { Text("Claude Code").tag("cc") }
+                        if only != "cc", store.hubClient != nil { Text("Hermes").tag("hermes") }
+                        if only != "hermes", DevServer.shared.configured { Text("Claude Code").tag("cc") }
                     }.disabled(!isNew)
                     if job.agent == "hermes" {
                         Picker("模型（云端供应商）", selection: Binding(get: { providerID ?? "" }, set: { providerID = $0.isEmpty ? nil : $0 })) {

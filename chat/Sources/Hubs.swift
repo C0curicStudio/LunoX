@@ -59,7 +59,7 @@ struct HubSheet: View {
         NavigationStack {
             Group {
                 switch hub {
-                case .schedule: if store.cloudMode { CloudCronHub() } else { ScheduleHub() }
+                case .schedule: if store.cloudMode { CloudCronHub(only: "cc") } else { ScheduleHub() }
                 case .workflows: WorkflowsHub()
                 case .connectors: ConnectorsHub()
                 case .projects: ProjectsHub()
