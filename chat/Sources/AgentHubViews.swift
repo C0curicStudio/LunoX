@@ -93,7 +93,6 @@ struct HubSwitchView: View {
     var body: some View {
         List {
             Section("切到哪里") {
-                row("Claude Code · 订阅", "claude", nil, "arrow.triangle.2.circlepath")
                 VStack(alignment: .leading, spacing: 8) {
                     row("Claude Code · 备用 API", "claude", apiProvider.isEmpty ? providers.first.map(hubName) : apiProvider, "key", api: true)
                     if providers.count > 1 {
@@ -104,6 +103,11 @@ struct HubSwitchView: View {
                     if providers.isEmpty { Text("还没有备用 API，先到“备用 API”里添加。").font(.system(size: 13)).foregroundStyle(Theme.secondary) }
                 }
                 row("Hermes", "hermes", nil, "bolt.horizontal")
+            }
+            Section("回到 Claude 原生软件") {
+                row("停用备用 API，还原订阅账户", "claude", nil, "arrow.uturn.backward")
+                Text("客户端里的 Claude Code 只走 API，不登录账户。你在机器上用 Claude 原生软件（账户订阅）之前，点上面这一项，让机器上的 Claude Code 回到订阅。")
+                    .font(.system(size: 13)).foregroundStyle(Theme.secondary)
             }
             Section {
                 Text("切换时后端会真的改 Claude Code 的环境变量和 Hermes 的 provider，并启停 claude-rc。进度靠 work/PROGRESS.md 和 agentmemory 交接，不靠提示词。")
@@ -127,6 +131,8 @@ struct HubSwitchView: View {
         if let e = hub.progressError { s += "读取 PROGRESS.md 失败：\(e)\n" }
         else if (hub.progress ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { s += "⚠︎ PROGRESS.md 目前是空的，建议先让当前 agent 保存进度再切换。\n" }
         else { s += "进度已保存在 work/PROGRESS.md（最后更新：\(hub.progressTime ?? "未知")）。\n" }
+        let n = (hub.lists["sessions"] ?? []).count
+        if n > 0 { s += "现在有 \(n) 个会话在运行，切换后请到“项目与会话”里用“续传”接着做。\n" }
         s += "切换前后 agent 都会读写 PROGRESS.md 和 agentmemory 来接上进度。"
         return s
     }
