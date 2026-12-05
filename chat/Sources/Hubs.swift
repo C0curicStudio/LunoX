@@ -66,6 +66,7 @@ struct HubSheet: View {
                 case .plugins: PluginsHub()
                 case .collab: CollabSetup()
                 case .agentHub: AgentHubHub()
+                case .lunos: HubChatView(root: true)
                 }
             }
             .toolbar {
@@ -106,6 +107,7 @@ private struct BottomButton: View {
 
 struct ScheduleHub: View {
     @Environment(AppStore.self) private var store
+    @Environment(HubModel.self) private var hub
     @State private var editing: ScheduledTask?
     @State private var isNew = false
 
@@ -114,7 +116,7 @@ struct ScheduleHub: View {
 
     var body: some View {
         List {
-            hubHeader("定时任务", "到点自动新开对话，让 AI 帮你执行。需要 App 在前台或到点后打开（会推送通知提醒）。")
+            hubHeader("定时任务", "默认在云端由服务器上的 Hermes 到点执行，手机不用开着。也可以改成本地：到点自动新开对话，需要 App 在前台或到点后打开。")
             if !active.isEmpty {
                 Section("已启用") { ForEach(active) { row($0) } }
             }
@@ -144,7 +146,10 @@ struct ScheduleHub: View {
                     .font(.system(size: 18)).foregroundStyle(t.active ? Theme.accent : Theme.secondary).frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.title.isEmpty ? "未命名" : t.title).foregroundStyle(Theme.text)
-                    Text(t.scheduleText + (t.lastRun != nil && t.repeatKind == 0 ? " · 已执行" : "")).font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                    Text((t.isCloud ? "云端 · " : "本地 · ") + t.scheduleText + (t.lastRun != nil && t.repeatKind == 0 && !t.isCloud ? " · 已执行" : "")).font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                    if t.isCloud, let e = hub.scheduleErrors[t.id.uuidString] {
+                        Text("未同步到云端：" + e).font(.system(size: 12)).foregroundStyle(.red).lineLimit(3)
+                    }
                 }
                 Spacer()
                 Toggle("", isOn: Binding(
@@ -154,6 +159,7 @@ struct ScheduleHub: View {
                             store.prefs.scheduled[i].enabled = v
                             if v, t.repeatKind == 0, t.lastRun != nil { store.prefs.scheduled[i].lastRun = nil }
                             store.saveScheduled()
+                            if t.isCloud { let nt = store.prefs.scheduled[i]; Task { await hub.syncSchedule(nt) } }
                         }
                     })).labelsHidden()
             }
@@ -162,6 +168,7 @@ struct ScheduleHub: View {
         .swipeActions {
             Button(role: .destructive) {
                 store.prefs.scheduled.removeAll { $0.id == t.id }; store.saveScheduled()
+                if t.isCloud { Task { await hub.removeSchedule(t) } }
             } label: { Label("删除", systemImage: "trash") }
         }
     }
@@ -169,9 +176,17 @@ struct ScheduleHub: View {
 
 struct ScheduleEditor: View {
     @Environment(AppStore.self) private var store
+    @Environment(HubModel.self) private var hub
     @Environment(\.dismiss) private var dismiss
     @State var task: ScheduledTask
     let isNew: Bool
+
+    private var wasCloud: Bool { initialCloud }
+    @State private var initialCloud = false
+
+    private var cloudBinding: Binding<Bool> {
+        Binding(get: { task.isCloud }, set: { task.cloud = $0 })
+    }
 
     private var timeBinding: Binding<Date> {
         Binding(
@@ -192,6 +207,13 @@ struct ScheduleEditor: View {
                             if task.prompt.isEmpty { Text("到点要让 AI 做什么").foregroundStyle(.tertiary).padding(.top, 8).padding(.leading, 5).allowsHitTesting(false) }
                         }
                 } header: { Text("任务") }
+                Section {
+                    Picker("运行位置", selection: cloudBinding) {
+                        Text("云端 · Hermes").tag(true); Text("本地").tag(false)
+                    }.pickerStyle(.segmented)
+                } header: { Text("在哪里运行") } footer: {
+                    Text(task.isCloud ? "由服务器上的 Hermes 到点执行，手机不用开着。" : "需要 App 在前台，或到点后点开通知才会执行。")
+                }
                 Section("时间") {
                     Picker("重复", selection: $task.repeatKind) {
                         Text("仅一次").tag(0); Text("每天").tag(1); Text("每周").tag(2)
@@ -213,17 +235,23 @@ struct ScheduleEditor: View {
                 }
                 if !isNew {
                     Section {
-                        Button {
-                            if let id = store.runScheduled(task) { store.open(id); store.hub = nil }
-                        } label: { Label("立即运行一次", systemImage: "play.fill") }
+                        if !task.isCloud {
+                            Button {
+                                if let id = store.runScheduled(task) { store.open(id); store.hub = nil }
+                            } label: { Label("立即运行一次", systemImage: "play.fill") }
+                        }
                         Button(role: .destructive) {
-                            store.prefs.scheduled.removeAll { $0.id == task.id }; store.saveScheduled(); dismiss()
+                            let t = task
+                            store.prefs.scheduled.removeAll { $0.id == t.id }; store.saveScheduled()
+                            if t.isCloud || wasCloud { Task { await hub.removeSchedule(t) } }
+                            dismiss()
                         } label: { Label("删除任务", systemImage: "trash") }
                     }
                 }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle(isNew ? "新建任务" : "编辑任务").navigationBarTitleDisplayMode(.inline)
+            .onAppear { initialCloud = !isNew && task.isCloud }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -236,6 +264,8 @@ struct ScheduleEditor: View {
                         }
                         if isNew { t.created = Date(); store.addScheduled(t) }
                         else if let i = store.prefs.scheduled.firstIndex(where: { $0.id == t.id }) { store.prefs.scheduled[i] = t; store.saveScheduled() }
+                        if t.isCloud { Task { await hub.syncSchedule(t) } }
+                        else if wasCloud { Task { await hub.removeSchedule(t) } }
                         Haptic.success(); dismiss()
                     }
                     .disabled(task.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

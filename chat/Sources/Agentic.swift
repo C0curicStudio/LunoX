@@ -67,6 +67,9 @@ struct ScheduledTask: Codable, Identifiable, Hashable {
     var useTools = true
     var lastRun: Date?
     var created = Date()
+    /// true = 云端（服务器上的 Hermes 到点执行，新建默认）；nil / false = 本地（旧任务，需要 App 在前台或点开通知）
+    var cloud: Bool? = true
+    var isCloud: Bool { cloud == true }
 
     private var comps: DateComponents {
         var c = DateComponents(hour: hour, minute: minute)
@@ -76,7 +79,7 @@ struct ScheduledTask: Codable, Identifiable, Hashable {
 
     /// 最近一次“应该已经触发”的时间点（没触发过才算到期）
     func dueDate(now: Date = Date()) -> Date? {
-        guard enabled else { return nil }
+        guard enabled, !isCloud else { return nil }
         if repeatKind == 0 { return (lastRun == nil && once <= now) ? once : nil }
         guard let occ = Calendar.current.nextDate(after: now, matching: comps, matchingPolicy: .nextTime, direction: .backward) else { return nil }
         return occ > (lastRun ?? created) ? occ : nil
@@ -113,7 +116,7 @@ enum Scheduler {
         c.getPendingNotificationRequests { reqs in
             let old = reqs.map(\.identifier).filter { $0.hasPrefix(prefix) }
             c.removePendingNotificationRequests(withIdentifiers: old)
-            let live = tasks.filter { $0.active }
+            let live = tasks.filter { $0.active && !$0.isCloud }
             guard !live.isEmpty else { return }
             c.requestAuthorization(options: [.alert, .sound]) { ok, _ in
                 guard ok else { return }

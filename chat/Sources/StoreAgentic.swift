@@ -146,15 +146,26 @@ final class AgentOps: @unchecked Sendable {
                     guard task.once > Date() else { return ("一次性任务需要将来的 date（yyyy-MM-dd）", true) }
                 }
                 guard !task.prompt.isEmpty else { return ("prompt 不能为空", true) }
-                if action == "create" { task.created = Date(); s.addScheduled(task); return ("已创建：\(task.title)（\(task.scheduleText)）", false) }
+                if action == "create" {
+                    task.created = Date(); s.addScheduled(task)
+                    if task.isCloud, let h = s.hubModel { let t = task; Task { await h.syncSchedule(t) } }
+                    return ("已创建：\(task.title)（\(task.scheduleText)\(task.isCloud ? "，云端 Hermes 执行" : "")）", false)
+                }
                 if let i = s.prefs.scheduled.firstIndex(where: { $0.id == task.id }) { s.prefs.scheduled[i] = task; s.saveScheduled() }
+                if task.isCloud, let h = s.hubModel { let t = task; Task { await h.syncSchedule(t) } }
                 return ("已更新：\(task.title)（\(task.scheduleText)）", false)
             case "delete", "enable", "disable", "run":
                 guard let t = findTask(key), let i = s.prefs.scheduled.firstIndex(where: { $0.id == t.id }) else { return ("没找到这个任务，先 list 看看", true) }
                 switch action {
-                case "delete": s.prefs.scheduled.remove(at: i); s.saveScheduled(); return ("已删除：\(t.title)", false)
-                case "enable": s.prefs.scheduled[i].enabled = true; s.saveScheduled(); return ("已启用：\(t.title)", false)
-                case "disable": s.prefs.scheduled[i].enabled = false; s.saveScheduled(); return ("已停用：\(t.title)", false)
+                case "delete":
+                    s.prefs.scheduled.remove(at: i); s.saveScheduled()
+                    if t.isCloud, let h = s.hubModel { Task { await h.removeSchedule(t) } }
+                    return ("已删除：\(t.title)", false)
+                case "enable", "disable":
+                    s.prefs.scheduled[i].enabled = action == "enable"; s.saveScheduled()
+                    let nt = s.prefs.scheduled[i]
+                    if nt.isCloud, let h = s.hubModel { Task { await h.syncSchedule(nt) } }
+                    return ((action == "enable" ? "已启用：" : "已停用：") + t.title, false)
                 default:
                     return s.runScheduled(t) != nil ? ("已在新对话里开始执行：\(t.title)", false) : ("没有可用的模型", true)
                 }

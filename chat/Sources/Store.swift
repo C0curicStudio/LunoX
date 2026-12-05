@@ -69,7 +69,7 @@ final class AppStore {
     var entity: EntityRef?
     var showTools = false
     /// 侧边栏里的独立功能页
-    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins, collab, agentHub; var id: String { rawValue } }
+    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins, collab, agentHub, lunos; var id: String { rawValue } }
     var hub: Hub?
     /// 待用户确认安装的技能链接（由模型 / 外部触发）
     var pendingImport: String?
@@ -86,6 +86,7 @@ final class AppStore {
     private static let saveQueue = DispatchQueue(label: "luno.save", qos: .utility)
     var openAIPanel = false
     @ObservationIgnored weak var browserStore: BrowserStore?
+    @ObservationIgnored weak var hubModel: HubModel?
     @ObservationIgnored private var agent: BrowserAgent?
     var translatingID: UUID?
 

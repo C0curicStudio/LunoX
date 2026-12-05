@@ -130,7 +130,21 @@ struct HubConfig: Codable, Equatable {
     var bridgeOn = false
     var whitelist: [String] = []
     var recentProjects: [String] = []
-    var lastAgent = "claude"
+    /// 默认 Hermes
+    var lastAgent = "hermes"
+    /// 侧边栏“本地 / 云端”，默认云端
+    var cloud = true
+
+    init() {}
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? baseURL
+        bridgeOn = try c.decodeIfPresent(Bool.self, forKey: .bridgeOn) ?? false
+        whitelist = try c.decodeIfPresent([String].self, forKey: .whitelist) ?? []
+        recentProjects = try c.decodeIfPresent([String].self, forKey: .recentProjects) ?? []
+        lastAgent = try c.decodeIfPresent(String.self, forKey: .lastAgent) ?? "hermes"
+        cloud = try c.decodeIfPresent(Bool.self, forKey: .cloud) ?? true
+    }
 }
 
 struct HubAuditEntry: Codable, Identifiable {
@@ -164,6 +178,8 @@ enum HubPath {
     static let memRemember = "/api/memory/remember"
     static let memList = "/api/memory/list"
     static let browserWS = "/api/browser/ws"
+    static let chat = "/api/chat"                  // Lunos 对话（待后端文档）
+    static let schedules = "/api/schedules"        // 云端定时任务（待后端文档）
 }
 
 // MARK: 中枢模型
@@ -193,8 +209,12 @@ final class HubModel {
     var retentionError: String?
 
     let bridge = HubBridge()
+    let chat = HubChat()
+    /// 云端定时任务同步失败的原因（任务 id → 后端原始错误）
+    var scheduleErrors: [String: String] = [:]
 
     init() {
+        chat.model = self
         if let d = UserDefaults.standard.data(forKey: "agenthub.cfg"), let c = try? JSONDecoder().decode(HubConfig.self, from: d) { cfg = c }
         token = HubKeychain.get("token") ?? ""
         bridge.model = self
@@ -370,6 +390,41 @@ final class HubModel {
             retention = (v as? JObj) ?? [:]
             retentionError = nil
         } catch { retentionError = error.localizedDescription }
+    }
+
+    // MARK: 云端定时任务（由服务器上的 Hermes 到点执行）
+
+    private func scheduleBody(_ t: ScheduledTask) -> JObj {
+        var b: JObj = [
+            "id": t.id.uuidString, "title": t.title, "prompt": t.prompt,
+            "repeat": ["once", "daily", "weekly"][min(max(t.repeatKind, 0), 2)],
+            "time": String(format: "%02d:%02d", t.hour, t.minute),
+            "enabled": t.enabled, "useTools": t.useTools,
+            "agent": "hermes", "tz": TimeZone.current.identifier,
+        ]
+        switch t.repeatKind {
+        case 2:
+            b["weekday"] = t.weekday
+            b["cron"] = "\(t.minute) \(t.hour) * * \(t.weekday - 1)"   // cron：0 = 周日
+        case 0:
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"
+            b["at"] = f.string(from: t.once)
+        default:
+            b["cron"] = "\(t.minute) \(t.hour) * * *"
+        }
+        return b
+    }
+
+    /// 新建 / 修改 / 启停都走这里（后端按 id 覆盖）
+    func syncSchedule(_ t: ScheduledTask) async {
+        let r = await send("POST", HubPath.schedules, body: scheduleBody(t))
+        scheduleErrors[t.id.uuidString] = r.ok ? nil : r.text
+    }
+
+    func removeSchedule(_ t: ScheduledTask) async {
+        let r = await send("DELETE", HubPath.schedules, query: ["id": t.id.uuidString], body: ["id": t.id.uuidString])
+        scheduleErrors[t.id.uuidString] = nil
+        if !r.ok { scheduleErrors["删除失败 " + t.id.uuidString] = r.text }
     }
 
     // MARK: 审计 / 域名

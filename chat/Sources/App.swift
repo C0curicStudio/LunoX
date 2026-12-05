@@ -36,7 +36,7 @@ struct LunoChatApp: App {
                 .environment(store)
                 .environment(browser)
                 .environment(hub)
-                .onAppear { store.browserStore = browser; hub.attach(store: store, browser: browser) }
+                .onAppear { store.browserStore = browser; store.hubModel = hub; hub.attach(store: store, browser: browser) }
                 .onChange(of: phase) { _, p in if p == .active { hub.bridge.kick() } }
                 .tint(Theme.accent)
                 .preferredColorScheme(store.prefs.colorScheme == 1 ? .light : (store.prefs.colorScheme == 2 ? .dark : nil))

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SidebarView: View {
     @Environment(AppStore.self) private var store
+    @Environment(HubModel.self) private var hub
     let close: () -> Void
     @State private var query = ""
     @State private var tagFilter = ""
@@ -137,13 +138,10 @@ struct SidebarView: View {
 
     /// 顶部通栏切换：本地（App 里的对话）/ 云端（Agent 中枢，遥控服务器上的 Claude Code / Hermes）。
     private var modeSwitch: some View {
-        let cloud = store.hub == .agentHub
+        let cloud = hub.cfg.cloud
         return HStack(spacing: 4) {
-            modeSeg("iphone", "本地", on: !cloud) { Haptic.select() }
-            modeSeg("cloud", "云端", on: cloud) {
-                Haptic.select(); close()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.hub = .agentHub }
-            }
+            modeSeg("iphone", "本地", on: !cloud) { Haptic.select(); withAnimation(.snappy) { hub.update { $0.cloud = false } } }
+            modeSeg("cloud", "云端", on: cloud) { Haptic.select(); withAnimation(.snappy) { hub.update { $0.cloud = true } } }
         }
         .padding(4)
         .background(Theme.userBubble.opacity(0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -167,16 +165,26 @@ struct SidebarView: View {
     private var navRows: some View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
+            if hub.cfg.cloud {
+                navRow(AnyView(AgentMark(size: 30, active: hub.chat.busy)), "Lunos", nil) { close(); store.hub = .lunos }
+                nav("server.rack", "Agent 中枢", nil) { close(); store.hub = .agentHub }
+            }
             nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
-            nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
+            if !hub.cfg.cloud {
+                nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
+            }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }
     }
 
     private func nav(_ icon: String, _ title: String, _ badge: String?, _ action: @escaping () -> Void) -> some View {
+        navRow(AnyView(Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text)), title, badge, action)
+    }
+
+    private func navRow(_ icon: AnyView, _ title: String, _ badge: String?, _ action: @escaping () -> Void) -> some View {
         Button { Haptic.select(); action() } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text).frame(width: 30)
+                icon.frame(width: 30)
                 Text(title).font(.system(size: 19)).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if let badge { Text(badge).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
