@@ -332,7 +332,7 @@ struct CloudChatView: View {
     private func typing(_ m: ChatMessage) -> some View {
         let step = m.reasoning.split(separator: "\n").last(where: { $0.hasPrefix("• ") }).map { String($0.dropFirst(2)) } ?? ""   // 只露出“正在做的那一步”，不显示模型的思考内容
         return VStack(alignment: .leading, spacing: 4) {
-            TypingDots().padding(.horizontal, 16).padding(.vertical, 14)
+            ChatDots().padding(.horizontal, 16).padding(.vertical, 14)
                 .background(Theme.userBubble, in: Self.shape(mine: false, tail: true))
             if !step.isEmpty {
                 Text(step).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1).padding(.leading, 8)
@@ -539,7 +539,7 @@ struct BriefCard: View {
 }
 
 /// “对方正在输入”：三个依次跳动的点
-struct TypingDots: View {
+struct ChatDots: View {
     var body: some View {
         TimelineView(.animation) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
