@@ -1,15 +1,17 @@
 import SwiftUI
+import PhotosUI
 
 /// 云端聊天：iMessage 风格。Claude Code 经 SSH 无头运行（claude -p，流式 JSON），Hermes 走 API。
 extension AppStore {
-    func sendCloud(_ raw: String) {
+    func sendCloud(_ raw: String, attachments: [Attachment] = []) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty || !attachments.isEmpty else { return }
         let agent = current.map { $0.agent.isEmpty ? cloudAgent : $0.agent } ?? (DevServer.shared.configured ? "cc" : "hermes")
         if agent == "hermes" {
             guard provider != nil else { showCloudConnect = true; return }
-            send(text); return
+            send(text, attachments: attachments); return
         }
+        if !attachments.isEmpty { notice = "Claude Code 暂不支持图片，请切到 Hermes（Lunos）发作业照片"; return }
         guard DevServer.shared.configured else { showCloudConnect = true; return }
         if isStreaming { return }
         if current == nil {
@@ -154,6 +156,10 @@ struct CloudChatView: View {
     @State private var showConn = false
     @State private var showDrafts = false
     @State private var showRuns = false
+    @State private var pending: [Attachment] = []
+    @State private var showPhotos = false
+    @State private var showCamera = false
+    @State private var photoItems: [PhotosPickerItem] = []
     @FocusState private var focused: Bool
 
     private var conv: Conversation? { store.current }
@@ -171,6 +177,21 @@ struct CloudChatView: View {
         .sheet(isPresented: $showDrafts) { DraftsSheet() }
         .sheet(isPresented: $showRuns) { RunsSheet() }
         .task { await LunosPoller.requestAuthorization(); await HubModel.shared.refresh(store.hubProvider) }
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                for it in items {
+                    if let d = try? await it.loadTransferable(type: Data.self), let a = Attachments.makeImage(d, name: "作业") { withAnimation(.snappy) { pending.append(a) } }
+                }
+                photoItems = []
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { img in
+                if let d = img.jpegData(compressionQuality: 0.9), let a = Attachments.makeImage(d, name: "作业") { withAnimation(.snappy) { pending.append(a) } }
+            }.ignoresSafeArea()
+        }
     }
 
     // MARK: 顶栏：菜单 · 当前 agent · 更多
@@ -275,11 +296,13 @@ struct CloudChatView: View {
 
     // MARK: 输入
 
-    private var isOpen: Bool { focused || !text.trimmingCharacters(in: .whitespaces).isEmpty }
-    private var canSend: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var isOpen: Bool { focused || !text.trimmingCharacters(in: .whitespaces).isEmpty || !pending.isEmpty }
+    private var canSend: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty || !pending.isEmpty }
 
     private var plusMenu: some View {
         Menu {
+            Button { showPhotos = true } label: { Label("相册（作业照片）", systemImage: "photo") }
+            Button { showCamera = true } label: { Label("拍照", systemImage: "camera") }
             Button { showConn = true } label: { Label("连接方式（API / 订阅 / Hermes）", systemImage: "arrow.left.arrow.right") }
             Button { showModels = true } label: { Label("模型与供应商", systemImage: "cpu") }
             Button { store.openCloudDesktop() } label: { Label("云端桌面", systemImage: "desktopcomputer") }
@@ -296,7 +319,7 @@ struct CloudChatView: View {
         Button {
             Haptic.confirm()
             if store.isStreaming { store.stop() }
-            else { let t = text; text = ""; store.sendCloud(t) }
+            else { let t = text, a = pending; text = ""; pending = []; store.sendCloud(t, attachments: a) }
         } label: {
             Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
                 .frame(width: 40, height: 40).background(Circle().fill(Theme.text.opacity(!canSend && !store.isStreaming ? 0.25 : 1)))
@@ -318,6 +341,21 @@ struct CloudChatView: View {
     /// 和普通聊天的输入栏一致：“＋”在最左边；点开输入框就展开，可以选模型
     private var composer: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !pending.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(pending) { a in
+                            AttachmentChip(att: a, size: 64)
+                                .overlay(alignment: .topTrailing) {
+                                    Button { Attachments.remove(a); withAnimation(.snappy) { pending.removeAll { $0.id == a.id } } } label: {
+                                        Image(systemName: "xmark.circle.fill").font(.system(size: 18)).symbolRenderingMode(.palette).foregroundStyle(.white, Color.black.opacity(0.55))
+                                    }.offset(x: 6, y: -6)
+                                }
+                                .padding(.top, 6).padding(.trailing, 6)
+                        }
+                    }.padding(.horizontal, 8)
+                }
+            }
             HStack(alignment: .bottom, spacing: 6) {
                 if !isOpen { plusMenu }
                 TextField("Message", text: $text, axis: .vertical).lineLimit(1...6).focused($focused)

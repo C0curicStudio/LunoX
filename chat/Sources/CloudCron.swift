@@ -26,6 +26,13 @@ final class CloudCronModel {
         return ""
     }
 
+    private static func nextText(_ raw: String) -> String {
+        guard !raw.isEmpty else { return "" }
+        guard let d = J.date(raw) else { return raw }
+        let f = DateFormatter(); f.dateFormat = "M月d日 HH:mm"
+        return f.string(from: d)
+    }
+
     func refresh(_ store: AppStore) async {
         loading = true; defer { loading = false }
         var out: [CloudJob] = []
@@ -40,7 +47,7 @@ final class CloudCronModel {
                     out.append(CloudJob(id: J.pick(r, ["id", "job_id"]) ?? "h\(i)", agent: "hermes",
                                         name: J.pick(r, ["name", "title"]) ?? "任务", schedule: Self.schedText(r["schedule"]),
                                         prompt: J.pick(r, ["prompt", "instruction", "task"]) ?? "", model: J.pick(r, ["model", "provider"]) ?? "",
-                                        enabled: on, next: J.pick(r, ["next_run_at", "nextRun", "next_run", "next"]) ?? ""))
+                                        enabled: on, next: Self.nextText(J.pick(r, ["nextRunAt", "next_run_at", "nextRun", "next_run", "next"]) ?? "")))
                 }
             } catch { errs.append("Hermes：" + HubClient.explain(error)) }
         }
@@ -64,13 +71,13 @@ final class CloudCronModel {
         do {
             if j.agent == "hermes" {
                 guard let c = store.hubClient else { throw HubError("还没连接云端") }
-                var body: [String: Any] = ["schedule": j.schedule, "prompt": j.prompt, "name": j.name, "timezone": "Asia/Shanghai"]
+                var body: [String: Any] = ["schedule": j.schedule, "prompt": j.prompt, "name": j.name]
                 if isNew {
-                    body["deliver"] = "inbox"
                     if let providerID { body["provider"] = providerID }
                     if !j.model.isEmpty { body["model"] = j.model }
                     _ = try await c.ok("POST", "/api/hermes/cron", body: body)
                 } else {
+                    body["timezone"] = "Asia/Shanghai"
                     _ = try await c.ok("POST", "/api/hermes/cron/\(j.id)/edit", body: body)
                 }
             } else {
@@ -170,11 +177,19 @@ struct CloudJobEditor: View {
     let onSave: (CloudJob, String?) -> Void
     @State private var providerID: String?
     @State private var hub = HubModel.shared
+    @State private var spec: CronSpec
 
-    private static let presets: [(String, String)] = [
-        ("每天 7:00", "0 7 * * *"), ("每天 20:30", "30 20 * * *"), ("工作日 8:00", "0 8 * * 1-5"),
-        ("每小时", "0 * * * *"), ("每周日 20:00", "0 20 * * 0"),
-    ]
+    init(job: CloudJob, isNew: Bool, onSave: @escaping (CloudJob, String?) -> Void) {
+        _job = State(initialValue: job)
+        self.isNew = isNew
+        self.onSave = onSave
+        _spec = State(initialValue: CronSpec.parse(job.schedule))
+    }
+
+    private var timeBinding: Binding<Date> {
+        Binding(get: { Calendar.current.date(from: DateComponents(hour: spec.hour, minute: spec.minute)) ?? Date() },
+                set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); spec.hour = c.hour ?? 0; spec.minute = c.minute ?? 0 })
+    }
 
     var body: some View {
         NavigationStack {
@@ -197,14 +212,33 @@ struct CloudJobEditor: View {
                     Text(job.agent == "hermes" ? "模型在新建时指定；已有任务只能改时间、名称和提示词。" : "Claude Code 的任务由服务器 crontab 执行，输出保存在服务器 ~/.luno/cron/ 下。")
                 }
                 Section {
-                    TextField("cron 表达式，如 0 7 * * *", text: $job.schedule).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .font(.system(.body, design: .monospaced))
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack { ForEach(Self.presets, id: \.1) { p in
-                            Button(p.0) { job.schedule = p.1 }.buttonStyle(.bordered).controlSize(.small)
-                        } }
+                    Picker("重复", selection: $spec.kind) {
+                        Text("每天").tag(0); Text("工作日").tag(1); Text("每周").tag(2); Text("每小时").tag(3); Text("自定义").tag(4)
                     }
-                } header: { Text("时间（上海时区）") } footer: { Text("分 时 日 月 周。例如 30 20 * * * = 每天 20:30。") }
+                    if spec.kind <= 2 {
+                        DatePicker("时间", selection: timeBinding, displayedComponents: .hourAndMinute).datePickerStyle(.wheel).labelsHidden().frame(maxWidth: .infinity)
+                    }
+                    if spec.kind == 2 {
+                        HStack(spacing: 6) {
+                            ForEach(0..<7, id: \.self) { d in
+                                let on = spec.weekdays.contains(d)
+                                Button {
+                                    if on, spec.weekdays.count > 1 { spec.weekdays.remove(d) } else { spec.weekdays.insert(d) }
+                                } label: {
+                                    Text(CronSpec.dayNames[d]).font(.system(size: 15, weight: .medium))
+                                        .frame(maxWidth: .infinity).frame(height: 40)
+                                        .foregroundStyle(on ? Theme.onAccent : Theme.text)
+                                        .background(on ? Theme.accent : Theme.userBubble, in: Circle())
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    if spec.kind == 3 { Stepper("每小时的第 \(spec.minute) 分", value: $spec.minute, in: 0...59) }
+                    if spec.kind == 4 {
+                        TextField("cron 表达式，如 40 19 * * *", text: $spec.raw).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .font(.system(.body, design: .monospaced))
+                    }
+                } header: { Text("时间（上海时区）") } footer: { Text("将生成：" + spec.expr) }
                 Section("提示词") {
                     TextEditor(text: $job.prompt).frame(minHeight: 140)
                 }
@@ -215,11 +249,50 @@ struct CloudJobEditor: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("保存") {
                         job.name = job.name.trimmingCharacters(in: .whitespaces).isEmpty ? "任务" : job.name
+                        job.schedule = spec.expr
                         onSave(job, providerID); dismiss()
-                    }.disabled(job.schedule.split(separator: " ").count != 5 || job.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }.disabled(spec.expr.split(separator: " ").count != 5 || job.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .task { await hub.refresh(store.hubProvider) }
         }
+    }
+}
+
+/// 时间选择器 ⇄ cron 表达式
+struct CronSpec: Equatable {
+    static let dayNames = ["日", "一", "二", "三", "四", "五", "六"]
+    var kind = 0              // 0 每天  1 工作日  2 每周  3 每小时  4 自定义
+    var hour = 8
+    var minute = 0
+    var weekdays: Set<Int> = [1]
+    var raw = ""
+
+    var expr: String {
+        switch kind {
+        case 0: return "\(minute) \(hour) * * *"
+        case 1: return "\(minute) \(hour) * * 1-5"
+        case 2: return "\(minute) \(hour) * * " + weekdays.sorted().map(String.init).joined(separator: ",")
+        case 3: return "\(minute) * * * *"
+        default: return raw.trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    static func parse(_ s: String) -> CronSpec {
+        var c = CronSpec(); c.raw = s
+        let p = s.split(separator: " ").map(String.init)
+        guard p.count == 5, let m = Int(p[0]), p[2] == "*", p[3] == "*" else { c.kind = 4; return c }
+        c.minute = m
+        if p[1] == "*", p[4] == "*" { c.kind = 3; return c }
+        guard let h = Int(p[1]) else { c.kind = 4; return c }
+        c.hour = h
+        if p[4] == "*" { c.kind = 0 }
+        else if p[4] == "1-5" { c.kind = 1 }
+        else {
+            let ds = p[4].split(separator: ",").compactMap { Int($0) }
+            if !ds.isEmpty, ds.count == p[4].split(separator: ",").count, ds.allSatisfy({ (0...6).contains($0) }) { c.kind = 2; c.weekdays = Set(ds) }
+            else { c.kind = 4 }
+        }
+        return c
     }
 }

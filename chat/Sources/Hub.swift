@@ -516,6 +516,7 @@ final class HubDrafts {
 /// 收件箱一条：早报、晚间复习、任务结果、草稿提醒都在这里
 struct HubInboxItem {
     var id: String
+    var rawID: String
     var ts: String
     var text: String
     var draftId: String?
@@ -524,7 +525,8 @@ struct HubInboxItem {
         let title = J.pick(r, ["title"]) ?? "", body = J.pick(r, ["body", "text", "content", "message"]) ?? ""
         guard !(title.isEmpty && body.isEmpty) else { return nil }
         ts = J.pick(r, ["ts", "time", "created_at"]) ?? ""
-        id = "i:" + (J.pick(r, ["id", "uuid"]) ?? "\(ts)\(index)")
+        rawID = J.pick(r, ["id", "uuid"]) ?? ""
+        id = "i:" + (rawID.isEmpty ? "\(ts)\(index)" : rawID)
         text = title.isEmpty ? body : (body.isEmpty ? "**\(title)**" : "**\(title)**\n\n\(body)")
         draftId = J.pick(r, ["draftId", "draft_id"])
     }
@@ -560,6 +562,8 @@ enum LunosPoller {
         ud.set(Array(seen.prefix(800)), forKey: "hub.seen"); ud.set(true, forKey: "hub.seeded")
         guard !first, !fresh.isEmpty else { return }
         for f in fresh { store.receiveAgentMessage(agent: "hermes", text: f.text) }
+        let ids = fresh.map(\.rawID).filter { !$0.isEmpty }
+        if !ids.isEmpty { _ = try? await c.ok("POST", "/api/hermes/inbox/read", body: ["ids": ids]) }
         if !store.isLunosOpen {
             let first = fresh[0].text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "\n\n", with: "：")
             await notify(fresh.count == 1 ? String(first.prefix(120)) : "\(fresh.count) 条新消息：" + String(first.prefix(80)), badge: HubDrafts.shared.open.count)
