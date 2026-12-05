@@ -8,6 +8,7 @@ extension Notification.Name {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        HubNotifier.registerBackground()
         return true
     }
 
@@ -16,6 +17,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.notification.request.content.userInfo["hub"] as? String == "lunos" {
+            await MainActor.run { NotificationCenter.default.post(name: .lunoOpenLunos, object: nil) }
+        }
         if let p = response.notification.request.content.userInfo["prompt"] as? String {
             await MainActor.run { NotificationCenter.default.post(name: .lunoRunPrompt, object: p) }
         }
@@ -36,8 +40,12 @@ struct LunoChatApp: App {
                 .environment(store)
                 .environment(browser)
                 .environment(hub)
-                .onAppear { store.browserStore = browser; store.hubModel = hub; hub.attach(store: store, browser: browser) }
-                .onChange(of: phase) { _, p in if p == .active { hub.bridge.kick() } }
+                .onAppear { store.browserStore = browser; store.hubModel = hub; hub.attach(store: store, browser: browser); HubNotifier.shared.start(hub) }
+                .onReceive(NotificationCenter.default.publisher(for: .lunoOpenLunos)) { _ in store.hub = .lunos }
+                .onChange(of: phase) { _, p in
+                    if p == .active { hub.bridge.kick() }
+                    if p == .background { HubNotifier.shared.scheduleRefresh() }
+                }
                 .tint(Theme.accent)
                 .preferredColorScheme(store.prefs.colorScheme == 1 ? .light : (store.prefs.colorScheme == 2 ? .dark : nil))
         }

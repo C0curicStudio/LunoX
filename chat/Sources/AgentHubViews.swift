@@ -87,6 +87,8 @@ struct AgentHubHub: View {
                 NavigationLink { HubMemoryView() } label: { Label("记忆", systemImage: "brain") }
                 NavigationLink { HubHermesMemoryView() } label: { Label("助手记忆与资料", systemImage: "books.vertical") }
                 NavigationLink { HubModulesView() } label: { Label("Hermes 模块", systemImage: "square.stack.3d.up") }
+                NavigationLink { HubMailView() } label: { Label("邮件", systemImage: "envelope") }
+                NavigationLink { HubDashboardView() } label: { Label("Hermes 面板", systemImage: "gauge.with.dots.needle.bottom.50percent") }
             }
             Section("手机与设置") {
                 NavigationLink { HubBridgeView() } label: { Label("手机浏览器桥", systemImage: "iphone.and.arrow.forward") }
@@ -862,6 +864,8 @@ struct HubSettingsView: View {
     @State private var testResult: String?
     @State private var err: String?
     @State private var warmAsk = false
+    @State private var notify = HubNotifier.enabled
+    @State private var notifyHint: String?
 
     private var ttlIsHour: Bool {
         guard let v = hub.retention?.s("promptCacheTtl", "cacheTtl", "prompt_cache_ttl")?.lowercased() else { return true }
@@ -881,6 +885,19 @@ struct HubSettingsView: View {
                 }
                 if let testResult { Text(testResult).font(.system(size: 13)).foregroundStyle(Theme.secondary).textSelection(.enabled) }
                 Text("只有加入同一个 Tailscale 网络的设备能访问。不要填公网地址。令牌存在系统钥匙串里。").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+            }
+            Section {
+                Toggle("新消息 / 待确认通知", isOn: Binding(get: { notify }, set: { on in
+                    if on {
+                        Task {
+                            if await HubNotifier.requestAuth() { HubNotifier.enabled = true; notify = true; HubNotifier.shared.scheduleRefresh() }
+                            else { notify = false; notifyHint = "系统里没有开通知权限，请到 设置 › 通知 › LunoX 打开" }
+                        }
+                    } else { HubNotifier.enabled = false; notify = false }
+                }))
+                if let notifyHint { Text(notifyHint).font(.system(size: 12)).foregroundStyle(.red) }
+            } header: { Text("通知") } footer: {
+                Text("没有推送服务：App 在后台还活着时每 30 秒查一次，另外靠系统不定时唤醒检查，不保证及时。要及时就把 App 留在后台别划掉。通知里只有一句话标题。")
             }
             Section("缓存与保留（写入服务器）") {
                 if hub.retention != nil {
