@@ -65,6 +65,7 @@ struct HubSheet: View {
                 case .projects: ProjectsHub()
                 case .plugins: PluginsHub()
                 case .collab: CollabSetup()
+                case .agentHub: AgentHubHub()
                 }
             }
             .toolbar {

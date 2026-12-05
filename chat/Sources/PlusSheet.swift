@@ -78,6 +78,9 @@ struct PlusSheet: View {
                         navRow("person.2", "多模型协作", value: nil) {
                             dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .collab }
                         }
+                        navRow("server.rack", "Agent 中枢", value: nil) {
+                            dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .agentHub }
+                        }
                         navRow("list.bullet.clipboard", "工作流", value: nil) {
                             dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .workflows }
                         }

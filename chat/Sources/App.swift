@@ -27,13 +27,17 @@ struct LunoChatApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = AppStore()
     @State private var browser = BrowserStore()
+    @State private var hub = HubModel()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(store)
                 .environment(browser)
-                .onAppear { store.browserStore = browser }
+                .environment(hub)
+                .onAppear { store.browserStore = browser; hub.attach(store: store, browser: browser) }
+                .onChange(of: phase) { _, p in if p == .active { hub.bridge.kick() } }
                 .tint(Theme.accent)
                 .preferredColorScheme(store.prefs.colorScheme == 1 ? .light : (store.prefs.colorScheme == 2 ? .dark : nil))
         }

@@ -126,9 +126,9 @@ final class BrowserAgent {
 
     private func intArg(_ a: [String: Any], _ k: String) -> Int { (a[k] as? Int) ?? Int((a[k] as? Double) ?? Double(Int((a[k] as? String) ?? "") ?? 0)) }
 
-    func run(_ a: [String: Any]) async -> (text: String, isError: Bool) {
+    func run(_ a: [String: Any], capture: Bool = true) async -> (text: String, isError: Bool) {
         let r = await perform(a)
-        await captureMeta((a["action"] as? String) ?? "")
+        if capture { await captureMeta((a["action"] as? String) ?? "") }
         return r
     }
 

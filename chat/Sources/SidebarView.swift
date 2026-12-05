@@ -139,6 +139,7 @@ struct SidebarView: View {
         return VStack(alignment: .leading, spacing: 0) {
             nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
             nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
+            nav("server.rack", "Agent 中枢", nil) { close(); store.hub = .agentHub }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }
     }
