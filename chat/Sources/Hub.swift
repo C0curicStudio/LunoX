@@ -69,9 +69,30 @@ struct HubError: LocalizedError {
 
 // MARK: 管理接口客户端
 
+/// 指向 tailnet 的地址走内置 Tailscale 的本机 SOCKS5，其余用系统默认
+enum HubNet {
+    nonisolated(unsafe) private static var cached: (port: Int, session: URLSession)?
+
+    static func session(host: String?) -> URLSession {
+        guard Tailscale.socksPort > 0, let h = host, Tailscale.routes(host: h) else { return .shared }
+        let port = Tailscale.socksPort
+        if let c = cached, c.port == port { return c.session }
+        let cfg = URLSessionConfiguration.default
+        cfg.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port]
+        let s = URLSession(configuration: cfg)
+        cached = (port, s)
+        return s
+    }
+}
+
 struct HubClient {
     let root: String
     let key: String
+
+    var host: String? { URL(string: root)?.host }
+    var session: URLSession { HubNet.session(host: host) }
+    /// http(s) → ws(s)
+    var wsRoot: String { root.replacingOccurrences(of: "https://", with: "wss://").replacingOccurrences(of: "http://", with: "ws://") }
 
     /// 云端连接（Provider.cloud）→ 管理接口。管理地址没填就用对话地址去掉 /v1。
     init?(_ p: Provider?) {
@@ -112,8 +133,9 @@ struct HubClient {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
+        if let h = host, Tailscale.routes(host: h) { await Tailscale.shared.ensureRunning() }
         do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            let (data, resp) = try await session.data(for: req)
             return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
         } catch { throw HubError(Self.explain(error)) }
     }
@@ -686,7 +708,7 @@ final class HubRun {
                 req.timeoutInterval = 600
                 req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                 if !c.key.isEmpty { req.setValue("Bearer \(c.key)", forHTTPHeaderField: "Authorization") }
-                let (bytes, _) = try await URLSession.shared.bytes(for: req)
+                let (bytes, _) = try await c.session.bytes(for: req)
                 for try await line in bytes.lines {
                     if Task.isCancelled { break }
                     guard line.hasPrefix("data:") else { continue }
