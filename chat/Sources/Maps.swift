@@ -211,7 +211,7 @@ struct MapCard: View {
         .frame(maxWidth: UIScreen.main.bounds.width * 0.86, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-        .task { await model.load(spec); let f = model.fact; if !f.isEmpty { onResult(f) } }
+        .task { await model.load(spec); onResult(model.fact) }
     }
 
     private func openMaps() { UIApplication.shared.open(url) }

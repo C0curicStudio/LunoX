@@ -43,7 +43,7 @@ struct RootView: View {
                     // 一开始就锁定方向：明显横向才算侧边栏 / 浏览器手势，其余（滚动、斜着划）一律不管
                     if axis == 0 { axis = (w > h * 2.4 && w > 30) ? 1 : 2 }
                     guard axis == 1, !store.showBrowser else { return }
-                    if v.translation.width < -20 { WebPrewarm.warm() }
+                    if v.translation.width < -20, !store.cloudMode { WebPrewarm.warm() }
                     drag = v.translation.width
                 }
                 .onEnded { v in
@@ -53,7 +53,7 @@ struct RootView: View {
                         if drag != 0 { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { drag = 0 } }
                         return
                     }
-                    if !open, v.translation.width < -130 {
+                    if !open, !store.cloudMode, v.translation.width < -130 {
                         Haptic.confirm()
                         withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { drag = 0; store.showBrowser = true }
                         return
