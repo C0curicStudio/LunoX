@@ -3,5 +3,6 @@
 
 #import "ISHKernel.h"
 #import "ISHShellExecutor.h"
+#import "luno_ts.h"
 
 #endif

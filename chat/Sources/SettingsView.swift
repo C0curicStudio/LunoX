@@ -21,25 +21,42 @@ struct SettingsView: View {
                     }
                 }
                 Section {
-                    NavigationLink { ToolsView() } label: { Label("工具与 MCP", systemImage: "wrench.and.screwdriver") }
-                    NavigationLink { PhoneToolsView() } label: { Label("手机能力", systemImage: "iphone.gen3") }
-                    NavigationLink { ExtrasGuideView() } label: { Label("键盘、Safari 扩展与组件", systemImage: "puzzlepiece.extension") }
-                    NavigationLink { DisplayView() } label: { Label("显示", systemImage: "textformat.size") }
-                    NavigationLink { UsageView() } label: { Label("用量", systemImage: "chart.bar.xaxis") }
-                    NavigationLink { StorageView() } label: { Label("存储空间", systemImage: "internaldrive") }
-                    NavigationLink { SandboxView() } label: { Label("Linux 沙盒（Agent）", systemImage: "terminal") }
-                    NavigationLink { WorldBookView() } label: { Label("世界书", systemImage: "book.closed") }
-                    NavigationLink { StringListView(title: "快捷短语", footer: "在输入栏的“＋”菜单里一键插入。", placeholder: "例如：请用简洁的语言回答", keyPath: \.quickPhrases) } label: { Label("快捷短语", systemImage: "text.badge.plus") }
-                    NavigationLink { StringListView(title: "记忆", footer: "模型会在每次对话里参考这些内容。开启工具调用后，模型也会自己添加。", placeholder: "例如：我是初三学生，在学法语", keyPath: \.memories) } label: { Label("记忆", systemImage: "brain") }
-                    NavigationLink { InjectionsView() } label: { Label("指令注入", systemImage: "text.append") }
-                    NavigationLink { RegexView() } label: { Label("正则替换", systemImage: "textformat.abc") }
-                    NavigationLink { SkillsView() } label: { Label("技能", systemImage: "sparkles") }
-                    NavigationLink { SpeechSettingsView() } label: { Label("朗读", systemImage: "speaker.wave.2") }
-                    NavigationLink { CloudBackupView() } label: { Label("云备份", systemImage: "icloud.and.arrow.up") }
-                    NavigationLink { BackupView() } label: { Label("备份与导入", systemImage: "externaldrive") }
+                    NavigationLink { CloudConnectView(editing: store.providers.first { $0.cloud }, standalone: false) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("云端连接", systemImage: "cloud")
+                            Text(store.providers.contains { $0.cloud } ? "已连接 " + (store.providers.first { $0.cloud }?.name ?? "") : "连接你的云端机器（Claude Code / Hermes）")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Section {
+                    SettingsGroup(title: "工具与扩展", icon: "wrench.and.screwdriver", rows: [
+                        ("工具与 MCP", "wrench.and.screwdriver", { AnyView(ToolsView()) }),
+                        ("手机能力", "iphone.gen3", { AnyView(PhoneToolsView()) }),
+                        ("技能", "sparkles", { AnyView(SkillsView()) }),
+                        ("Linux 沙盒（Agent）", "terminal", { AnyView(SandboxView()) }),
+                        ("键盘、Safari 扩展与组件", "puzzlepiece.extension", { AnyView(ExtrasGuideView()) }),
+                    ])
+                    SettingsGroup(title: "提示词与记忆", icon: "text.append", rows: [
+                        ("世界书", "book.closed", { AnyView(WorldBookView()) }),
+                        ("快捷短语", "text.badge.plus", { AnyView(StringListView(title: "快捷短语", footer: "在输入栏的“＋”菜单里一键插入。", placeholder: "例如：请用简洁的语言回答", keyPath: \.quickPhrases)) }),
+                        ("记忆", "brain", { AnyView(StringListView(title: "记忆", footer: "模型会在每次对话里参考这些内容。开启工具调用后，模型也会自己添加。", placeholder: "例如：我是初三学生，在学法语", keyPath: \.memories)) }),
+                        ("指令注入", "text.append", { AnyView(InjectionsView()) }),
+                        ("正则替换", "textformat.abc", { AnyView(RegexView()) }),
+                    ])
+                    SettingsGroup(title: "显示与朗读", icon: "textformat.size", rows: [
+                        ("显示", "textformat.size", { AnyView(DisplayView()) }),
+                        ("朗读", "speaker.wave.2", { AnyView(SpeechSettingsView()) }),
+                    ])
+                    SettingsGroup(title: "数据与备份", icon: "externaldrive", rows: [
+                        ("用量", "chart.bar.xaxis", { AnyView(UsageView()) }),
+                        ("存储空间", "internaldrive", { AnyView(StorageView()) }),
+                        ("云备份", "icloud.and.arrow.up", { AnyView(CloudBackupView()) }),
+                        ("备份与导入", "externaldrive", { AnyView(BackupView()) }),
+                    ])
                 }
                 Section("服务商") {
-                    ForEach(store.providers.sorted { ($0.group.isEmpty ? "￿" : $0.group) < ($1.group.isEmpty ? "￿" : $1.group) }) { p in
+                    ForEach(store.providers.filter { !$0.cloud }.sorted { ($0.group.isEmpty ? "￿" : $0.group) < ($1.group.isEmpty ? "￿" : $1.group) }) { p in
                         NavigationLink {
                             ProviderEditView(draft: p, isNew: false)
                         } label: {
@@ -328,5 +345,24 @@ struct OAuthLoginView: View {
                 dismiss()
             }
         }
+    }
+}
+
+
+/// 设置里的二级分组：一行入口，点进去是同类的几项
+struct SettingsGroup: View {
+    let title: String
+    let icon: String
+    let rows: [(String, String, () -> AnyView)]
+    var body: some View {
+        NavigationLink {
+            List {
+                ForEach(rows.indices, id: \.self) { i in
+                    NavigationLink { rows[i].2() } label: { Label(rows[i].0, systemImage: rows[i].1) }
+                }
+            }
+            .scrollContentBackground(.hidden).background(Theme.bg)
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        } label: { Label(title, systemImage: icon) }
     }
 }

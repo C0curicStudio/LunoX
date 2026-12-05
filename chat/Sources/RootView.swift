@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppStore.self) private var store
     @State private var open = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var drag: CGFloat = 0
     /// 本次手势的方向：0 未定 1 横向 2 竖向（竖向滚动时侧边栏和浏览器手势都不响应）
     @State private var axis = 0
@@ -20,7 +21,9 @@ struct RootView: View {
                 .frame(width: width)
                 .offset(x: -(1 - progress) * 70)
                 .opacity(0.3 + 0.7 * progress)
-            ChatView(openSidebar: { setOpen(true) })
+            Group {
+                if store.cloudMode, store.current?.lunos == true { CloudChatView(openSidebar: { setOpen(true) }) } else { ChatView(openSidebar: { setOpen(true) }) }
+            }
                 .background(Theme.bg)
                 .mask { RoundedRectangle(cornerRadius: 30 * progress, style: .continuous).ignoresSafeArea() }
                 .shadow(color: .black.opacity(0.18 * progress), radius: 24)
@@ -85,19 +88,14 @@ struct RootView: View {
             if let a = PendingAction.take() { store.handleAction(a) }
             QuotaCenter.shared.autoRefresh(store.providers)
             store.runDueTasks()
-            Task { await AgentPoller.poll(store) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .mcpTokenUpdated)) { n in
             if let sv = n.userInfo?["server"] as? MCPServer, let i = store.mcpServers.firstIndex(where: { $0.id == sv.id }) {
                 store.mcpServers[i] = sv; store.save()
             }
         }
-        .onChange(of: store.mcpServers) { _, _ in MCPSync.schedule(store) }
-        .onChange(of: store.providers) { _, _ in ProviderSync.schedule(store) }
-        .onReceive(NotificationCenter.default.publisher(for: .lunoOpenAgent)) { _ in store.hub = .agent }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
             store.runDueTasks()
-            Task { await AgentPoller.poll(store) }
         }
         .overlay {
             if store.showBrowser {
@@ -115,9 +113,8 @@ struct RootView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
         // 几个弹层各挂在自己的空视图上，避免同一个视图上挂多个 sheet 时偶发的“点了不弹”
         .background(Color.clear.sheet(isPresented: $store.showSettings) { SettingsView().popup() })
-        .background(Color.clear.sheet(item: $store.hub) { h in
-            HubSheet(hub: h).presentationDetents(h == .agent ? [.large] : [.medium, .large]).presentationDragIndicator(.visible)
-        })
+        .modifier(CloudOverlays())
+        .background(Color.clear.sheet(item: $store.hub) { h in HubSheet(hub: h).popup() })
         .background(Color.clear.sheet(item: $store.entity) { ref in
             EntitySheet(ref: ref).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         })
@@ -128,6 +125,16 @@ struct RootView: View {
         .overlay {
             if showSplash { SplashView().transition(.opacity).zIndex(10) }
         }
+        .task(id: store.currentID) { store.browserStore?.chatContext = store.currentID }
+        .onChange(of: store.showBrowser) { _, on in
+            guard on else { return }
+            store.browserStore?.chatContext = store.currentID
+            store.browserStore?.focus(chat: store.currentID, create: true)
+        }
+        .task(id: store.provider?.id) { await ModelCatalog.shared.autoSync(store.provider) }
+        .task { LocalASR.shared.restore(); Tailscale.shared.resume(); DevServer.shared.store = store }
+        .task(id: scenePhase) { if scenePhase == .active { await DevServer.shared.pollEvents() } }
+        .onChange(of: scenePhase) { _, ph in if ph == .active { Tailscale.shared.resume() } }
         .task {
             try? await Task.sleep(nanoseconds: 700_000_000)
             withAnimation(.easeOut(duration: 0.35)) { showSplash = false }

@@ -95,6 +95,7 @@ struct PluginsHub: View {
     @State private var tokenFor: MCPCatalogEntry?
     @State private var showJSON = false
     @State private var loginError: String?
+    @State private var syncMsg: String?
 
     private var q: String { query.trimmingCharacters(in: .whitespaces) }
 
@@ -114,8 +115,11 @@ struct PluginsHub: View {
                 Menu {
                     Button { urlText = ""; askURL = true } label: { Label("从 GitHub 链接导入技能", systemImage: "arrow.down.circle") }
                     Button { showJSON = true } label: { Label("导入 MCP 配置（JSON）", systemImage: "curlybraces") }
+                    if DevServer.shared.configured {
+                        Button { Task { syncMsg = await DevServer.shared.syncConnectors(store.mcpServers) } } label: { Label("同步连接器到云端", systemImage: "icloud.and.arrow.up") }
+                    }
                     Button {
-                        let s = MCPServer(); store.mcpServers.append(s); route = .connector(s.id)
+                        var s = MCPServer(); s.custom = true; store.mcpServers.append(s); route = .connector(s.id)
                     } label: { Label("自定义连接器", systemImage: "link") }
                     Button {
                         let s = Skill(); store.prefs.skills.append(s); route = .skill(s.id)
@@ -147,13 +151,16 @@ struct PluginsHub: View {
             TokenSheet(entry: e) { token in addConnector(e.make(token: token), login: false) }.presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showJSON) {
-            ImportSheet { servers in for s in servers { addConnector(s, login: false) } }.popup()
+            ImportSheet { servers in for var s in servers { s.custom = true; addConnector(s, login: false) } }.popup()
         }
         .alert("从 GitHub 导入", isPresented: $askURL) {
             TextField("仓库链接或 用户名/仓库名", text: $urlText).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("下一步") { if !urlText.isEmpty { importTarget = ImportTarget(url: urlText) } }
             Button("取消", role: .cancel) {}
         } message: { Text("会自动找出仓库里的技能（SKILL.md），转换成 LunoX 能用的格式。") }
+        .alert("云端同步", isPresented: Binding(get: { syncMsg != nil }, set: { if !$0 { syncMsg = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: { Text((syncMsg ?? "") + "\n通用连接器会同步给云端 Claude Code；自定义连接器只对本地 agent 有效。") }
         .alert("登录失败", isPresented: Binding(get: { loginError != nil }, set: { if !$0 { loginError = nil } })) {
             Button("好", role: .cancel) {}
         } message: { Text(loginError ?? "") }

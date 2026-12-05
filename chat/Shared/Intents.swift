@@ -16,6 +16,13 @@ enum PendingAction {
     }
 }
 
+struct StartVoiceCallIntent: AppIntent {
+    static var title: LocalizedStringResource = "开始语音通话"
+    static var description = IntentDescription("和 LunoX 实时语音聊天")
+    static var openAppWhenRun: Bool = true
+    func perform() async throws -> some IntentResult { PendingAction.set("voice"); return .result() }
+}
+
 struct NewChatIntent: AppIntent {
     static var title: LocalizedStringResource = "新对话"
     static var openAppWhenRun: Bool = true

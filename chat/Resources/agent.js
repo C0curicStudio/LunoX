@@ -83,6 +83,9 @@
     d.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483646;pointer-events:none;will-change:transform,opacity;contain:layout style paint;' + (css || '');
     return d;
   }
+  // 原生模式：光标由 App 在 WebView 上方用原生图层绘制，这里只负责告诉它去哪、点哪
+  function nat(m) { try { window.webkit.messageHandlers.lunoPtr.postMessage(m); return true; } catch (e) { return false; } }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function ensureCursor() {
     if (cursor) return cursor;
     cursor = layer('z-index:2147483647;width:0;height:0;filter:drop-shadow(0 3px 5px rgba(0,0,0,.35));transform:translate3d(' + Math.round(innerWidth * 0.62) + 'px,' + Math.round(innerHeight * 0.58) + 'px,0)');
@@ -93,6 +96,7 @@
     return cursor;
   }
   function press() {
+    if (A.native && nat({ k: 'press', x: cx, y: cy, iw: innerWidth, ih: innerHeight })) return;
     var c = ensureCursor(), ar = c.firstChild;
     if (ar && ar.animate) ar.animate([{ transform: 'scale(1)' }, { transform: 'scale(.78)', offset: .4 }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' });
     var ring = layer('width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid #111;box-shadow:0 0 0 2px #fff;transform:translate3d(' + cx + 'px,' + cy + 'px,0)');
@@ -104,10 +108,12 @@
     rn.onfinish = function () { ring.remove(); };
   }
   function moveToPoint(x, y) {
-    var c = ensureCursor();
+    if (A.native && !A.started) { A.started = true; cx = innerWidth * 0.62; cy = innerHeight * 0.58; }
     x = Math.max(4, Math.min(innerWidth - 4, x)); y = Math.max(4, Math.min(innerHeight - 4, y));
     var dist = Math.hypot(x - cx, y - cy);
     var dur = Math.round(Math.min(380, 140 + dist * 0.45));
+    if (A.native && nat({ k: 'move', x: x, y: y, iw: innerWidth, ih: innerHeight, dur: dur })) { cx = x; cy = y; return wait(dur + 30); }
+    var c = ensureCursor();
     var from = 'translate3d(' + cx + 'px,' + cy + 'px,0)', to = 'translate3d(' + x + 'px,' + y + 'px,0)';
     cx = x; cy = y;
     c.style.transform = to;
@@ -118,6 +124,7 @@
   function moveTo(el) {
     var r = el.getBoundingClientRect();
     var p = moveToPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 40));
+    if (A.native) { nat({ k: 'rect', x: r.left - 3, y: r.top - 3, w: r.width + 6, h: r.height + 6, iw: innerWidth, ih: innerHeight }); return p; }
     var ring = layer('border-radius:8px;border:2px solid #111;box-shadow:0 0 0 2px #fff;width:' + (r.width + 6) + 'px;height:' + (r.height + 6) + 'px;transform:translate3d(' + (r.left - 3) + 'px,' + (r.top - 3) + 'px,0)');
     document.documentElement.appendChild(ring);
     var an = ring.animate([{ opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .6 }, { opacity: 0 }], { duration: 700, easing: 'ease-out' });
@@ -227,6 +234,7 @@
   };
 
   A.setActive = function (on) {
+    if (A.native) return on ? 'on' : 'off';
     if (on) ensureCursor();
     if (on && !glow) {
       glow = document.createElement('div');

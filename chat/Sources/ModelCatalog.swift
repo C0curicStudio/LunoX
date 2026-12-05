@@ -61,6 +61,37 @@ final class ModelCatalog {
         UserDefaults.standard.set(Array(forced), forKey: "forcedReasoning")
     }
 
+    // MARK: 自动同步与自学习
+
+    /// 打开应用 / 切换服务商时，后台从服务商重新拉取模型能力（6 小时内不重复）。
+    func autoSync(_ p: Provider?, force: Bool = false) async {
+        guard let p else { return }
+        var log = (UserDefaults.standard.dictionary(forKey: "modelSync") as? [String: Double]) ?? [:]
+        let k = p.id.uuidString
+        if !force, let t = log[k], Date().timeIntervalSince1970 - t < 6 * 3600 { return }
+        log[k] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(log, forKey: "modelSync")
+        _ = try? await ChatAPI.fetchModels(p)
+    }
+
+    /// 实际收到了推理内容：说明这个模型会思考，标记出来（名字和服务商都没说时靠这个）。
+    func learnReasoning(_ p: Provider?, _ model: String) {
+        guard let p, !caps(p, model).reasoning else { return }
+        var m = meta[key(p, model)] ?? ModelMeta()
+        m.reasoning = true; m.canOff = m.canOff ?? true
+        if (m.efforts ?? []).isEmpty { m.efforts = [2, 3, 4] }
+        ingest(p, [model: m])
+    }
+
+    /// 带思考参数的请求被服务商拒绝：记下这个模型不支持，之后不再发送。
+    func learnNoReasoning(_ p: Provider?, _ model: String) {
+        guard let p else { return }
+        var m = meta[key(p, model)] ?? ModelMeta()
+        m.reasoning = false; m.efforts = []
+        forced.remove(key(p, model)); UserDefaults.standard.set(Array(forced), forKey: "forcedReasoning")
+        ingest(p, [model: m])
+    }
+
     func ingest(_ p: Provider, _ found: [String: ModelMeta]) {
         guard !found.isEmpty else { return }
         for (m, v) in found { meta[key(p, m)] = v }
@@ -121,7 +152,7 @@ final class ModelCatalog {
         var out: [String: ModelMeta] = [:]
         func int(_ v: Any?) -> Int? { (v as? Int) ?? (v as? Double).map { Int($0) } ?? (v as? String).flatMap { Int($0) } }
         for r in rows {
-            var id = (r["id"] as? String) ?? (r["name"] as? String) ?? ""
+            var id = (r["id"] as? String) ?? (r["slug"] as? String) ?? (r["name"] as? String) ?? ""
             if id.hasPrefix("models/") { id = String(id.dropFirst(7)) }
             guard !id.isEmpty else { continue }
             var m = ModelMeta()
@@ -154,6 +185,38 @@ final class ModelCatalog {
                         m.efforts = lv.isEmpty ? [2, 3, 4] : Array(Set(lv)).sorted()
                     }
                 }
+            }
+            // 通用：各家自定义的布尔 / 标签字段
+            if m.reasoning == nil {
+                for k in ["reasoning", "supports_reasoning", "is_reasoning", "reasoning_model", "can_reason", "thinking", "supports_thinking", "support_thinking", "enable_thinking"] {
+                    if let b = r[k] as? Bool { m.reasoning = b; if b { m.efforts = [2, 3, 4] }; break }
+                }
+            }
+            if m.reasoning == nil {
+                var tags: [String] = []
+                for k in ["features", "capabilities", "tags", "abilities", "supported_features"] {
+                    if let a = r[k] as? [String] { tags += a } else if let d = r[k] as? [String: Any] { tags += d.filter { ($0.value as? Bool) == true }.map { $0.key} }
+                }
+                if tags.contains(where: { let t = $0.lowercased(); return t.contains("reason") || t.contains("think") }) { m.reasoning = true; m.efforts = [2, 3, 4] }
+            }
+            if m.vision == nil, let a = r["input_modalities"] as? [String] { m.vision = a.contains("image") }
+            // ChatGPT 账号（Codex）：直接给出可选的思考档位
+            if let lv = r["supported_reasoning_levels"] as? [Any] {
+                var out: [Int] = []; var off = false
+                for x in lv {
+                    let e = ((x as? String) ?? ((x as? [String: Any])?["effort"] as? String) ?? "").lowercased()
+                    switch e {
+                    case "minimal", "low": out.append(2)
+                    case "medium": out.append(3)
+                    case "high": out.append(4)
+                    case "xhigh", "max": out.append(5)
+                    case "none", "off": off = true
+                    default: break
+                    }
+                    if e == "minimal" { off = true }
+                }
+                m.reasoning = !lv.isEmpty
+                m.efforts = Array(Set(out)).sorted(); m.canOff = off
             }
             // Gemini
             if kind == .gemini {

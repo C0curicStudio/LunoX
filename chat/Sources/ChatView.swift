@@ -6,6 +6,10 @@ struct ChatView: View {
     @Environment(AppStore.self) private var store
     let openSidebar: () -> Void
     @State private var showExport = false
+    @State private var call = VoiceCall()
+    @State private var callLive = false
+
+    private var inCall: Bool { store.showVoiceCall }
 
     // MARK: 主体
 
@@ -29,18 +33,38 @@ struct ChatView: View {
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .animation(.easeInOut(duration: 0.25), value: store.current?.messages.isEmpty)
-        .onAppear { Haptic.prepare() }
+        .onChange(of: store.showVoiceCall) { _, on in
+            if on { startCall() } else { endCall() }
+        }
+        .onAppear {
+            Haptic.prepare()
+            if store.showVoiceCall { startCall() }
+        }
         .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet().popup() }
         .sheet(isPresented: $store.showTools) { ToolsSheet().popup() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet().popup() }
         .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c).popup() } }
     }
 
+    private func startCall() {
+        guard !callLive else { return }
+        callLive = true
+        Haptic.press()
+        Task { await call.start(store: store) }
+    }
+
+    private func endCall() {
+        guard callLive else { return }
+        callLive = false
+        call.end()
+        Haptic.confirm()
+    }
+
     // MARK: 空状态
 
     private var emptyState: some View {
         VStack(spacing: 22) {
-            if store.providers.isEmpty && store.localModels.isEmpty {
+            if store.providers.filter({ !$0.cloud }).isEmpty && store.localModels.isEmpty {
                 Text("还没有模型").font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text)
                 Button("添加服务商或本地模型") { store.showSettings = true }
                     .buttonStyle(.borderedProminent)
@@ -120,8 +144,8 @@ struct ChatView: View {
             if let err = store.errorText {
                 HStack(spacing: 10) {
                     Text(err).font(.footnote).foregroundStyle(.red).lineLimit(3)
-                    if !store.isStreaming, !(store.current?.messages.isEmpty ?? true) {
-                        Button("重试") { Haptic.confirm(); store.errorText = nil; store.regenerate() }
+                    if store.canContinue {
+                        Button("继续") { store.continueTask() }
                             .font(.footnote.weight(.semibold)).buttonStyle(.plain).foregroundStyle(Theme.accent)
                     }
                 }
@@ -130,11 +154,32 @@ struct ChatView: View {
                 .onTapGesture { store.errorText = nil }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if let plan = store.current?.plan, !plan.isEmpty {
+            if store.canContinue, store.errorText == nil, !inCall {
+                Button { store.continueTask() } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "play.fill").font(.system(size: 11))
+                        Text("任务已中断 · 继续").font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(Theme.text).padding(.horizontal, 14).frame(height: 34).glass(Capsule())
+                }.buttonStyle(PressStyle(scale: 0.96)).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let n = store.notice {
+                Text(n).font(.footnote).foregroundStyle(Theme.text)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .onTapGesture { store.notice = nil }
+                    .task(id: n) { try? await Task.sleep(nanoseconds: 3_500_000_000); if store.notice == n { store.notice = nil } }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let plan = store.current?.plan, !plan.isEmpty, !inCall {
                 PlanCard(items: plan).transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !(store.current?.seats.isEmpty ?? true) { CollabBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
-            ComposerBar(onExport: { showExport = true }).transition(.move(edge: .bottom).combined(with: .opacity))
+            if !(store.current?.seats.isEmpty ?? true), !inCall { CollabBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
+            if inCall {
+                CallBar(call: call).transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                ComposerBar(onExport: { showExport = true }).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
         .frame(maxWidth: Theme.maxWidth)
         .padding(.horizontal, 14).padding(.bottom, 6)
@@ -144,7 +189,11 @@ struct ChatView: View {
                 .padding(.top, -26).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
         }
         .animation(.snappy(duration: 0.3), value: store.errorText)
+        .animation(.snappy(duration: 0.3), value: store.notice)
+        .animation(.snappy(duration: 0.3), value: store.canContinue)
+        .onChange(of: store.sidebarTick) { _, _ in openSidebar() }
         .animation(.snappy(duration: 0.3), value: store.approval?.id)
+        .animation(.spring(response: 0.45, dampingFraction: 0.86), value: inCall)
         .animation(.snappy, value: store.current?.plan)
     }
 

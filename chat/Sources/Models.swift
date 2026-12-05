@@ -48,6 +48,11 @@ struct Provider: Codable, Identifiable, Hashable {
     var group = ""
     /// 多 Key：开启后在多个 Key 之间轮换；关闭只用第一个
     var multiKey = true
+    /// 云端 Agent：对话和工具都在服务器上跑（如自建的 Hermes Agent），这里只负责对话和进度显示
+    var cloud = false
+    /// 云端 Linux 桌面（VNC / noVNC 地址）和密码
+    var desktopURL = ""
+    var desktopPass = ""
     /// 0 轮询  1 随机
     var keyStrategy = 0
     var disabledKeys: [String] = []
@@ -86,7 +91,7 @@ struct Provider: Codable, Identifiable, Hashable {
         case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID, videoModel
         case enabled, group, multiKey, keyStrategy, disabledKeys, useResponses, cacheKey, claudeCache, cacheLong, apiPath
         case balancePath, balanceField, imageMaxSide, proxyOn, proxyType, proxyHost, proxyPort, proxyUser, proxyPass
-        case customHeaders, customBody, priceIn, priceOut, modelType
+        case customHeaders, customBody, priceIn, priceOut, modelType, cloud, desktopURL, desktopPass
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -97,6 +102,7 @@ struct Provider: Codable, Identifiable, Hashable {
         creds = try? c.decodeIfPresent(OAuthCreds.self, forKey: .creds)
         hidden = c.get(.hidden, [])
         accountToken = c.get(.accountToken, ""); accountUserID = c.get(.accountUserID, ""); videoModel = c.get(.videoModel, "")
+        cloud = c.get(.cloud, false); desktopURL = c.get(.desktopURL, ""); desktopPass = c.get(.desktopPass, "")
         enabled = c.get(.enabled, true); group = c.get(.group, ""); multiKey = c.get(.multiKey, true); keyStrategy = c.get(.keyStrategy, 0)
         disabledKeys = c.get(.disabledKeys, []); useResponses = c.get(.useResponses, false); cacheKey = c.get(.cacheKey, false)
         claudeCache = c.get(.claudeCache, false); cacheLong = c.get(.cacheLong, false); apiPath = c.get(.apiPath, "")
@@ -237,14 +243,28 @@ struct Conversation: Codable, Identifiable, Hashable {
     var collabRounds = 2
     /// 结束时由最后一位参与者收尾总结
     var collabSummary = true
+    /// 云端 Agent 的对话（和本地对话分开列出）
+    var cloud = false
+    /// 云端对话用哪个 agent：cc（Claude Code，经 SSH）或 hermes（API）
+    var agent = ""
+    /// Claude Code 的会话 id，下一轮用 --resume 接着聊
+    var ccSession = ""
+    /// 分支聊天：从某条消息里的彩色标签点进去的子对话，仍归属上级对话
+    var parent: UUID?
+    var branches: [String: UUID] = [:]
+    /// 下一轮用 --fork-session，从上级的 Claude Code 会话分叉出新会话
+    var fork = false
+    /// Lunos：agent 主动找你的 iMessage 风格对话（只有它用这个页面，其余云端对话是普通聊天页）
+    var lunos = false
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary }
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary, cloud, agent, ccSession, parent, branches, fork, lunos }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
         updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, []); projectID = try? c.decodeIfPresent(UUID.self, forKey: .projectID); unread = c.get(.unread, false)
-        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true)
+        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true); cloud = c.get(.cloud, false); agent = c.get(.agent, ""); ccSession = c.get(.ccSession, ""); lunos = c.get(.lunos, false)
+        parent = try? c.decodeIfPresent(UUID.self, forKey: .parent); branches = c.get(.branches, [:]); fork = c.get(.fork, false)
     }
 }
 
@@ -389,12 +409,10 @@ struct Prefs: Codable, Equatable {
     var disabledBuiltin: [String] = []
     /// 按问题只带相关工具（省 token、少乱调用）
     var smartTools = true
-    /// 云端智能体（agent-hub / Hermes）
-    var agent = AgentConfig()
 
     init() {}
     enum CodingKeys: String, CodingKey {
-        case agent, smartTools, disabledBuiltin, projects, maxRounds, workflows, scheduled, favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
+        case smartTools, disabledBuiltin, projects, maxRounds, workflows, scheduled, favModels, autoSearch, entityLinks, canvasOutput, colorScheme, fontSize, haptics, showInfo, autoTitle, renderMarkdown, quickPhrases, injections, regexes, memories, skills
         case ttsCloud, ttsProviderID, ttsModel, ttsVoice, cloud, apiServerPort
         case toolCalendar, toolReminders, toolLocation, toolClipboard, toolDevice, toolNotify, toolBrowser, toolPhotos, toolNLP
         case toolHealth, toolBluetooth, toolNFC, toolHome, toolSchedule, asrCloud, asrProviderID, asrModel, asrOffline
@@ -419,6 +437,5 @@ struct Prefs: Codable, Equatable {
         reasoning = c.get(.reasoning, 0); disabledTools = c.get(.disabledTools, []); launchBrowserWarm = c.get(.launchBrowserWarm, true); askBeforeRun = c.get(.askBeforeRun, true); contextCount = c.get(.contextCount, 0)
         favModels = c.get(.favModels, []); entityLinks = c.get(.entityLinks, true); autoSearch = c.get(.autoSearch, true); canvasOutput = c.get(.canvasOutput, true)
         maxRounds = { let v = c.get(.maxRounds, 50); return v == 12 ? 50 : min(max(v, 2), 50) }(); workflows = c.get(.workflows, Workflow.seeds); scheduled = c.get(.scheduled, []); projects = c.get(.projects, []); disabledBuiltin = c.get(.disabledBuiltin, []); smartTools = c.get(.smartTools, true)
-        agent = c.get(.agent, AgentConfig())
     }
 }

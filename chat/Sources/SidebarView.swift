@@ -7,12 +7,11 @@ struct SidebarView: View {
     @State private var tagFilter = ""
     @State private var tagTarget: UUID?
     @State private var tagText = ""
-    @AppStorage("agent.pending") private var agentPending = 0
     @State private var renameTarget: UUID?
     @State private var renameText = ""
 
     private var filtered: [Conversation] {
-        var all = store.conversations.sorted { $0.updated > $1.updated }
+        var all = store.conversations.filter { $0.cloud == store.cloudMode && $0.parent == nil }.sorted { $0.updated > $1.updated }
         if !tagFilter.isEmpty { all = all.filter { $0.tag == tagFilter } }
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.isEmpty { return all }
@@ -31,37 +30,11 @@ struct SidebarView: View {
         return out
     }
 
-    /// Lunos 智能体的聊天：只有真的聊过才会出现在对话记录里
-    private var lunosThreads: [AgentThread] {
-        guard tagFilter.isEmpty else { return [] }
-        let all = AgentThreads.shared.visible
-        let q = query.trimmingCharacters(in: .whitespaces)
-        if q.isEmpty { return all }
-        return all.filter { t in t.title.localizedCaseInsensitiveContains(q) || t.msgs.contains { $0.text.localizedCaseInsensitiveContains(q) } }
-    }
-
-    private func lunosRow(_ t: AgentThread) -> some View {
-        Button {
-            Haptic.select(); close()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.agentThread = t.id; store.hub = .agent }
-        } label: {
-            HStack(spacing: 14) {
-                SparkLogo(size: 22, spinning: false, color: Theme.text).frame(width: 30)
-                Text(t.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 13)
-        }
-        .buttonStyle(PressStyle(scale: 0.98))
-        .contextMenu {
-            Button(role: .destructive) { Haptic.warning(); withAnimation(.snappy) { AgentThreads.shared.delete(t.id) } } label: { Label("删除", systemImage: "trash") }
-        }
-    }
-
-    private var tags: [String] { Array(Set(store.conversations.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
+    private var tags: [String] { Array(Set(store.conversations.filter { $0.cloud == store.cloudMode }.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
 
     @State private var searching = false
+    private func ensure() { if store.cloudMode { store.ensureLunos() } }
+    @Namespace private var modeNS
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -69,6 +42,7 @@ struct SidebarView: View {
                 HStack {
                     Text("LunoX").font(.system(size: 30, weight: .semibold, design: .serif)).foregroundStyle(Theme.text)
                     Spacer()
+                    modeSwitch
                     Button { Haptic.tap(); withAnimation(.snappy) { searching.toggle(); if !searching { query = "" } } } label: {
                         Image(systemName: searching ? "xmark" : "magnifyingglass").font(.system(size: 19)).foregroundStyle(Theme.text)
                             .frame(width: 48, height: 48).glass(Circle(), interactive: true).contentShape(Circle())
@@ -99,11 +73,6 @@ struct SidebarView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         navRows
-                        if !lunosThreads.isEmpty {
-                            Text("Lunos").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.secondary)
-                                .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
-                            ForEach(lunosThreads) { t in lunosRow(t) }
-                        }
                         ForEach(groups, id: \.0) { name, list in
                             Text(name).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.secondary)
                                 .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
@@ -152,6 +121,8 @@ struct SidebarView: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .onAppear { ensure() }
+        .onChange(of: store.cloudMode) { _, _ in ensure() }
         .alert("设置标签", isPresented: Binding(get: { tagTarget != nil }, set: { if !$0 { tagTarget = nil } })) {
             TextField("标签（留空清除）", text: $tagText)
             Button("好") { if let id = tagTarget { store.setTag(id, tagText.trimmingCharacters(in: .whitespaces)) }; tagTarget = nil }
@@ -171,8 +142,9 @@ struct SidebarView: View {
     private var navRows: some View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
-            nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
-            nav("lunos", "Lunos 智能体", agentPending > 0 ? "\(agentPending)" : nil) { close(); store.hub = .agent }
+            if store.cloudMode { nav("wind", "Lunos", nil) { close(); store.openLunos() } }
+            nav("puzzlepiece.extension", "插件", "\(store.mcpServers.filter { $0.enabled }.count + store.activeSkills(model: "").count)") { close(); store.hub = .plugins }
+            if store.cloudMode { nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule } }
             nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }
@@ -181,8 +153,7 @@ struct SidebarView: View {
     private func nav(_ icon: String, _ title: String, _ badge: String?, _ action: @escaping () -> Void) -> some View {
         Button { Haptic.select(); action() } label: {
             HStack(spacing: 14) {
-                if icon == "lunos" { SparkLogo(size: 24, spinning: false, color: Theme.text).frame(width: 30) }
-                else { Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text).frame(width: 30) }
+                Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text).frame(width: 30)
                 Text(title).font(.system(size: 19)).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if let badge { Text(badge).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
@@ -226,12 +197,41 @@ struct SidebarView: View {
         .background(Theme.surface)
     }
 
+    /// 方方的小滑钮（只有图标）：本地 / 云端，聊天记录各自独立，设置共用
+    private var modeSwitch: some View {
+        HStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { cloud in
+                let on = store.cloudMode == cloud
+                Button {
+                    Haptic.select(); withAnimation(.snappy(duration: 0.28)) { store.setCloudMode(cloud) }
+                } label: {
+                    Image(systemName: cloud ? "cloud" : "bubble.left").font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(on ? Theme.text : Theme.secondary)
+                        .frame(width: 42, height: 38)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.bg)
+                                    .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
+                                    .matchedGeometryEffect(id: "modeThumb", in: modeNS)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Theme.userBubble.opacity(0.8), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .padding(.trailing, 6)
+    }
+
     private func row(_ c: Conversation) -> some View {
         Button {
             Haptic.select(); store.open(c.id); close()
         } label: {
             HStack(spacing: 14) {
-                if !c.seats.isEmpty { CollabGlyph(seats: c.seats) }
+                if c.lunos { Image(systemName: "wind").font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.accent).frame(width: 30) }
+                else if c.cloud { CloudGlyph(pinned: c.pinned) }
+                else if !c.seats.isEmpty { CollabGlyph(seats: c.seats) }
                 else { Image(systemName: c.pinned ? "pin" : "bubble.left").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30) }
                 Text(c.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
                 if c.unread { Circle().fill(Theme.accent).frame(width: 8, height: 8) }
