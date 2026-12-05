@@ -191,16 +191,20 @@ struct DesktopView: View {
         HStack(spacing: 10) {
             Button { Haptic.tap(); dismiss() } label: {
                 Image(systemName: "chevron.down").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
-                    .frame(width: 42, height: 42).glass(Circle(), interactive: true).contentShape(Circle())
+                    .frame(width: 44, height: 44).glass(Circle(), interactive: true).contentShape(Circle())
             }.buttonStyle(PressStyle())
             VStack(alignment: .leading, spacing: 2) {
                 Text("云电脑").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
                 statusChip
             }
             Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                iconButton("list.bullet.rectangle") { showPlatforms = true }
-                iconButton("power") {
+            Button { Haptic.tap(); showPlatforms = true } label: {
+                Image(systemName: "person.badge.key").font(.system(size: 18)).foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44).glass(Circle(), interactive: true).contentShape(Circle())
+            }.buttonStyle(PressStyle())
+            Menu {
+                Button { retries = 0; session.disconnect(); connect() } label: { Label("刷新", systemImage: "arrow.clockwise") }
+                Button(role: .destructive) {
                     session.disconnect()
                     Task {
                         if let c = HubClient(provider) {
@@ -208,18 +212,13 @@ struct DesktopView: View {
                             store.notice = "云桌面已停止（省内存），点刷新会重新启动"
                         }
                     }
-                }
-                iconButton("arrow.clockwise") { retries = 0; session.disconnect(); connect() }
+                } label: { Label("停止云桌面", systemImage: "power") }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44).glass(Circle(), interactive: true).contentShape(Circle())
             }
-            .padding(.horizontal, 4).frame(height: 42).glass(Capsule(), interactive: true)
         }
         .padding(.horizontal, 14).padding(.top, 6)
-    }
-
-    private func iconButton(_ name: String, _ act: @escaping () -> Void) -> some View {
-        Button { Haptic.tap(); act() } label: {
-            Image(systemName: name).font(.system(size: 18)).foregroundStyle(Theme.text).frame(width: 40, height: 40).contentShape(Rectangle())
-        }.buttonStyle(PressStyle())
     }
 
     private var statusChip: some View {
@@ -448,7 +447,7 @@ struct DesktopView: View {
             VStack(spacing: 2) {
                 Image(systemName: icon).font(.system(size: 17))
                 Text(title).font(.system(size: 10))
-            }.foregroundStyle(Theme.text).frame(maxWidth: .infinity).frame(height: 40)
+            }.foregroundStyle(Theme.text).frame(maxWidth: .infinity).frame(height: 46).contentShape(Rectangle())
         }.buttonStyle(PressStyle())
     }
 }
