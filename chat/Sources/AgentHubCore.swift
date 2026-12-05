@@ -211,6 +211,7 @@ enum HubPath {
     static let memList = "/api/memory/list"
     static let browserWS = "/api/browser/ws"
     static let chat = "/api/hermes/chat"           // Lunos 对话（SSE，请求带 sessionId，空则新建）
+    static let desktopWS = "/api/hermes/desktop/ws"  // 云端桌面画面（WebSocket：二进制帧 + 光标 JSON）
     static let inbox = "/api/hermes/inbox"
     static let drafts = "/api/hermes/drafts"
     static let schedules = "/api/hermes/cron"      // 云端定时任务：文档只有 GET 列表和 pause/resume/run，新建按 POST 同路径假定

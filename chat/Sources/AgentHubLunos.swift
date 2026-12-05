@@ -43,6 +43,7 @@ struct HubChatView: View {
     /// true = 从侧边栏直接打开（没有上一级）
     var root = false
     @State private var tab = 0
+    @State private var showDesktop = false
     @State private var input = ""
     @FocusState private var focused: Bool
     @State private var speech = SpeechInput()
@@ -68,6 +69,7 @@ struct HubChatView: View {
         .background(Theme.bg.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) { tabBar }
         .toolbar(.hidden, for: .navigationBar)
+        .fullScreenCover(isPresented: $showDesktop) { HubDesktopView().environment(hub) }
         .sheet(isPresented: Binding(get: { detail != nil }, set: { if !$0 { detail = nil } })) {
             HubDraftDetail(draft: detail ?? [:]).presentationDetents([.large])
         }
@@ -110,6 +112,13 @@ struct HubChatView: View {
                         .overlay(Circle().stroke(Theme.hairline, lineWidth: 0.5))
                 }
                 Spacer()
+                Button { Haptic.tap(); showDesktop = true } label: {
+                    Image(systemName: "desktopcomputer").font(.system(size: 18, weight: .regular))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.surface, in: Circle())
+                        .overlay(Circle().stroke(Theme.hairline, lineWidth: 0.5))
+                }
             }
         }
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
