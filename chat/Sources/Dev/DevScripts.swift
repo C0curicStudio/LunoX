@@ -297,6 +297,58 @@ elif op == "am_ttl_all":
             n += 1
     out["code"], out["updated"] = code, n
 
+elif op == "cc_run":
+    d = HOME + "/.luno/run"
+    os.makedirs(d, exist_ok=True)
+    rid = P["rid"]
+    cwd = P.get("cwd") or (HOME + "/work")
+    os.makedirs(cwd, exist_ok=True)
+    with open(d + "/" + rid + ".in", "w") as f:
+        f.write(P["prompt"])
+    args = "claude -p --output-format stream-json --verbose --permission-mode " + shlex.quote(P.get("perm", "acceptEdits"))
+    if P.get("session"):
+        args += " --resume " + shlex.quote(P["session"])
+    sh_cmd = "cd %s && %s < %s.in > %s.out 2> %s.err; echo $? > %s.done" % (shlex.quote(cwd), args, shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid))
+    proc = subprocess.Popen(["sh", "-c", sh_cmd], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    open(d + "/" + rid + ".pid", "w").write(str(proc.pid))
+    out["ok"] = True
+
+elif op == "cc_poll":
+    d = HOME + "/.luno/run/" + P["rid"]
+    off = int(P.get("offset", 0))
+    chunk = b""
+    try:
+        with open(d + ".out", "rb") as f:
+            f.seek(off)
+            chunk = f.read()
+    except Exception:
+        pass
+    cut = chunk.rfind(b"\n") + 1
+    done = os.path.exists(d + ".done")
+    if done and cut < len(chunk):
+        cut = len(chunk)
+    out["text"] = chunk[:cut].decode("utf-8", "ignore")
+    out["offset"] = off + cut
+    out["done"] = done and (off + cut) >= (os.path.getsize(d + ".out") if os.path.exists(d + ".out") else 0)
+    if out["done"]:
+        try:
+            out["code"] = int(open(d + ".done").read().strip() or 0)
+        except Exception:
+            out["code"] = 0
+        try:
+            out["err"] = open(d + ".err").read()[-400:]
+        except Exception:
+            out["err"] = ""
+
+elif op == "cc_stop":
+    import signal
+    try:
+        pid = int(open(HOME + "/.luno/run/" + P["rid"] + ".pid").read())
+        os.killpg(pid, signal.SIGTERM)
+    except Exception:
+        pass
+    out["ok"] = True
+
 elif op == "watch_install":
     d = HOME + "/.luno"
     os.makedirs(d, exist_ok=True)

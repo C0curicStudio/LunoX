@@ -40,6 +40,16 @@ final class Tailscale {
     }
     var running: Bool { status.state == "running" }
 
+    /// 发请求前确保 tailnet 已连上（最多等 timeout 秒）；没开启 Tailscale 就直接返回
+    func ensureRunning(timeout: Double = 12) async {
+        guard enabled else { return }
+        if !running { resume() }
+        var waited = 0.0
+        while !running, waited < timeout, status.state != "needsLogin" {
+            try? await Task.sleep(nanoseconds: 500_000_000); waited += 0.5
+        }
+    }
+
     /// 登录后常驻：打开 App / 回到前台时自动拉起
     func resume() { if enabled { start() } }
 

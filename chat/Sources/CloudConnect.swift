@@ -1,81 +1,109 @@
 import SwiftUI
 
-/// 连接云端 Agent：模式、名称、服务器、密钥、高级（桌面 / 请求头）、测试连接
+/// 连接云端：一个服务器地址同时用于 Hermes（API）和 Claude Code（SSH），样式参照 Hermex 的“新建连接”。
 struct CloudConnectView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State var draft: Provider
+    @State private var server: String
+    var standalone = true
+    @State private var dev = DevServer.shared
     @State private var testing = false
-    @State private var result: String?
-    @State private var ok = false
+    @State private var lines: [(String, Bool)] = []
 
-    init(editing: Provider? = nil) {
+    init(editing: Provider? = nil, standalone: Bool = true) {
         var p = editing ?? Provider()
         p.cloud = true
         _draft = State(initialValue: p)
+        _server = State(initialValue: editing == nil ? "" : (editing?.baseURL ?? ""))
+        self.standalone = standalone
     }
 
-    private var valid: Bool { !draft.baseURL.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var parsed: (host: String, base: String)? { Self.parse(server) }
+
+    /// 100.x.x.x、host:8642、http://host:8642/v1 都可以；没写端口用 Hermes 默认的 8642，没写路径补 /v1
+    static func parse(_ raw: String) -> (host: String, base: String)? {
+        var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        if !t.contains("://") { t = "http://" + t }
+        guard var c = URLComponents(string: t), let h = c.host, !h.isEmpty else { return nil }
+        if c.port == nil, c.scheme == "http" { c.port = 8642 }
+        if c.path.isEmpty || c.path == "/" { c.path = "/v1" }
+        while c.path.count > 1, c.path.hasSuffix("/") { c.path.removeLast() }
+        guard let u = c.string else { return nil }
+        return (h, u)
+    }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker(selection: $draft.useResponses) {
-                        Text("Chat Completions").tag(false)
-                        Text("Responses API").tag(true)
-                    } label: { Label("连接模式", systemImage: "cloud") }
-                    LabeledField("名称", "Hermes Agent", $draft.name)
-                    LabeledField("服务器 URL", "http://192.168.1.10:8642", $draft.baseURL, url: true)
-                    LabeledField("API 密钥", "输入 API 密钥", $draft.apiKey, secure: true)
-                } footer: { Text("显示在模型选择器和侧边栏中。服务器在 tailnet 里时，先到 设置 › Tailscale 连接，地址写 100.x 或 xxx.ts.net。") }
+        if standalone { NavigationStack { form } } else { form }
+    }
 
-                Section {
-                    NavigationLink { advanced } label: { Label("高级设置", systemImage: "gearshape") }
-                }
-
-                Section {
-                    Button { Task { await test() } } label: {
-                        HStack {
-                            Label("测试连接", systemImage: "waveform.path.ecg")
-                            Spacer()
-                            if testing { ProgressView() }
-                            else if let r = result { Text(r).font(.footnote).foregroundStyle(ok ? .green : .red).lineLimit(2).multilineTextAlignment(.trailing) }
-                        }
-                    }.disabled(!valid || testing)
+    private var form: some View {
+        Form {
+            Section {
+                Picker(selection: $draft.useResponses) {
+                    Text("Chat Completions").tag(false)
+                    Text("Responses API").tag(true)
+                } label: { Label("连接模式", systemImage: "cloud") }
+                LabeledField("名称", "Hermes Agent", $draft.name)
+                LabeledField("服务器", "100.x.x.x 或 http://主机:8642", $server, url: true)
+                LabeledField("API 密钥", "输入 API 密钥", $draft.apiKey, secure: true)
+            }
+            Section {
+                NavigationLink { advanced } label: { Label("高级设置", systemImage: "gearshape") }
+                NavigationLink { DevServerView() } label: { Label("Agent 管理（Claude Code / Hermes）", systemImage: "terminal") }
+            }
+            Section {
+                Button { Task { await test() } } label: {
+                    HStack { Label("测试连接", systemImage: "waveform.path.ecg"); Spacer(); if testing { ProgressView() } }
+                }.disabled(parsed == nil || testing)
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                    Label(l.0, systemImage: l.1 ? "checkmark.circle.fill" : "xmark.circle.fill").font(.footnote).foregroundStyle(l.1 ? .green : .red)
                 }
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationTitle("新建连接").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "chevron.left") } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { save() } label: { Image(systemName: "checkmark") }.disabled(!valid)
-                }
-            }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("云端连接").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if standalone { ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "chevron.left") } } }
+            ToolbarItem(placement: .topBarTrailing) { Button { save() } label: { Image(systemName: "checkmark") }.disabled(parsed == nil) }
         }
     }
 
     private var advanced: some View {
         Form {
             Section {
-                LabeledField("桌面地址", "100.x.x.x:5900", $draft.desktopURL, url: true)
-                LabeledField("桌面密码", "VNC 密码（没有可留空）", $draft.desktopPass, secure: true)
-            } header: { Text("云端桌面") } footer: { Text("填 Agent 所在 Linux 桌面的 VNC 地址（vnc://主机:5900），或 noVNC 的 ws:// 地址。连接后聊天顶栏会出现桌面按钮，可实时看 Agent 操作。") }
+                LabeledField("SSH 用户", "root", $dev.user)
+                NavigationLink { KeyField(text: $dev.key) } label: { HStack { Text("SSH 私钥"); Spacer(); Text(dev.key.isEmpty ? "不用（Tailscale SSH）" : "已设置").foregroundStyle(Theme.secondary) } }
+            } header: { Text("Claude Code（SSH）") }
             Section {
-                TextField("每行一个  名称: 值", text: $draft.customHeaders, axis: .vertical).lineLimit(3...6)
+                NavigationLink { TailscaleView() } label: { HStack { Label("Tailscale", systemImage: "network"); Spacer(); Text(Tailscale.shared.stateText).font(.footnote).foregroundStyle(Theme.secondary) } }
+            } footer: { Text("服务器在 tailnet 里（100.x、*.ts.net）时需要。App 内置，不占用系统 VPN。") }
+            Section {
+                LabeledField("桌面地址", "vnc://主机:5900", $draft.desktopURL, url: true)
+                LabeledField("桌面密码", "没有可留空", $draft.desktopPass, secure: true)
+            } header: { Text("云端桌面（VNC）") }
+            Section {
+                TextField("每行一个  名称: 值", text: $draft.customHeaders, axis: .vertical).lineLimit(2...5)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-            } header: { Text("自定义请求头") } footer: { Text("例如 Cloudflare Access 的服务令牌。") }
+            } header: { Text("自定义请求头") }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("高级设置").navigationBarTitleDisplayMode(.inline)
     }
 
+    private func apply() -> Provider? {
+        guard let p = parsed else { return nil }
+        var d = draft
+        d.cloud = true; d.baseURL = p.base
+        if d.name.trimmingCharacters(in: .whitespaces).isEmpty { d.name = "Hermes Agent" }
+        dev.host = p.host
+        if Tailscale.routes(host: p.host), !Tailscale.shared.enabled { Tailscale.shared.start() }
+        return d
+    }
+
     private func save() {
-        var p = draft
-        p.cloud = true
-        p.baseURL = p.baseURL.trimmingCharacters(in: .whitespaces)
-        if p.name.trimmingCharacters(in: .whitespaces).isEmpty { p.name = "Hermes Agent" }
+        guard var p = apply() else { return }
         if p.models.isEmpty { p.models = ["hermes-agent"] }
         store.upsert(p)
         store.providerID = p.id
@@ -85,22 +113,26 @@ struct CloudConnectView: View {
     }
 
     private func test() async {
-        testing = true; result = nil
+        guard let p = apply() else { return }
+        testing = true; lines = []
         defer { testing = false }
-        var p = draft; p.cloud = true
-        if !p.baseURL.contains("/v1") && p.apiPath.isEmpty { p.baseURL = p.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) + "/v1" }
-        if Tailscale.shared.enabled { Tailscale.shared.resume() }
+        if Tailscale.routes(host: parsed?.host ?? "") {
+            await Tailscale.shared.ensureRunning(timeout: 15)
+            let ts = Tailscale.shared
+            if ts.running { lines.append(("Tailscale 已连接", true)) }
+            else { lines.append((ts.status.state == "needsLogin" ? "Tailscale 需要登录：高级设置 › Tailscale" : "Tailscale 没连上，服务器可能访问不到", false)) }
+        }
         do {
             let ms = try await ChatAPI.fetchModels(p)
-            ok = true; result = "已连接 · \(ms.count) 个模型"
-            if !ms.isEmpty { draft.models = ms; draft.baseURL = p.baseURL }
-        } catch {
-            ok = false; result = error.localizedDescription
-        }
+            draft.models = ms; lines.append(("Hermes API 正常 · \(ms.count) 个模型", true))
+        } catch { lines.append(("Hermes API：" + error.localizedDescription, false)) }
+        await dev.refresh()
+        if let e = dev.error { lines.append(("SSH（Claude Code）：" + e, false)) }
+        else if let s = dev.status { lines.append(("SSH 正常 · " + (s.claudeVersion.isEmpty ? "未装 Claude Code" : s.claudeVersion), true)) }
     }
 }
 
-private struct LabeledField: View {
+struct LabeledField: View {
     let title: String, hint: String
     @Binding var text: String
     var url = false, secure = false
@@ -115,22 +147,5 @@ private struct LabeledField: View {
             .padding(.horizontal, 12).padding(.vertical, 10)
             .background(Theme.userBubble.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }.padding(.vertical, 2)
-    }
-}
-
-/// 云端模式下还没有连接时，聊天区显示的引导
-struct CloudConnectPrompt: View {
-    @Environment(AppStore.self) private var store
-    var body: some View {
-        VStack(spacing: 16) {
-            CloudGlyph().scaleEffect(1.8).padding(.bottom, 6)
-            Text("先连接云端 Agent").font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.text)
-            Text("填服务器地址和密钥，就能在手机上聊天、看 Agent 的工具进度和云端桌面。")
-                .font(.system(size: 14)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.horizontal, 36)
-            Button { Haptic.tap(); store.showCloudConnect = true } label: {
-                Label("连接云端", systemImage: "cloud").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text)
-                    .padding(.horizontal, 22).padding(.vertical, 12).glass(Capsule(), interactive: true)
-            }.buttonStyle(PressStyle())
-        }
     }
 }

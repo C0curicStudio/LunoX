@@ -21,7 +21,9 @@ struct RootView: View {
                 .frame(width: width)
                 .offset(x: -(1 - progress) * 70)
                 .opacity(0.3 + 0.7 * progress)
-            ChatView(openSidebar: { setOpen(true) })
+            Group {
+                if store.cloudMode { CloudChatView(openSidebar: { setOpen(true) }) } else { ChatView(openSidebar: { setOpen(true) }) }
+            }
                 .background(Theme.bg)
                 .mask { RoundedRectangle(cornerRadius: 30 * progress, style: .continuous).ignoresSafeArea() }
                 .shadow(color: .black.opacity(0.18 * progress), radius: 24)
@@ -111,6 +113,9 @@ struct RootView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
         // 几个弹层各挂在自己的空视图上，避免同一个视图上挂多个 sheet 时偶发的“点了不弹”
         .background(Color.clear.sheet(isPresented: $store.showSettings) { SettingsView().popup() })
+        .background(Color.clear.sheet(isPresented: $store.showCloudConnect) { CloudConnectView(editing: store.providers.first { $0.cloud }).popup() })
+        .background(Color.clear.sheet(isPresented: $store.showDev) { DevServerView(standalone: true).popup() })
+        .background(Color.clear.fullScreenCover(isPresented: $store.showDesktop) { DesktopView() })
         .background(Color.clear.sheet(item: $store.hub) { h in HubSheet(hub: h).popup() })
         .background(Color.clear.sheet(item: $store.entity) { ref in
             EntitySheet(ref: ref).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
@@ -129,7 +134,7 @@ struct RootView: View {
             store.browserStore?.focus(chat: store.currentID, create: true)
         }
         .task(id: store.provider?.id) { await ModelCatalog.shared.autoSync(store.provider) }
-        .task { LocalASR.shared.restore(); Tailscale.shared.resume() }
+        .task { LocalASR.shared.restore(); Tailscale.shared.resume(); DevServer.shared.store = store }
         .task(id: scenePhase) { if scenePhase == .active { await DevServer.shared.pollEvents() } }
         .alert("Claude Code 额度用尽", isPresented: Binding(get: { DevServer.shared.showQuota }, set: { DevServer.shared.showQuota = $0 })) {
             Button("切换到 API 模型") { Task { let ok = await DevServer.shared.handleQuota(.ccAPI, providers: store.providers); if !ok { store.showDev = true } } }

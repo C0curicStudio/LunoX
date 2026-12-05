@@ -137,8 +137,6 @@ struct ProviderEditView: View {
                 TextField("其他", text: $draft.group).multilineTextAlignment(.trailing).foregroundStyle(Theme.secondary)
             }
             Toggle("是否启用", isOn: $draft.enabled)
-            Toggle("云端 Agent", isOn: $draft.cloud)
-            if draft.cloud { Text("连接自己服务器上的 Agent（如 Hermes Agent 的 API Server，地址形如 http://主机:8642/v1）。对话和工具都在云端执行，这里显示进度；设置共用，聊天记录与本地分开。").font(.footnote).foregroundStyle(Theme.secondary) }
             Toggle("多Key模式", isOn: $draft.multiKey)
             if draft.multiKey {
                 NavigationLink { KeyManageView(draft: $draft) } label: {

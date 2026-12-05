@@ -18,6 +18,10 @@ final class AppStore {
     var anyStreaming: Bool { !streamingIDs.isEmpty }
     var errorText: String?
     var showSettings = false
+    /// 云端模式下默认用哪个 agent：cc（Claude Code，SSH）或 hermes（API）
+    var cloudAgent: String = UserDefaults.standard.string(forKey: "cloudAgent") ?? (DevServer.shared.configured ? "cc" : "hermes") {
+        didSet { UserDefaults.standard.set(cloudAgent, forKey: "cloudAgent") }
+    }
     var showCloudConnect = false
     var showDesktop = false
     var showDev = false
@@ -95,14 +99,14 @@ final class AppStore {
     @ObservationIgnored private var agent: BrowserAgent?
     var translatingID: UUID?
 
-    @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var bgID: UIBackgroundTaskIdentifier = .invalid
 
-    private func beginBG() {
+    func beginBG() {
         guard bgID == .invalid else { return }
         bgID = UIApplication.shared.beginBackgroundTask(withName: "chat") { [weak self] in self?.endBG() }
     }
-    private func endBG() {
+    func endBG() {
         if bgID != .invalid { UIApplication.shared.endBackgroundTask(bgID); bgID = .invalid }
     }
     @ObservationIgnored private var pendingVersions: [String]?
@@ -398,6 +402,7 @@ final class AppStore {
         if current == nil {
             var c = Conversation()
             c.cloud = cloudMode
+            if cloudMode { c.agent = cloudAgent }
             c.projectID = newProjectID; newProjectID = nil
             conversations.insert(c, at: 0)
             currentID = c.id
@@ -802,7 +807,7 @@ final class AppStore {
         }
     }
 
-    private func finish(_ id: UUID) {
+    func finish(_ id: UUID) {
         mutate(id) { c in
             if let i = c.messages.indices.last, c.messages[i].info.hasPrefix("§gen:") { c.messages[i].info = "" }
             if let l = c.messages.last, l.role == .assistant, l.text.isEmpty, l.toolCalls.isEmpty, l.attachments.isEmpty { c.messages.removeLast() }

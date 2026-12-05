@@ -245,14 +245,18 @@ struct Conversation: Codable, Identifiable, Hashable {
     var collabSummary = true
     /// 云端 Agent 的对话（和本地对话分开列出）
     var cloud = false
+    /// 云端对话用哪个 agent：cc（Claude Code，经 SSH）或 hermes（API）
+    var agent = ""
+    /// Claude Code 的会话 id，下一轮用 --resume 接着聊
+    var ccSession = ""
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary, cloud }
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary, cloud, agent, ccSession }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
         updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, []); projectID = try? c.decodeIfPresent(UUID.self, forKey: .projectID); unread = c.get(.unread, false)
-        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true); cloud = c.get(.cloud, false)
+        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true); cloud = c.get(.cloud, false); agent = c.get(.agent, ""); ccSession = c.get(.ccSession, "")
     }
 }
 

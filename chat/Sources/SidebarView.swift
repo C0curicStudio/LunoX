@@ -41,14 +41,13 @@ struct SidebarView: View {
                 HStack {
                     Text("LunoX").font(.system(size: 30, weight: .semibold, design: .serif)).foregroundStyle(Theme.text)
                     Spacer()
+                    modeSwitch
                     Button { Haptic.tap(); withAnimation(.snappy) { searching.toggle(); if !searching { query = "" } } } label: {
                         Image(systemName: searching ? "xmark" : "magnifyingglass").font(.system(size: 19)).foregroundStyle(Theme.text)
                             .frame(width: 48, height: 48).glass(Circle(), interactive: true).contentShape(Circle())
                     }.buttonStyle(PressStyle(scale: 0.92))
                 }
                 .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
-
-                modeSwitch
 
                 if searching {
                     HStack(spacing: 8) {
@@ -140,7 +139,7 @@ struct SidebarView: View {
     private var navRows: some View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
-            nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
+            if store.cloudMode { nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule } }
             nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }
@@ -193,7 +192,7 @@ struct SidebarView: View {
         .background(Theme.surface)
     }
 
-    /// 方方的双段滑钮：本地 / 云端（聊天记录各自独立，设置共用）
+    /// 方方的小滑钮（只有图标）：本地 / 云端，聊天记录各自独立，设置共用
     private var modeSwitch: some View {
         HStack(spacing: 0) {
             ForEach([false, true], id: \.self) { cloud in
@@ -201,26 +200,23 @@ struct SidebarView: View {
                 Button {
                     Haptic.select(); withAnimation(.snappy(duration: 0.28)) { store.setCloudMode(cloud) }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: cloud ? "cloud" : "iphone").font(.system(size: 14, weight: .medium))
-                        Text(cloud ? "云端" : "本地").font(.system(size: 15, weight: .medium))
-                    }
-                    .foregroundStyle(on ? Theme.text : Theme.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 9)
-                    .background {
-                        if on {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.bg)
-                                .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
-                                .matchedGeometryEffect(id: "modeThumb", in: modeNS)
+                    Image(systemName: cloud ? "cloud" : "bubble.left").font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(on ? Theme.text : Theme.secondary)
+                        .frame(width: 42, height: 38)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.bg)
+                                    .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
+                                    .matchedGeometryEffect(id: "modeThumb", in: modeNS)
+                            }
                         }
-                    }
-                    .contentShape(Rectangle())
+                        .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
         }
         .padding(3)
-        .background(Theme.userBubble.opacity(0.8), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .padding(.horizontal, 16).padding(.bottom, 8)
+        .background(Theme.userBubble.opacity(0.8), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .padding(.trailing, 6)
     }
 
     private func row(_ c: Conversation) -> some View {

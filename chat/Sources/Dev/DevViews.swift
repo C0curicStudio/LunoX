@@ -12,6 +12,7 @@ struct DevServerView: View {
     @State private var allTiers = true
     @State private var cleanupText = ""
     @State private var cleanupMsg: String?
+    @AppStorage("dev.perm") private var perm = "acceptEdits"
 
     private var providers: [Provider] { store.providers.filter { !$0.cloud && $0.oauth == nil } }
     private var provider: Provider? { providers.first { $0.id == providerID } }
@@ -26,31 +27,28 @@ struct DevServerView: View {
     private var content: some View {
         Group {
             Form {
-                connection
+                checkRow
                 if dev.configured { agentSection; sessionsSection; memorySection; notifySection; retention }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationTitle("claude-dev").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Agent 管理").navigationBarTitleDisplayMode(.inline)
             .toolbar { if standalone { ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "chevron.left") } } } }
             .task { if dev.configured { await dev.refresh() } }
         }
     }
 
-    private var connection: some View {
+    private var checkRow: some View {
         Section {
-            HStack { Text("地址"); TextField("100.x.x.x 或 claude-dev", text: $dev.host).multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled() }
-            HStack { Text("用户"); TextField("root", text: $dev.user).multilineTextAlignment(.trailing).textInputAutocapitalization(.never).autocorrectionDisabled() }
-            NavigationLink { KeyField(text: $dev.key) } label: { HStack { Text("SSH 私钥"); Spacer(); Text(dev.key.isEmpty ? "不用（Tailscale SSH）" : "已设置").foregroundStyle(Theme.secondary) } }
             Button { Task { await dev.refresh() } } label: {
                 HStack {
-                    Label("连接并检查", systemImage: "waveform.path.ecg")
+                    Label(dev.configured ? dev.host : "先在 云端连接 里填服务器", systemImage: "waveform.path.ecg")
                     Spacer()
                     if dev.busy { ProgressView() }
                     else if let e = dev.error { Text(e).font(.footnote).foregroundStyle(.red).lineLimit(3).multilineTextAlignment(.trailing) }
                     else if dev.status != nil { Text("已连接").font(.footnote).foregroundStyle(.green) }
                 }
             }.disabled(!dev.configured || dev.busy)
-        } header: { Text("连接") } footer: { Text("只走 Tailscale：先在 设置 › Tailscale 连接。服务器开了 Tailscale SSH 就不用密钥，也不存密码。") }
+        }
     }
 
     @ViewBuilder private var agentSection: some View {
@@ -61,6 +59,11 @@ struct DevServerView: View {
                 LabeledContent("Hermes", value: s.hermesVersion.isEmpty ? "未安装" : s.hermesVersion)
                 LabeledContent("tmux", value: s.tmux.isEmpty ? "无会话" : s.tmux.joined(separator: "、"))
                 LabeledContent("AGENTS.md / PROGRESS.md", value: "\(s.hasAgents ? "有" : "无") / \(s.hasProgress ? "有" : "无")")
+            }
+            Picker("聊天时的工具权限", selection: $perm) {
+                Text("默认（多数操作会被拒）").tag("default")
+                Text("允许改文件").tag("acceptEdits")
+                Text("全部放行（危险）").tag("bypassPermissions")
             }
             Picker("切换到", selection: $target) { ForEach(DevServer.Agent.allCases) { Text($0.title).tag($0) } }
             if needsProvider {
@@ -143,7 +146,7 @@ struct DevServerView: View {
     }
 }
 
-private struct KeyField: View {
+struct KeyField: View {
     @Binding var text: String
     var body: some View {
         Form {

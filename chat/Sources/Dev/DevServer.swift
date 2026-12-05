@@ -28,6 +28,7 @@ final class DevServer {
     var user: String { didSet { UserDefaults.standard.set(user, forKey: "dev.user") } }
     var key: String { didSet { UserDefaults.standard.set(key, forKey: "dev.key") } }
     var ttlDays: Int { didSet { UserDefaults.standard.set(ttlDays, forKey: "dev.ttl") } }
+    weak var store: AppStore?
     var status: Status?
     /// 通知：服务器上的观察者 + App 内本地通知；推送渠道可选（ntfy / Bark / Webhook）
     var notifyOn: Bool { didSet { UserDefaults.standard.set(notifyOn, forKey: "dev.notify") } }
@@ -191,6 +192,7 @@ final class DevServer {
                         let ev = DevEvent(kind: e["kind"] as? String ?? "", session: e["session"] as? String ?? "", msg: e["msg"] as? String ?? "", t: e["t"] as? Int ?? 0)
                         events.insert(ev, at: 0)
                         notify(ev)
+                        await deliver(ev)
                         if ev.kind == "quota" { quotaSession = ev.session; quotaNote = nil; showQuota = true }
                     }
                     events = Array(events.prefix(30))
@@ -199,6 +201,16 @@ final class DevServer {
             }
             try? await Task.sleep(nanoseconds: 6_000_000_000)
         }
+    }
+
+    /// agent 主动找你：把事件放进它的对话里（完成时附上画面末尾几行当摘要）
+    private func deliver(_ e: DevEvent) async {
+        var body = e.msg
+        if e.kind != "quota", let r = try? await run(["op": "capture", "session": e.session, "lines": 40]) {
+            let tail = ((r["text"] as? String) ?? "").split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(8)
+            if !tail.isEmpty { body += "\n\n```\n" + tail.joined(separator: "\n") + "\n```" }
+        }
+        store?.receiveAgentMessage(agent: e.session == "hermes" ? "hermes" : "cc", text: body)
     }
 
     private func notify(_ e: DevEvent) {
