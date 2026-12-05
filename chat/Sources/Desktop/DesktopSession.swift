@@ -168,6 +168,19 @@ final class DesktopSession {
         Task { await link.send(RFBMessage.key(keysym, down: true)); await link.send(RFBMessage.key(keysym, down: false)) }
     }
 
+    /// 让云桌面的浏览器打开网址：Ctrl+L → 输入 → 回车（需要已接管）
+    func openURL(_ url: String) {
+        guard !viewOnly, let link else { return }
+        Task {
+            for (k, d) in [(UInt32(0xFFE3), true), (0x6C, true), (0x6C, false), (0xFFE3, false)] { await link.send(RFBMessage.key(k, down: d)) }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            for s in url.unicodeScalars where s.value >= 0x20 && s.value < 0x7F {
+                await link.send(RFBMessage.key(s.value, down: true)); await link.send(RFBMessage.key(s.value, down: false))
+            }
+            await link.send(RFBMessage.key(0xFF0D, down: true)); await link.send(RFBMessage.key(0xFF0D, down: false))
+        }
+    }
+
     func type(_ text: String) {
         for s in text.unicodeScalars {
             switch s.value {

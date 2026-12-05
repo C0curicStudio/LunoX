@@ -10,8 +10,19 @@ struct DesktopView: View {
     @FocusState private var kb: Bool
     @State private var dragging = false
     @State private var pulse = false
+    @State private var retries = 0
+    @State private var showPlatforms = false
+    @State private var shot: UIImage?
 
-    private var provider: Provider? { store.provider }
+    private var provider: Provider? { store.hubProvider ?? store.provider }
+
+    /// 桌面地址：设置里填了就用；没填就用云端服务器的主机 + 5900（VNC 默认端口）
+    private var address: String? {
+        if let d = provider?.desktopURL, !d.isEmpty { return d }
+        let host = HubClient(provider).flatMap { URL(string: $0.root)?.host }
+            ?? (DevServer.shared.configured ? DevServer.shared.host.split(separator: ":").first.map(String.init) : nil)
+        return host.map { "vnc://\($0):5900" }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,6 +52,39 @@ struct DesktopView: View {
             withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true }
         }
         .onDisappear { session.disconnect() }
+        // 画面没连上时：每 2 秒取一张服务器截图（只读），连上后自动停止
+        .task(id: String(describing: session.phase)) {
+            guard session.frame == nil, let c = HubClient(provider) else { shot = nil; return }
+            while !Task.isCancelled {
+                if let r = try? await c.send("GET", "/api/desktop/screenshot?scale=0.6", timeout: 10), r.status == 200, let img = UIImage(data: r.data) { shot = img }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+        // 断线自动重连（最多 5 次，间隔逐次拉长）
+        .onChange(of: session.phase) { _, ph in
+            if ph == .live { retries = 0 }
+            if case .failed = ph, retries < 5 {
+                retries += 1
+                let n = retries
+                Task {
+                    try? await Task.sleep(nanoseconds: UInt64(n) * 2_000_000_000)
+                    if case .failed = session.phase { connect() }
+                }
+            }
+        }
+        .sheet(isPresented: $showPlatforms) {
+            PlatformsSheet { p in
+                UIPasteboard.general.string = p.url
+                Task {
+                    // 优先用服务器接口让云桌面的浏览器直接打开；不行再用键盘输入
+                    if let c = HubClient(provider), (try? await c.ok("POST", "/api/desktop/open", body: ["url": p.url])) != nil {
+                        store.notice = "已让云桌面打开 \(p.name)"
+                    } else if case .live = session.phase {
+                        withAnimation(.snappy) { session.viewOnly = false }; session.openURL(p.url)
+                    } else { store.notice = "桌面还没连上，网址已复制" }
+                }
+            }
+        }
     }
 
     // agent 正在干活时：桌面四周流光 + 顶部显示它刚做的动作
@@ -76,8 +120,8 @@ struct DesktopView: View {
     }
 
     private func connect() {
-        guard let p = provider, !p.desktopURL.isEmpty else { return }
-        session.connect(address: p.desktopURL, password: p.desktopPass)
+        guard let a = address else { return }
+        session.connect(address: a, password: String((provider?.desktopPass ?? "").prefix(8)))
     }
 
     private var topBar: some View {
@@ -96,7 +140,10 @@ struct DesktopView: View {
                     Image(systemName: session.viewOnly ? "eye" : "hand.tap").font(.system(size: 19))
                         .foregroundStyle(session.viewOnly ? Theme.text : Theme.accent).frame(width: 40, height: 40)
                 }.buttonStyle(PressStyle())
-                Button { Haptic.tap(); session.disconnect(); connect() } label: {
+                Button { Haptic.tap(); showPlatforms = true } label: {
+                    Image(systemName: "list.bullet.rectangle").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 40, height: 40)
+                }.buttonStyle(PressStyle())
+                Button { Haptic.tap(); retries = 0; session.disconnect(); connect() } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 40, height: 40)
                 }.buttonStyle(PressStyle())
             }
@@ -107,7 +154,7 @@ struct DesktopView: View {
 
     private var statusText: String {
         switch session.phase {
-        case .idle: return provider?.desktopURL.isEmpty == false ? "未连接" : "还没设置桌面地址"
+        case .idle: return address != nil ? "未连接" : "还没设置桌面地址"
         case .connecting: return "连接中…"
         case .live: return session.viewOnly ? "只看（点右上角手势图标可接管）" : "接管中"
         case .failed: return "连接失败"
@@ -124,6 +171,10 @@ struct DesktopView: View {
             }
         } else {
             VStack(spacing: 14) {
+                if let shot {
+                    Image(uiImage: shot).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Text("实时连接未建立，显示的是服务器截图（只读，每 2 秒刷新）").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                }
                 switch session.phase {
                 case .connecting: ProgressView()
                 case .failed(let m):
@@ -132,7 +183,7 @@ struct DesktopView: View {
                     Button("重试") { connect() }.buttonStyle(.borderedProminent)
                 default:
                     Image(systemName: "display").font(.system(size: 30)).foregroundStyle(Theme.secondary)
-                    Text(provider?.desktopURL.isEmpty == false ? "未连接" : "在 云端连接 › 高级设置 里填桌面（VNC）地址")
+                    Text(address != nil ? "未连接" : "在 云端连接 › 高级设置 里填桌面（VNC）地址")
                         .font(.system(size: 14)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
                 }
             }
