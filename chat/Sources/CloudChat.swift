@@ -153,6 +153,7 @@ struct CloudChatView: View {
     @State private var showModels = false
     @State private var showConn = false
     @State private var showDrafts = false
+    @State private var showRuns = false
     @FocusState private var focused: Bool
 
     private var conv: Conversation? { store.current }
@@ -168,6 +169,7 @@ struct CloudChatView: View {
         .sheet(isPresented: $showModels) { CloudModelPicker().popup() }
         .sheet(isPresented: $showConn) { NavigationStack { ConnectionPage(done: { showConn = false }) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showDrafts) { DraftsSheet() }
+        .sheet(isPresented: $showRuns) { RunsSheet() }
         .task { await LunosPoller.requestAuthorization(); await HubModel.shared.refresh(store.hubProvider) }
     }
 
@@ -192,6 +194,7 @@ struct CloudChatView: View {
                 }.buttonStyle(PressStyle())
                 Menu {
                     Button { showDrafts = true } label: { Label("待确认", systemImage: "checkmark.circle") }
+                    Button { showRuns = true } label: { Label("任务与提问", systemImage: "questionmark.bubble") }
                     Button { store.showDev = true } label: { Label("终端与管理", systemImage: "terminal") }
                     Button { store.showCloudConnect = true } label: { Label("连接设置", systemImage: "cloud") }
                 } label: {

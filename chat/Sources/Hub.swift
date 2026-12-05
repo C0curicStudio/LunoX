@@ -102,11 +102,12 @@ struct HubClient {
     }
 
     @discardableResult
-    func send(_ method: String, _ path: String, body: Any? = nil, timeout: TimeInterval = 20) async throws -> (data: Data, status: Int) {
+    func send(_ method: String, _ path: String, body: Any? = nil, auth: Bool = false, timeout: TimeInterval = 20) async throws -> (data: Data, status: Int) {
         guard let u = URL(string: root + path) else { throw HubError("地址无效") }
         var req = URLRequest(url: u)
         req.httpMethod = method; req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if auth, !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -117,20 +118,22 @@ struct HubClient {
         } catch { throw HubError(Self.explain(error)) }
     }
 
-    func ok(_ method: String, _ path: String, body: Any? = nil, timeout: TimeInterval = 20) async throws -> Data {
-        let r = try await send(method, path, body: body, timeout: timeout)
+    func ok(_ method: String, _ path: String, body: Any? = nil, auth: Bool = false, timeout: TimeInterval = 20) async throws -> Data {
+        let r = try await send(method, path, body: body, auth: auth, timeout: timeout)
         guard (200..<300).contains(r.status) else {
             throw HubError("HTTP \(r.status)：" + String(String(decoding: r.data, as: UTF8.self).prefix(200)))
         }
         return r.data
     }
 
-    func draftAction(_ id: String, _ action: String) async throws {
+    /// 草稿动作：approve / reject / snooze（带 minutes）。过期的草稿批准会返回 410。
+    func draftAction(_ id: String, _ action: String, minutes: Int? = nil) async throws {
         let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let r = try await send("POST", "/api/hermes/drafts/\(enc)/\(action)", body: [String: String]())
-        if (200..<300).contains(r.status) { return }
-        guard r.status == 404 || r.status == 405 else { throw HubError("HTTP \(r.status)：" + String(String(decoding: r.data, as: UTF8.self).prefix(200))) }
-        _ = try await ok("POST", "/api/hermes/drafts", body: ["id": id, "action": action])
+        var body: [String: Any] = [:]
+        if let minutes { body["minutes"] = minutes }
+        let r = try await send("POST", "/api/hermes/drafts/\(enc)/\(action)", body: body)
+        if r.status == 410 { throw HubError("这条草稿已过期") }
+        guard (200..<300).contains(r.status) else { throw HubError("HTTP \(r.status)：" + String(String(decoding: r.data, as: UTF8.self).prefix(200))) }
     }
 }
 
@@ -447,15 +450,22 @@ struct HubDraft: Identifiable, Hashable {
     var id: String
     var title: String
     var body: String
-    var open: Bool
+    var status: String
+    var expires: Date?
+    var payUrl: String?
 
     init(_ r: [String: Any], index: Int) {
         id = J.pick(r, ["id", "uuid", "key"]) ?? "d\(index)"
-        title = J.pick(r, ["title", "subject", "summary", "name", "kind", "type"]) ?? "待确认的草稿"
+        var t = J.pick(r, ["title", "subject", "summary", "name", "kind", "type"]) ?? "待确认的草稿"
+        if let to = J.pick(r, ["to"]) { t += " → " + to }
+        title = t
         body = J.pick(r, ["body", "text", "content", "message", "detail", "description"]) ?? ""
-        let st = (J.pick(r, ["status", "state"]) ?? "").lowercased()
-        open = st.isEmpty || ["pending", "open", "waiting", "draft", "needs_approval", "awaiting"].contains(st)
+        status = (J.pick(r, ["status", "state"]) ?? "pending").lowercased()
+        expires = J.date(r["expiresAt"] ?? r["expires_at"])
+        payUrl = J.pick(r, ["payUrl", "pay_url"])
     }
+
+    var open: Bool { status == "pending" }
 }
 
 @MainActor @Observable
@@ -468,16 +478,42 @@ final class HubDrafts {
     func refresh(_ p: Provider?) async {
         guard let c = HubClient(p) else { return }
         do {
-            let d = try await c.ok("GET", "/api/hermes/drafts")
+            let d = try await c.ok("GET", "/api/hermes/drafts?status=pending")
             items = J.list(J.parse(d), keys: ["drafts", "items", "data", "list"]).enumerated().map { HubDraft($1, index: $0) }
             error = nil
         } catch { self.error = HubClient.explain(error) }
     }
 
-    func act(_ p: Provider?, _ d: HubDraft, _ action: String) async {
+    func act(_ p: Provider?, _ d: HubDraft, _ action: String, minutes: Int? = nil) async {
         guard let c = HubClient(p) else { return }
-        do { try await c.draftAction(d.id, action); Haptic.success() } catch { self.error = HubClient.explain(error) }
+        do { try await c.draftAction(d.id, action, minutes: minutes); Haptic.success(); error = nil } catch { self.error = HubClient.explain(error) }
         await refresh(p)
+    }
+}
+
+/// 收件箱一条：早报、晚间复习、任务结果、草稿提醒都在这里
+struct HubInboxItem {
+    var id: String
+    var ts: String
+    var text: String
+    var draftId: String?
+
+    init?(_ r: [String: Any], index: Int) {
+        let title = J.pick(r, ["title"]) ?? "", body = J.pick(r, ["body", "text", "content", "message"]) ?? ""
+        guard !(title.isEmpty && body.isEmpty) else { return nil }
+        ts = J.pick(r, ["ts", "time", "created_at"]) ?? ""
+        id = "i:" + (J.pick(r, ["id", "uuid"]) ?? "\(ts)\(index)")
+        text = title.isEmpty ? body : (body.isEmpty ? "**\(title)**" : "**\(title)**\n\n\(body)")
+        draftId = J.pick(r, ["draftId", "draft_id"])
+    }
+
+    static func fetch(_ c: HubClient, since: String?) async -> [HubInboxItem]? {
+        var path = "/api/hermes/inbox"
+        if let since, !since.isEmpty {
+            path += "?since=" + (since.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? since).replacingOccurrences(of: "+", with: "%2B")
+        } else { path += "?unread=1" }
+        guard let d = try? await c.ok("GET", path, timeout: 20) else { return nil }
+        return J.list(J.parse(d), keys: ["items", "inbox", "messages", "data", "list"]).enumerated().compactMap { HubInboxItem($1, index: $0) }
     }
 }
 
@@ -485,64 +521,44 @@ final class HubDrafts {
 enum LunosPoller {
     private static var last = Date.distantPast
 
-    /// 拉收件箱和草稿：新的放进 Lunos 对话，并发手机通知。第一次只记录，不打扰。
+    /// 拉收件箱：新的放进 Lunos 对话，并发手机通知。第一次只记录，不打扰。
     static func poll(_ store: AppStore, force: Bool = false) async {
         guard let p = store.hubProvider, let c = HubClient(p) else { return }
         guard force || Date().timeIntervalSince(last) > 30 else { return }
         last = Date()
-        UserDefaults.standard.set(["root": c.root, "key": c.key], forKey: "hub.cfg")
         let ud = UserDefaults.standard
+        ud.set(["root": c.root, "key": c.key], forKey: "hub.cfg")
+        let first = ud.object(forKey: "hub.seeded") == nil
         var seen = Set(ud.stringArray(forKey: "hub.seen") ?? [])
-        let first = seen.isEmpty && ud.object(forKey: "hub.seeded") == nil
-        var fresh: [(String, String)] = []
-        var ok = false
-        if let d = try? await c.ok("GET", "/api/hermes/inbox") {
-            ok = true
-            for (i, r) in J.list(J.parse(d), keys: ["items", "inbox", "messages", "data", "list"]).enumerated() {
-                let text = J.pick(r, ["text", "message", "body", "content", "summary", "title"]) ?? ""
-                guard !text.isEmpty else { continue }
-                let id = "i:" + (J.pick(r, ["id", "uuid", "ts", "time", "created_at"]) ?? "\(i):\(text.prefix(24))")
-                if !seen.contains(id) { fresh.append((id, text)) }
-            }
-        }
         await HubDrafts.shared.refresh(p)
-        for dr in HubDrafts.shared.open {
-            let id = "d:" + dr.id
-            if !seen.contains(id) { fresh.append((id, "待你确认：" + dr.title + (dr.body.isEmpty ? "" : "\n" + String(dr.body.prefix(160))))) }
-        }
-        guard ok || !HubDrafts.shared.items.isEmpty else { return }
-        for f in fresh { seen.insert(f.0) }
+        guard let items = await HubInboxItem.fetch(c, since: ud.string(forKey: "hub.since")) else { return }
+        let fresh = items.filter { !seen.contains($0.id) }
+        for f in fresh { seen.insert(f.id) }
+        if let m = items.map(\.ts).max(), !m.isEmpty { ud.set(m, forKey: "hub.since") }
         ud.set(Array(seen.prefix(800)), forKey: "hub.seen"); ud.set(true, forKey: "hub.seeded")
         guard !first, !fresh.isEmpty else { return }
-        for f in fresh { store.receiveAgentMessage(agent: "hermes", text: f.1) }
-        if !store.isLunosOpen { await notify(fresh.count == 1 ? String(fresh[0].1.prefix(120)) : "\(fresh.count) 条新消息：" + String(fresh[0].1.prefix(80)), badge: HubDrafts.shared.open.count) }
+        for f in fresh { store.receiveAgentMessage(agent: "hermes", text: f.text) }
+        if !store.isLunosOpen {
+            let first = fresh[0].text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "\n\n", with: "：")
+            await notify(fresh.count == 1 ? String(first.prefix(120)) : "\(fresh.count) 条新消息：" + String(first.prefix(80)), badge: HubDrafts.shared.open.count)
+        }
     }
 
-    /// 系统后台刷新：只用缓存的地址，拉到新消息就发通知（等下次打开 App 再放进对话）
+    /// 系统后台刷新：只用缓存的地址，拉到新消息就发通知（打开 App 后再放进对话）
     static func pollBackground() async {
         guard let cfg = UserDefaults.standard.dictionary(forKey: "hub.cfg") as? [String: String],
               let c = HubClient(root: cfg["root"] ?? "", key: cfg["key"] ?? "") else { return }
         let ud = UserDefaults.standard
+        guard ud.object(forKey: "hub.seeded") != nil else { return }
         var seen = Set(ud.stringArray(forKey: "hub.bgSeen") ?? [])
         let main = Set(ud.stringArray(forKey: "hub.seen") ?? [])
-        var fresh: [String] = []
-        if let d = try? await c.ok("GET", "/api/hermes/inbox", timeout: 15) {
-            for (i, r) in J.list(J.parse(d), keys: ["items", "inbox", "messages", "data", "list"]).enumerated() {
-                let text = J.pick(r, ["text", "message", "body", "content", "summary", "title"]) ?? ""
-                let id = "i:" + (J.pick(r, ["id", "uuid", "ts", "time", "created_at"]) ?? "\(i):\(text.prefix(24))")
-                if !text.isEmpty, !seen.contains(id), !main.contains(id) { fresh.append(text); seen.insert(id) }
-            }
-        }
-        if let d = try? await c.ok("GET", "/api/hermes/drafts", timeout: 15) {
-            for (i, r) in J.list(J.parse(d), keys: ["drafts", "items", "data", "list"]).enumerated() {
-                let dr = HubDraft(r, index: i)
-                let id = "d:" + dr.id
-                if dr.open, !seen.contains(id), !main.contains(id) { fresh.append("待你确认：" + dr.title); seen.insert(id) }
-            }
-        }
+        guard let items = await HubInboxItem.fetch(c, since: ud.string(forKey: "hub.since")) else { return }
+        let fresh = items.filter { !seen.contains($0.id) && !main.contains($0.id) }
+        for f in fresh { seen.insert(f.id) }
         ud.set(Array(seen.prefix(800)), forKey: "hub.bgSeen")
-        guard !fresh.isEmpty, !main.isEmpty else { return }
-        await notify(fresh.count == 1 ? String(fresh[0].prefix(120)) : "\(fresh.count) 条新消息：" + String(fresh[0].prefix(80)), badge: 0)
+        guard !fresh.isEmpty else { return }
+        let t = fresh[0].text.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "\n\n", with: "：")
+        await notify(fresh.count == 1 ? String(t.prefix(120)) : "\(fresh.count) 条新消息：" + String(t.prefix(80)), badge: 0)
     }
 
     static func requestAuthorization() async {
@@ -591,11 +607,19 @@ extension AppStore {
     var isLunosOpen: Bool { cloudMode && current?.lunos == true }
 }
 
-/// 待确认的草稿：批准 / 拒绝 / 稍后
+/// 待确认的草稿：批准 / 拒绝 / 稍后；带过期倒计时
 struct DraftsSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var model = HubDrafts.shared
+
+    private func left(_ d: Date) -> String {
+        let s = Int(d.timeIntervalSinceNow)
+        if s <= 0 { return "已过期" }
+        if s < 3600 { return "还剩 \(s / 60) 分 \(s % 60) 秒" }
+        if s < 86400 { return "还剩 \(s / 3600) 小时 \((s % 3600) / 60) 分" }
+        return "还剩 \(s / 86400) 天"
+    }
 
     var body: some View {
         NavigationStack {
@@ -605,18 +629,135 @@ struct DraftsSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(d.title).font(.system(size: 16, weight: .semibold))
                         if !d.body.isEmpty { Text(d.body).font(.system(size: 14)).foregroundStyle(Theme.secondary) }
+                        if let e = d.expires {
+                            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                Text(left(e)).font(.system(size: 12, weight: .medium)).foregroundStyle(e.timeIntervalSinceNow < 300 ? Color.orange : Theme.secondary)
+                            }
+                        }
                         HStack(spacing: 10) {
                             Button("批准") { Task { await model.act(store.hubProvider, d, "approve") } }.buttonStyle(.borderedProminent)
                             Button("拒绝") { Task { await model.act(store.hubProvider, d, "reject") } }.buttonStyle(.bordered)
-                            Button("稍后") { Task { await model.act(store.hubProvider, d, "snooze") } }.buttonStyle(.bordered)
+                            Button("稍后 1 小时") { Task { await model.act(store.hubProvider, d, "snooze", minutes: 60) } }.buttonStyle(.bordered)
                         }.controlSize(.small)
                     }.padding(.vertical, 4)
+                }
+                if let e = model.error, !model.open.isEmpty { Text(e).font(.footnote).foregroundStyle(.red) }
+                let handoff = model.items.filter { $0.status == "handoff" && $0.payUrl != nil }
+                ForEach(handoff) { d in
+                    if let u = d.payUrl.flatMap(URL.init(string:)) { Link(destination: u) { Label("去付款：" + d.title, systemImage: "cart") } }
                 }
             }
             .navigationTitle("待确认").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") } } }
             .task { await model.refresh(store.hubProvider) }
             .refreshable { await model.refresh(store.hubProvider) }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: 任务运行与提问（/v1/runs · SSE）
+
+/// 提交一个任务，接收事件流；agent 中途提问（clarify）时可以直接回答。
+/// 事件的字段名还没实测：原始事件会原样列出，方便对照。
+@MainActor @Observable
+final class HubRun {
+    var lines: [String] = []
+    var runID: String?
+    var question: String?
+    var busy = false
+    var error: String?
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    func start(_ p: Provider?, task text: String) {
+        guard let c = HubClient(p), !text.isEmpty else { return }
+        lines = []; question = nil; error = nil; busy = true
+        task?.cancel()
+        task = Task { [weak self] in
+            guard let self else { return }
+            defer { self.busy = false }
+            do {
+                let d = try await c.ok("POST", "/v1/runs", body: ["input": text, "model": "hermes-agent"], auth: true)
+                self.lines.append("▶︎ " + String(String(decoding: d, as: UTF8.self).prefix(300)))
+                guard let o = J.parse(d) as? [String: Any], let id = J.pick(o, ["run_id", "runId", "id"]) else { throw HubError("没有拿到运行编号") }
+                self.runID = id
+                guard let u = URL(string: c.root + "/v1/runs/\(id)/events") else { return }
+                var req = URLRequest(url: u)
+                req.timeoutInterval = 600
+                req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                if !c.key.isEmpty { req.setValue("Bearer \(c.key)", forHTTPHeaderField: "Authorization") }
+                let (bytes, _) = try await URLSession.shared.bytes(for: req)
+                for try await line in bytes.lines {
+                    if Task.isCancelled { break }
+                    guard line.hasPrefix("data:") else { continue }
+                    let raw = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                    guard !raw.isEmpty else { continue }
+                    self.lines.append(String(raw.prefix(400)))
+                    if self.lines.count > 80 { self.lines.removeFirst() }
+                    if raw.lowercased().contains("clarify"), let o = J.parse(Data(raw.utf8)) as? [String: Any] {
+                        self.question = Self.questionText(o) ?? raw
+                    }
+                }
+            } catch { if !Task.isCancelled { self.error = HubClient.explain(error) } }
+        }
+    }
+
+    private static func questionText(_ o: [String: Any]) -> String? {
+        if let s = J.pick(o, ["question", "prompt", "message", "text"]) { return s }
+        for v in o.values { if let d = v as? [String: Any], let s = questionText(d) { return s } }
+        return nil
+    }
+
+    func answer(_ p: Provider?, _ text: String) async {
+        guard let c = HubClient(p), let id = runID, !text.isEmpty else { return }
+        do {
+            let d = try await c.ok("POST", "/v1/runs/\(id)/clarify", body: ["answer": text, "response": text], auth: true)
+            lines.append("↩︎ " + String(String(decoding: d, as: UTF8.self).prefix(200)))
+            question = nil
+        } catch { self.error = HubClient.explain(error) }
+    }
+
+    func stop() { task?.cancel(); busy = false }
+}
+
+struct RunsSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var run = HubRun()
+    @State private var text = ""
+    @State private var reply = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 10) {
+                HStack {
+                    TextField("交给 Lunos 一个任务", text: $text).textFieldStyle(.roundedBorder)
+                    Button(run.busy ? "停止" : "开始") {
+                        if run.busy { run.stop() } else { run.start(store.hubProvider, task: text) }
+                    }.buttonStyle(.borderedProminent)
+                }
+                if let q = run.question {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(q, systemImage: "questionmark.bubble").font(.system(size: 15, weight: .medium))
+                        HStack {
+                            TextField("你的回答", text: $reply).textFieldStyle(.roundedBorder)
+                            Button("回答") { let r = reply; reply = ""; Task { await run.answer(store.hubProvider, r) } }.buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(12).background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                if let e = run.error { Text(e).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(run.lines.enumerated()), id: \.offset) { _, l in
+                            Text(l).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.secondary).textSelection(.enabled)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(14)
+            .navigationTitle("任务与提问").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") } } }
         }
         .presentationDetents([.medium, .large])
     }
