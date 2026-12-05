@@ -93,7 +93,19 @@ func hubTime(_ any: Any?) -> String? {
 
 struct HubError: LocalizedError {
     let text: String
+    /// 后端 {"error","code"} 里的英文 code（no_model / expired …）和 HTTP 状态码
+    var code: String?
+    var status: Int?
     init(_ t: String) { text = t }
+    init(_ t: String, code: String?, status: Int?) { text = t; self.code = code; self.status = status }
+
+    /// 后端失败格式 {"error":"一句中文","code":"…"}：error 直接显示；没有就显示原文
+    static func api(_ status: Int, _ body: String) -> HubError {
+        if let j = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? JObj, let e = j.s("error") {
+            return HubError(e, code: j.s("code"), status: status)
+        }
+        return HubError("HTTP \(status)：" + (body.isEmpty ? "（无内容）" : String(body.prefix(1500))), code: nil, status: status)
+    }
     var errorDescription: String? { text }
 }
 
@@ -211,7 +223,10 @@ enum HubPath {
     static let memList = "/api/memory/list"
     static let browserWS = "/api/browser/ws"
     static let chat = "/api/hermes/chat"           // Lunos 对话（SSE，请求带 sessionId，空则新建）
-    static let desktopWS = "/api/hermes/desktop/ws"  // 云端桌面画面（WebSocket：二进制帧 + 光标 JSON）
+    static let desktop = "/api/hermes/desktop"      // 云端桌面：状态 / start / stop / observe / takeover / handback / events(SSE) / ws(RFB)
+    static let modules = "/api/hermes/modules"
+    static let library = "/api/hermes/library"
+    static let hermesMemory = "/api/hermes/memory"
     static let hermesStatus = "/api/hermes/status"   // gateway / modelConnected / draftsPending / inboxUnread
     static let connectors = "/api/hermes/connectors"
     static let accounts = "/api/hermes/accounts"
@@ -229,6 +244,7 @@ final class HubModel {
     var loading = false
     /// GET /api/hermes/status 的结果（Lunos 顶部图标的状态）
     var hermesStatus: JObj = [:]
+    @ObservationIgnored weak var store: AppStore?
 
     // 状态页
     var healthOK: Bool?
@@ -261,6 +277,7 @@ final class HubModel {
     }
 
     func attach(store: AppStore, browser: BrowserStore) {
+        self.store = store
         if bridge.agent == nil { bridge.agent = BrowserAgent(store: store, browser: browser) }
         if cfg.bridgeOn { bridge.start() }
     }
@@ -316,7 +333,7 @@ final class HubModel {
         guard let http = resp as? HTTPURLResponse else { throw HubError("响应无效") }
         let text = String(data: data, encoding: .utf8) ?? ""
         guard (200..<300).contains(http.statusCode) else {
-            throw HubError("HTTP \(http.statusCode)：" + (text.isEmpty ? "（无内容）" : String(text.prefix(1500))))
+            throw HubError.api(http.statusCode, text)
         }
         if data.isEmpty { return ([:] as JObj, http) }
         if let j = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) { return (j, http) }
@@ -434,36 +451,50 @@ final class HubModel {
 
     // MARK: 云端定时任务（由服务器上的 Hermes 到点执行）
 
-    private func scheduleBody(_ t: ScheduledTask) -> JObj {
-        var b: JObj = [
-            "id": t.id.uuidString, "title": t.title, "prompt": t.prompt,
-            "repeat": ["once", "daily", "weekly"][min(max(t.repeatKind, 0), 2)],
-            "time": String(format: "%02d:%02d", t.hour, t.minute),
-            "enabled": t.enabled, "useTools": t.useTools,
-            "agent": "hermes", "tz": TimeZone.current.identifier,
-        ]
+    /// cron 表达式（一次性任务用“N 分钟后”，后端支持 30m / every 2h 这类写法）
+    private func scheduleExpr(_ t: ScheduledTask) -> String {
         switch t.repeatKind {
-        case 2:
-            b["weekday"] = t.weekday
-            b["cron"] = "\(t.minute) \(t.hour) * * \(t.weekday - 1)"   // cron：0 = 周日
-        case 0:
-            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"
-            b["at"] = f.string(from: t.once)
-        default:
-            b["cron"] = "\(t.minute) \(t.hour) * * *"
+        case 2: return "\(t.minute) \(t.hour) * * \(t.weekday - 1)"   // cron：0 = 周日
+        case 0: return "\(max(1, Int(t.once.timeIntervalSinceNow / 60)))m"
+        default: return "\(t.minute) \(t.hour) * * *"
         }
-        return b
     }
 
-    /// 新建 / 修改 / 启停都走这里（后端按 id 覆盖）
+    /// 新建 / 修改 / 启停都走这里。服务器给任务分配 id（存在 cloudID）：
+    /// 内容没变只做 resume / pause；内容变了先 remove 再新建。新建的任务按 enabled 决定是否暂停（默认暂停，开了才会消耗模型用量）。
     func syncSchedule(_ t: ScheduledTask) async {
-        let r = await send("POST", HubPath.schedules, body: scheduleBody(t))
-        scheduleErrors[t.id.uuidString] = r.ok ? nil : r.text
+        let cur = store?.prefs.scheduled.first { $0.id == t.id } ?? t
+        let expr = scheduleExpr(cur)
+        let sig = cur.title + "\u{1}" + cur.prompt + "\u{1}" + expr
+        let key = t.id.uuidString
+        if let cid = cur.cloudID, cur.cloudSig == sig {
+            let r = await send("POST", HubPath.schedules + "/" + cid + (cur.enabled ? "/resume" : "/pause"))
+            scheduleErrors[key] = r.ok ? nil : r.text
+            return
+        }
+        if let cid = cur.cloudID { _ = await send("POST", HubPath.schedules + "/" + cid + "/remove") }
+        let name = cur.title.isEmpty ? String(cur.prompt.prefix(20)) : cur.title
+        let body: JObj = ["name": name, "schedule": expr, "prompt": cur.prompt, "deliver": "local", "paused": !cur.enabled]
+        do {
+            let v = try await request("POST", HubPath.schedules, body: body).value
+            let j = (v as? JObj) ?? [:]
+            guard let cid = j.s("id") ?? j.o("item", "job", "task")?.s("id") else {
+                scheduleErrors[key] = "后端创建了任务但没有返回 id：" + hubPretty(v); return
+            }
+            scheduleErrors[key] = nil
+            if let st = store, let i = st.prefs.scheduled.firstIndex(where: { $0.id == t.id }) {
+                st.prefs.scheduled[i].cloudID = cid
+                st.prefs.scheduled[i].cloudSig = sig
+                st.save()
+            }
+        } catch { scheduleErrors[key] = error.localizedDescription }
     }
 
     func removeSchedule(_ t: ScheduledTask) async {
-        let r = await send("DELETE", HubPath.schedules, query: ["id": t.id.uuidString], body: ["id": t.id.uuidString])
+        let cid = t.cloudID ?? store?.prefs.scheduled.first { $0.id == t.id }?.cloudID
         scheduleErrors[t.id.uuidString] = nil
+        guard let cid else { return }
+        let r = await send("POST", HubPath.schedules + "/" + cid + "/remove")
         if !r.ok { scheduleErrors["删除失败 " + t.id.uuidString] = r.text }
     }
 

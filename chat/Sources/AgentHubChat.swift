@@ -132,13 +132,16 @@ final class HubChat {
     func pullInbox() async {
         guard let model else { return }
         do {
-            let v = try await model.request("GET", HubPath.inbox, query: since.isEmpty ? [:] : ["since": since], timeout: 10).value
+            var q = ["unread": "1"]
+            if !since.isEmpty { q["since"] = since }
+            let v = try await model.request("GET", HubPath.inbox, query: q, timeout: 10).value
             var added = false
+            var newIDs: [String] = []
             for it in hubItems(v, ["messages", "items", "data", "inbox"]) {
                 guard let id = it.s("id"), !seen.contains(id) else { continue }
                 let text = it.s("body", "text", "content", "message") ?? ""
                 guard !text.isEmpty else { continue }
-                seen.append(id)
+                seen.append(id); newIDs.append(id)
                 var m = HubChatMsg(role: "assistant", text: text)
                 m.title = it.s("title", "subject")
                 m.topic = it.s("topic")
@@ -148,6 +151,7 @@ final class HubChat {
                 added = true
             }
             if added { save() }
+            if !newIDs.isEmpty { _ = await model.send("POST", HubPath.inbox + "/read", body: ["ids": newIDs] as JObj) }
         } catch {}
     }
 
@@ -200,7 +204,7 @@ extension HubModel {
         req.setValue("text/event-stream, application/json", forHTTPHeaderField: "Accept")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !token.isEmpty { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["message": message, "sessionId": session ?? "", "stream": true] as JObj)
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["text": message, "message": message, "sessionId": session ?? "", "stream": true] as JObj)
 
         let bytes: URLSession.AsyncBytes
         let resp: URLResponse
@@ -210,24 +214,53 @@ extension HubModel {
         guard (200..<300).contains(http.statusCode) else {
             var text = ""
             for try await line in bytes.lines { text += line + "\n"; if text.count > 1500 { break } }
-            throw HubError("HTTP \(http.statusCode)：" + (text.isEmpty ? "（无内容）" : text))
+            throw HubError.api(http.statusCode, text)
         }
         if let sid = http.value(forHTTPHeaderField: "X-Session-Id"), !sid.isEmpty { onSession(sid) }
         let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
         if ct.contains("event-stream") {
+            // 每个 data: 是 Hermes 输出的一行 JSON（有 type）；结束时 event: end，数据 {sessionId,text,error,tokens}。不认识的 type 一律忽略。
+            var ev = ""
+            var got = false
             for try await line in bytes.lines {
+                if line.hasPrefix("event:") { ev = line.dropFirst(6).trimmingCharacters(in: .whitespaces); continue }
                 guard line.hasPrefix("data:") else { continue }
                 let d = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
                 if d == "[DONE]" { break }
-                if let j = (try? JSONSerialization.jsonObject(with: Data(d.utf8))) as? JObj, let sid = j.s("sessionId", "session_id") { onSession(sid) }
-                if let piece = Self.chatPiece(d), !piece.isEmpty { onDelta(piece) }
+                let j = (try? JSONSerialization.jsonObject(with: Data(d.utf8))) as? JObj
+                if let sid = j?.s("sessionId", "session_id") { onSession(sid) }
+                if ev == "end" {
+                    if let e = j?["error"] as? String, !e.isEmpty { throw HubError(e) }
+                    if !got, let t = j?.s("text") { onDelta(t) }
+                    break
+                }
+                ev = ""
+                if let piece = Self.eventPiece(j), !piece.isEmpty { onDelta((got ? "\n\n" : "") + piece); got = true }
             }
         } else {
             var data = Data()
             for try await b in bytes { data.append(b) }
             let raw = String(data: data, encoding: .utf8) ?? ""
-            if let j = (try? JSONSerialization.jsonObject(with: data)) as? JObj, let sid = j.s("sessionId", "session_id") { onSession(sid) }
+            if let j = (try? JSONSerialization.jsonObject(with: data)) as? JObj {
+                if let sid = j.s("sessionId", "session_id") { onSession(sid) }
+                if let e = j["error"] as? String, !e.isEmpty { throw HubError(e) }
+            }
             onDelta(Self.chatPiece(raw, whole: true) ?? raw)
+        }
+    }
+
+    /// 流里的一行事件 → 要显示的文字。只认助手文字；system / result / 工具类事件和不认识的 type 返回 nil。
+    private static func eventPiece(_ j: JObj?) -> String? {
+        guard let j else { return nil }
+        guard let type = j.s("type") else { return chatPiece(hubPretty(j)) }   // 没有 type：按 delta / text 这类字段取
+        switch type {
+        case "assistant":
+            let blocks = (j.o("message")?["content"] as? [Any]) ?? (j["content"] as? [Any]) ?? []
+            let t = blocks.compactMap { ($0 as? JObj).flatMap { $0.s("type") == "text" ? $0.s("text") : nil } }.joined()
+            return t.isEmpty ? (j.o("message")?.s("content")) : t
+        case "text", "delta", "content_block_delta", "message_delta":
+            return j.s("text", "delta") ?? j.o("delta")?.s("text")
+        default: return nil
         }
     }
 

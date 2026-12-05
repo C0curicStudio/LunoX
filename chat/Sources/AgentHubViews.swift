@@ -85,6 +85,8 @@ struct AgentHubHub: View {
                 NavigationLink { HubPluginsView() } label: { Label("插件", systemImage: "puzzlepiece.extension") }
                 NavigationLink { HubSkillsView() } label: { Label("Skill", systemImage: "sparkles") }
                 NavigationLink { HubMemoryView() } label: { Label("记忆", systemImage: "brain") }
+                NavigationLink { HubHermesMemoryView() } label: { Label("助手记忆与资料", systemImage: "books.vertical") }
+                NavigationLink { HubModulesView() } label: { Label("Hermes 模块", systemImage: "square.stack.3d.up") }
             }
             Section("手机与设置") {
                 NavigationLink { HubBridgeView() } label: { Label("手机浏览器桥", systemImage: "iphone.and.arrow.forward") }

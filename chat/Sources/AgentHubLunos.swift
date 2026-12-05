@@ -23,9 +23,9 @@ extension HubModel {
             return (nil, u.flatMap { URL(string: $0) })
         } catch {
             await loadDrafts()
-            let t = error.localizedDescription
-            if t.contains("410") || t.lowercased().contains("expired") { return ("这个确认已过期，需要的话让 Lunos 重新发一次", nil) }
-            return (t, nil)
+            let he = error as? HubError
+            if he?.code == "expired" || he?.status == 410 { return ((he?.text ?? "").isEmpty ? "这个确认已过期，需要的话让 Lunos 重新发一次" : he!.text, nil) }
+            return (error.localizedDescription, nil)
         }
     }
 
@@ -247,6 +247,18 @@ struct HubChatView: View {
 
     private var chatPage: some View {
         VStack(spacing: 0) {
+            if modelOff {
+                Button { withAnimation(.snappy) { tab = 2 } } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.circle").font(.system(size: 15))
+                        Text("助手还没有模型，先到“更多 › 一键切换 / 备用 API”添加").font(.system(size: 13)).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Theme.text).padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 16).padding(.top, 4)
+                }.buttonStyle(.plain)
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
@@ -357,7 +369,7 @@ struct HubChatView: View {
         let long = body.count > 280
         let busy = working.contains(id)
         let to = draftTo(d)
-        let line = [draftKind(d), to.isEmpty ? nil : "发给 " + to, d.s("account", "from").map { "用 " + $0 }].compactMap { $0 }.joined(separator: " · ")
+        let line = [draftKind(d), d.s("shop").map { "来自 " + $0 }, to.isEmpty ? nil : "发给 " + to, d.s("target").map { "发到 " + $0 }, d.s("account", "from").map { "用 " + $0 }].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text(draftPrice(d) ?? d.s("title", "subject") ?? "待确认").font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.text).lineLimit(2)
@@ -383,7 +395,7 @@ struct HubChatView: View {
             if long {
                 Button { detail = d } label: { cardButton("查看全文并确认", filled: true) }.buttonStyle(.plain).padding(.top, 14)
             } else {
-                Button { Task { await act(id, "approve") } } label: { cardButton(busy ? "处理中…" : "确认", filled: true) }
+                Button { Task { await act(id, "approve") } } label: { cardButton(busy ? "处理中…" : (d.s("type") == "purchase" ? "去商品页，自己付款" : "确认"), filled: true) }
                     .buttonStyle(.plain).disabled(busy || id.isEmpty).padding(.top, 14)
             }
             Button { Task { await act(id, "snooze") } } label: { cardButton("稍后再问", filled: false) }

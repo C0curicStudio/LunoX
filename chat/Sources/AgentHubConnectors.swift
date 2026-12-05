@@ -48,11 +48,17 @@ struct HubConnectorsView: View {
                 if accounts.isEmpty { Text("还没有连接任何账号").foregroundStyle(Theme.secondary) }
                 ForEach(Array(accounts.enumerated()), id: \.offset) { _, a in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(a.s("name", "title", "address", "id") ?? "（未命名）").font(.system(size: 16))
-                        let sub = [a.s("type", "kind", "provider"), a.s("address", "email")].compactMap { $0 }.joined(separator: " · ")
+                        Text(a.s("label", "name", "title", "address", "id") ?? "（未命名）").font(.system(size: 16))
+                        let sub = [a.s("kind", "type", "provider"), a.s("address", "email"), a.s("status")].compactMap { $0 }.joined(separator: " · ")
                         if !sub.isEmpty { Text(sub).font(.system(size: 12)).foregroundStyle(Theme.secondary) }
                     }
                     .swipeActions {
+                        Button(role: .destructive) { Task { await remove(a) } } label: { Label("断开", systemImage: "trash") }
+                    }
+                    .contextMenu {
+                        if a.s("kind") == "email", let id = a.s("id") {
+                            Button { Task { await testEmail(id) } } label: { Label("测试连接", systemImage: "checkmark.arrow.trianglehead.counterclockwise") }
+                        }
                         Button(role: .destructive) { Task { await remove(a) } } label: { Label("断开", systemImage: "trash") }
                     }
                 }
@@ -76,7 +82,15 @@ struct HubConnectorsView: View {
         .refreshable { await reload() }
     }
 
-    private func reload() async { await hub.load("accounts", HubPath.accounts, keys: ["accounts", "items", "data"]) }
+    private func reload() async { await hub.load("accounts", HubPath.accounts, keys: ["items", "accounts", "data"]) }
+
+    private func testEmail(_ id: String) async {
+        do {
+            _ = try await hub.request("POST", HubPath.accounts + "/email/test", body: ["id": id] as JObj, timeout: 40)
+            err = nil; Haptic.success()
+        } catch { err = error.localizedDescription }
+        await reload()
+    }
 
     private func remove(_ a: JObj) async {
         guard let id = a.s("id") else { err = "这条账号没有 id，无法断开"; return }
@@ -118,7 +132,9 @@ struct HubConnectorCatalog: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        if c.b("connected") == true { Text("已连接").font(.system(size: 12)).foregroundStyle(.green) }
+                        if c.b("connected") == true || (c.s("status") ?? "").hasPrefix("installed") {
+                            Text(c.s("status") == "installed_disabled" ? "已安装·未启用" : "已连接").font(.system(size: 12)).foregroundStyle(.green)
+                        }
                     }
                 }
             }
@@ -133,7 +149,8 @@ struct HubConnectorCatalog: View {
         defer { loading = false }
         do {
             let v = try await hub.request("GET", HubPath.connectors).value
-            items = hubItems(v, ["connectors", "items", "data"])
+            items = hubItems(v, ["items", "connectors", "data"])
+            if let o = v as? JObj { items += hubItems(o["custom"]) }
             err = nil
         } catch { err = error.localizedDescription }
     }
@@ -159,6 +176,7 @@ struct HubConnectFlow: View {
                     .font(.system(size: 14)).foregroundStyle(Theme.secondary)
             }
             Section("第一步") {
+                if connector.s("status") == "installed_disabled" { Text("已安装但还没启用，连接后会自动启用").font(.system(size: 12)).foregroundStyle(Theme.secondary) }
                 Button { Task { await start() } } label: { Text(busy && session == nil ? "请求中…" : (session == nil ? "开始连接" : "重新开始")) }
                     .disabled(busy)
                 if let u = authURL {
@@ -169,6 +187,8 @@ struct HubConnectFlow: View {
                 Section("第二步") {
                     TextField("粘贴授权后地址栏的完整地址", text: $pasted, axis: .vertical)
                         .lineLimit(2...6).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text("授权后浏览器会跳到一个打不开的 http://127.0.0.1:27890/callback?code=… 页面，这是正常的，复制整个地址即可。")
+                        .font(.system(size: 12)).foregroundStyle(Theme.secondary)
                     Button("从剪贴板粘贴") { if let s = UIPasteboard.general.string { pasted = s } }
                     Button { Task { await complete() } } label: { Text(busy ? "处理中…" : "完成连接") }
                         .disabled(busy || pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -189,6 +209,11 @@ struct HubConnectFlow: View {
         do {
             let r = try await hub.request("POST", HubPath.accounts + "/connector/start", body: body).value
             let j = (r as? JObj) ?? [:]
+            if j.b("connected") == true {   // 之前已授权过
+                done = true; Haptic.success()
+                await hub.load("accounts", HubPath.accounts, keys: ["items", "accounts", "data"])
+                return
+            }
             guard let sid = j.s("sessionId", "session_id", "session") else { err = "后端没有返回 sessionId：" + hubPretty(r); return }
             session = sid
             if let u = j.s("authUrl", "authorizeUrl", "authorizationUrl", "auth_url", "url") {
@@ -208,7 +233,7 @@ struct HubConnectFlow: View {
             pasted = ""
             done = true
             Haptic.success()
-            await hub.load("accounts", HubPath.accounts, keys: ["accounts", "items", "data"])
+            await hub.load("accounts", HubPath.accounts, keys: ["items", "accounts", "data"])
             try? await Task.sleep(nanoseconds: 900_000_000)
             dismiss()
         } catch { err = error.localizedDescription }
@@ -245,6 +270,7 @@ struct HubEmailConnect: View {
     @State private var code = ""
     @State private var provider = "auto"
     @State private var host = ""
+    @State private var smtp = ""
     @State private var busy = false
     @State private var err: String?
 
@@ -263,11 +289,12 @@ struct HubEmailConnect: View {
                 }
                 if provider == "imap" {
                     TextField("IMAP 服务器（如 imap.example.com）", text: $host).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("SMTP 服务器（如 smtp.example.com）", text: $smtp).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }
-            } footer: { Text("授权码在邮箱网页版“设置 → 账号/POP3·IMAP”里点一下生成。提交后不会再显示。") }
+            } footer: { Text("授权码在邮箱设置里开启 IMAP/SMTP 后点一下生成，不是登录密码。提交后不会再显示。Gmail 需要“应用专用密码”，国内网络可能连不上。") }
             Section {
                 Button { Task { await submit() } } label: { Text(busy ? "连接中…" : "连接邮箱") }
-                    .disabled(busy || address.isEmpty || code.isEmpty)
+                    .disabled(busy || address.isEmpty || code.isEmpty || (provider == "imap" && (host.isEmpty || smtp.isEmpty)))
                 ConnErr(text: err)
             }
         }
@@ -279,12 +306,12 @@ struct HubEmailConnect: View {
         err = nil
         var body: JObj = ["address": address.trimmingCharacters(in: .whitespaces), "authCode": code]
         if provider != "auto" { body["provider"] = provider }
-        if provider == "imap", !host.isEmpty { body["imapHost"] = host }
+        if provider == "imap" { body["imapHost"] = host; body["smtpHost"] = smtp }
         do {
             _ = try await hub.request("POST", HubPath.accounts + "/email", body: body, timeout: 40)
             code = ""
             Haptic.success()
-            await hub.load("accounts", HubPath.accounts, keys: ["accounts", "items", "data"])
+            await hub.load("accounts", HubPath.accounts, keys: ["items", "accounts", "data"])
             dismiss()
         } catch { err = error.localizedDescription }
     }
@@ -344,13 +371,14 @@ struct HubWeChatConnect: View {
                 let v = try await hub.request("GET", HubPath.accounts + "/wechat/qr/status", query: ["session": sid]).value
                 let j = (v as? JObj) ?? [:]
                 let st = (j.s("status", "state") ?? "").lowercased()
-                if j.b("connected", "ok", "success") == true || ["confirmed", "success", "ok", "connected", "logged_in", "done"].contains(st) {
+                if st == "refreshed", let c = j.s("qrContent", "qr_content"), let img = qrImage(c) { qr = img; status = "二维码已刷新，请重新扫"; continue }
+                if j.b("connected") == true || st == "connected" {
                     ok = true; status = ""; Haptic.success()
-                    await hub.load("accounts", HubPath.accounts, keys: ["accounts", "items", "data"])
+                    await hub.load("accounts", HubPath.accounts, keys: ["items", "accounts", "data"])
                     return
                 }
-                if ["expired", "failed", "error", "cancelled"].contains(st) { status = "二维码已失效（\(st)），请重新获取"; return }
-                if !st.isEmpty { status = st == "scanned" ? "已扫码，请在微信里确认" : "状态：" + st }
+                if st == "expired" { status = "二维码已过期，请重新获取"; return }
+                status = st == "scanned" ? "已扫码，请在微信里确认" : "等待扫码…"
             } catch { err = error.localizedDescription; return }
         }
         status = "等待超时，请重新获取二维码"
@@ -365,6 +393,7 @@ struct HubPlatformConnect: View {
     @State private var platform = "feishu"
     @State private var appId = ""
     @State private var secret = ""
+    @State private var allowed = ""
     @State private var busy = false
     @State private var err: String?
 
@@ -373,10 +402,11 @@ struct HubPlatformConnect: View {
             Section {
                 Picker("平台", selection: $platform) {
                     Text("飞书").tag("feishu")
-                    Text("QQ 机器人").tag("qq")
+                    Text("QQ 机器人").tag("qqbot")
                 }.pickerStyle(.segmented)
                 TextField("App ID", text: $appId).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField("App Secret", text: $secret).textInputAutocapitalization(.never).autocorrectionDisabled()
+                TextField("允许对话的用户（可不填：首次对话会先让你确认配对）", text: $allowed).textInputAutocapitalization(.never).autocorrectionDisabled()
             } footer: { Text("先在对应开放平台创建应用，把 App ID 和 Secret 填在这里（只有这一种方式，没有扫码）。Secret 提交后不会再显示。") }
             Section {
                 Button { Task { await submit() } } label: { Text(busy ? "连接中…" : "连接") }.disabled(busy || appId.isEmpty || secret.isEmpty)
@@ -389,12 +419,14 @@ struct HubPlatformConnect: View {
     private func submit() async {
         busy = true; defer { busy = false }
         err = nil
-        let body: JObj = ["platform": platform, "fields": ["appId": appId.trimmingCharacters(in: .whitespaces), "appSecret": secret] as JObj]
+        var fields: JObj = ["appId": appId.trimmingCharacters(in: .whitespaces), "appSecret": secret]
+        if !allowed.trimmingCharacters(in: .whitespaces).isEmpty { fields["allowedUsers"] = allowed.trimmingCharacters(in: .whitespaces) }
+        let body: JObj = ["platform": platform, "fields": fields]
         do {
             _ = try await hub.request("POST", HubPath.accounts + "/platform", body: body, timeout: 40)
             secret = ""
             Haptic.success()
-            await hub.load("accounts", HubPath.accounts, keys: ["accounts", "items", "data"])
+            await hub.load("accounts", HubPath.accounts, keys: ["items", "accounts", "data"])
             dismiss()
         } catch { err = error.localizedDescription }
     }

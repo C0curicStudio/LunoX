@@ -70,6 +70,9 @@ struct ScheduledTask: Codable, Identifiable, Hashable {
     /// true = 云端（服务器上的 Hermes 到点执行，新建默认）；nil / false = 本地（旧任务，需要 App 在前台或点开通知）
     var cloud: Bool? = true
     var isCloud: Bool { cloud == true }
+    /// 服务器上对应的 Hermes 定时任务 id，和上次同步时内容的签名
+    var cloudID: String?
+    var cloudSig: String?
 
     private var comps: DateComponents {
         var c = DateComponents(hour: hour, minute: minute)
