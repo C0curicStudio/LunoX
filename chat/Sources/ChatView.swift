@@ -43,6 +43,7 @@ struct ChatView: View {
         .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet().popup() }
         .sheet(isPresented: $store.showCloudConnect) { CloudConnectView(editing: nil).popup() }
         .fullScreenCover(isPresented: $store.showDesktop) { DesktopView() }
+        .sheet(isPresented: $store.showDev) { DevServerView(standalone: true).popup() }
         .sheet(isPresented: $store.showTools) { ToolsSheet().popup() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet().popup() }
         .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c).popup() } }
@@ -109,6 +110,11 @@ struct ChatView: View {
                 Button { Haptic.tap(); store.showMiniMap = true } label: {
                     Image(systemName: "map").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
                 }.buttonStyle(PressStyle()).transition(.scale.combined(with: .opacity))
+            }
+            if store.cloudMode {
+                Button { Haptic.tap(); store.showDev = true } label: {
+                    Image(systemName: "terminal").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
+                }.buttonStyle(PressStyle())
             }
             if store.cloudMode, store.provider?.desktopURL.isEmpty == false {
                 Button { Haptic.tap(); store.showDesktop = true } label: {

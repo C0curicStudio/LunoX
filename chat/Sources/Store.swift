@@ -20,6 +20,7 @@ final class AppStore {
     var showSettings = false
     var showCloudConnect = false
     var showDesktop = false
+    var showDev = false
     var searching = false
     var webSearch = false
     var searchConfig = SearchConfig()

@@ -102,6 +102,13 @@ final class Tailscale {
         call { LunoTSForward(strdup(addr)) }
     }
 
+    /// SSH 执行一条命令（走 Go 的 x/crypto/ssh，tailnet 地址经内置 Tailscale），返回 JSON 字符串
+    nonisolated static func ssh(addr: String, user: String, key: String, cmd: String, stdin: String) -> String {
+        let a = strdup(addr), u = strdup(user), k = strdup(key), c = strdup(cmd), i = strdup(stdin)
+        defer { free(a); free(u); free(k); free(c); free(i) }
+        return call { LunoSSHExec(a, u, k, c, i) }
+    }
+
     /// 这个地址要不要走 tailnet：100.64.0.0/10、*.ts.net、没有点的 MagicDNS 短名
     nonisolated static func routes(host: String) -> Bool {
         let h = host.lowercased()

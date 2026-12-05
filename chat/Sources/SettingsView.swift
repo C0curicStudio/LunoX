@@ -26,6 +26,7 @@ struct SettingsView: View {
                     NavigationLink { ExtrasGuideView() } label: { Label("键盘、Safari 扩展与组件", systemImage: "puzzlepiece.extension") }
                     NavigationLink { DisplayView() } label: { Label("显示", systemImage: "textformat.size") }
                     NavigationLink { TailscaleView() } label: { Label("Tailscale（连接云端）", systemImage: "network") }
+                    NavigationLink { DevServerView() } label: { Label("claude-dev 服务器（SSH）", systemImage: "terminal") }
                     NavigationLink { UsageView() } label: { Label("用量", systemImage: "chart.bar.xaxis") }
                     NavigationLink { StorageView() } label: { Label("存储空间", systemImage: "internaldrive") }
                     NavigationLink { SandboxView() } label: { Label("Linux 沙盒（Agent）", systemImage: "terminal") }

@@ -6,5 +6,6 @@ char *LunoTSStatus(void);
 void LunoTSStop(void);
 void LunoTSLogout(void);
 char *LunoTSForward(char *addr);
+char *LunoSSHExec(char *addr, char *user, char *key, char *cmd, char *stdin);
 void LunoTSFree(char *p);
 #endif
