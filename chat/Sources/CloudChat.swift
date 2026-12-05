@@ -5,7 +5,7 @@ extension AppStore {
     func sendCloud(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        let agent = current.map { $0.agent.isEmpty ? cloudAgent : $0.agent } ?? cloudAgent
+        let agent = current.map { $0.agent.isEmpty ? cloudAgent : $0.agent } ?? (DevServer.shared.configured ? "cc" : "hermes")
         if agent == "hermes" {
             guard provider != nil else { showCloudConnect = true; return }
             send(text); return
@@ -117,7 +117,7 @@ extension AppStore {
         if let bid = p.branches[key], conversations.contains(where: { $0.id == bid }) { currentID = bid; errorText = nil; return }
         var c = Conversation()
         c.cloud = true; c.agent = p.agent.isEmpty ? cloudAgent : p.agent
-        c.parent = parent; c.title = title
+        c.parent = parent; c.title = title; c.lunos = p.lunos
         c.ccSession = p.ccSession; c.fork = !p.ccSession.isEmpty
         conversations.insert(c, at: 0)
         mutate(parent) { $0.branches[key] = c.id }
@@ -132,15 +132,7 @@ extension AppStore {
 
     /// agent 主动找你：把通知事件作为对方的消息放进它的对话里
     func receiveAgentMessage(agent: String, text: String, label: String = "") {
-        let id: UUID
-        if let c = conversations.first(where: { $0.cloud && $0.agent == agent && $0.parent == nil && !streamingIDs.contains($0.id) }) {
-            id = c.id
-        } else {
-            var c = Conversation()
-            c.cloud = true; c.agent = agent; c.title = agent == "hermes" ? "Hermes" : "Claude Code"
-            conversations.insert(c, at: 0)
-            id = c.id
-        }
+        let id = ensureLunos()
         mutate(id) { c in
             var m = ChatMessage(role: .assistant, text: text)
             m.speaker = label
@@ -160,8 +152,7 @@ struct CloudChatView: View {
     @FocusState private var focused: Bool
 
     private var conv: Conversation? { store.current }
-    private var agent: String { conv.map { $0.agent.isEmpty ? store.cloudAgent : $0.agent } ?? store.cloudAgent }
-    private var ready: Bool { agent == "hermes" ? store.provider != nil : DevServer.shared.configured }
+    private var ready: Bool { store.provider != nil }
 
     var body: some View {
         ZStack {
@@ -183,18 +174,12 @@ struct CloudChatView: View {
                 Text(c.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     .padding(.horizontal, 16).frame(height: 44).glass(Capsule(), interactive: false)
             } else {
-            Menu {
-                Button { switchAgent("cc") } label: { Label("Claude Code", systemImage: agent == "cc" ? "checkmark" : "asterisk") }
-                Button { switchAgent("hermes") } label: { Label("Hermes", systemImage: agent == "hermes" ? "checkmark" : "wind") }
-            } label: {
-                Image(systemName: agent == "cc" ? "asterisk" : "wind").font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.accent)
-                    .frame(width: 58, height: 58).glass(Circle(), interactive: true).contentShape(Circle())
-            }
+            Image(systemName: "wind").font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.accent)
+                .frame(width: 58, height: 58).glass(Circle(), interactive: false)
             }
             Spacer()
             Menu {
-                Button { withAnimation(.snappy) { store.newChat() } } label: { Label("新对话", systemImage: "square.and.pencil") }
-                if agent == "cc" { Button { store.showDev = true } label: { Label("终端与管理", systemImage: "terminal") } }
+                Button { store.showDev = true } label: { Label("终端与管理", systemImage: "terminal") }
                 if store.provider?.desktopURL.isEmpty == false { Button { store.showDesktop = true } label: { Label("云端桌面", systemImage: "display") } }
                 Button { store.showCloudConnect = true } label: { Label("连接设置", systemImage: "cloud") }
             } label: {
@@ -210,12 +195,6 @@ struct CloudChatView: View {
             Image(systemName: icon).font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text)
                 .frame(width: 44, height: 44).glass(Circle(), interactive: true).contentShape(Circle())
         }.buttonStyle(PressStyle())
-    }
-
-    private func switchAgent(_ a: String) {
-        Haptic.select()
-        store.cloudAgent = a
-        if let c = conv, !c.messages.isEmpty, c.agent != a { withAnimation(.snappy) { store.newChat() } }
     }
 
     // MARK: 消息

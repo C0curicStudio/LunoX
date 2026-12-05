@@ -22,7 +22,7 @@ struct RootView: View {
                 .offset(x: -(1 - progress) * 70)
                 .opacity(0.3 + 0.7 * progress)
             Group {
-                if store.cloudMode { CloudChatView(openSidebar: { setOpen(true) }) } else { ChatView(openSidebar: { setOpen(true) }) }
+                if store.cloudMode, store.current?.lunos == true { CloudChatView(openSidebar: { setOpen(true) }) } else { ChatView(openSidebar: { setOpen(true) }) }
             }
                 .background(Theme.bg)
                 .mask { RoundedRectangle(cornerRadius: 30 * progress, style: .continuous).ignoresSafeArea() }

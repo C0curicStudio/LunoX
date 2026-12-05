@@ -327,6 +327,16 @@ final class AppStore {
         for m in LocalFiles.scanDocuments() { addLocal(m) }
     }
 
+    /// 确保有一个 Lunos 对话（置顶，图标不同，和其它云端对话放一起）
+    @discardableResult func ensureLunos() -> UUID {
+        if let c = conversations.first(where: { $0.lunos && $0.parent == nil }) { return c.id }
+        var c = Conversation()
+        c.cloud = true; c.agent = "hermes"; c.lunos = true; c.pinned = true; c.title = "Lunos"
+        conversations.insert(c, at: 0)
+        save()
+        return c.id
+    }
+
     func newChat() {
         newProjectID = nil
         currentID = nil; errorText = nil; save()
@@ -389,6 +399,10 @@ final class AppStore {
     func send(_ raw: String, attachments: [Attachment] = []) {
         let text = applyRegex(raw.trimmingCharacters(in: .whitespacesAndNewlines), user: true)
         guard !text.isEmpty || !attachments.isEmpty else { return }
+        // 云端普通对话 = Claude Code（经 SSH 无头运行）；Lunos / Hermes 走 API
+        if cloudMode, DevServer.shared.configured, current?.lunos != true, (current.map { $0.agent != "hermes" } ?? true) {
+            sendCloud(text); return
+        }
         if isStreaming, let cid = currentID {
             queued[cid, default: []].append(Queued(text: text, attachments: attachments))
             Haptic.select()

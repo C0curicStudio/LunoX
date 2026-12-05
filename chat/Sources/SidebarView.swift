@@ -33,6 +33,7 @@ struct SidebarView: View {
     private var tags: [String] { Array(Set(store.conversations.filter { $0.cloud == store.cloudMode }.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
 
     @State private var searching = false
+    private func ensure() { if store.cloudMode { store.ensureLunos() } }
     @Namespace private var modeNS
 
     var body: some View {
@@ -120,6 +121,8 @@ struct SidebarView: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .onAppear { ensure() }
+        .onChange(of: store.cloudMode) { _, _ in ensure() }
         .alert("设置标签", isPresented: Binding(get: { tagTarget != nil }, set: { if !$0 { tagTarget = nil } })) {
             TextField("标签（留空清除）", text: $tagText)
             Button("好") { if let id = tagTarget { store.setTag(id, tagText.trimmingCharacters(in: .whitespaces)) }; tagTarget = nil }
@@ -224,7 +227,8 @@ struct SidebarView: View {
             Haptic.select(); store.open(c.id); close()
         } label: {
             HStack(spacing: 14) {
-                if c.cloud { CloudGlyph(pinned: c.pinned) }
+                if c.lunos { Image(systemName: "wind").font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.accent).frame(width: 30) }
+                else if c.cloud { CloudGlyph(pinned: c.pinned) }
                 else if !c.seats.isEmpty { CollabGlyph(seats: c.seats) }
                 else { Image(systemName: c.pinned ? "pin" : "bubble.left").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30) }
                 Text(c.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
