@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 /// claude-dev 服务器：通过 SSH（tailnet 内）管理 Claude Code / Hermes、tmux 会话和 agentmemory。
 @MainActor @Observable
@@ -28,6 +29,15 @@ final class DevServer {
     var key: String { didSet { UserDefaults.standard.set(key, forKey: "dev.key") } }
     var ttlDays: Int { didSet { UserDefaults.standard.set(ttlDays, forKey: "dev.ttl") } }
     var status: Status?
+    /// 通知：服务器上的观察者 + App 内本地通知；推送渠道可选（ntfy / Bark / Webhook）
+    var notifyOn: Bool { didSet { UserDefaults.standard.set(notifyOn, forKey: "dev.notify") } }
+    var pushKind: String { didSet { UserDefaults.standard.set(pushKind, forKey: "dev.pushKind") } }
+    var pushURL: String { didSet { UserDefaults.standard.set(pushURL, forKey: "dev.pushURL") } }
+    var events: [DevEvent] = []
+    var quotaSession: String?
+    var showQuota = false
+    var quotaNote: String?
+    private var offset = -1
     var busy = false
     var error: String?
     var log: [String] = []
@@ -39,6 +49,10 @@ final class DevServer {
         key = ud.string(forKey: "dev.key") ?? ""
         let t = ud.integer(forKey: "dev.ttl")
         ttlDays = t > 0 ? t : 3
+        notifyOn = ud.bool(forKey: "dev.notify")
+        pushKind = ud.string(forKey: "dev.pushKind") ?? ""
+        pushURL = ud.string(forKey: "dev.pushURL") ?? ""
+        UNUserNotificationCenter.current().delegate = DevNotifyDelegate.shared
     }
 
     var configured: Bool { !host.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -88,7 +102,7 @@ final class DevServer {
 
     // MARK: 切换 agent + 交接
 
-    func switchAgent(to target: Agent, provider: Provider?, model: String, allTiers: Bool, resumeID: String? = nil, resumeCwd: String? = nil) async {
+    func switchAgent(to target: Agent, provider: Provider?, model: String, allTiers: Bool, resumeID: String? = nil, resumeCwd: String? = nil, skipHandoff: Bool = false) async {
         guard !busy else { return }
         busy = true; log = []; error = nil
         defer { busy = false }
@@ -96,7 +110,7 @@ final class DevServer {
         do {
             await refresh()
             let current = Agent(rawValue: status?.mode ?? "")
-            if let cur = current, cur != target, status?.tmux.contains(cur.session) == true {
+            if !skipHandoff, let cur = current, cur != target, status?.tmux.contains(cur.session) == true {
                 step("让 \(cur.title) 写交接…")
                 let token = "HANDOFF-" + String(UUID().uuidString.prefix(6))
                 let ask = "【交接】请把当前任务的进度、已完成、待办、关键决定写进 ~/work/PROGRESS.md，并用 agentmemory 的 memory_save 存一条记忆（ttlDays 设为 \(ttlDays)）。全部做完后回复这个暗号：\(token)"
@@ -135,9 +149,80 @@ final class DevServer {
                 let ask = "【接手】请先读 ~/work/AGENTS.md 和 ~/work/PROGRESS.md，再用 agentmemory 召回与当前任务相关的记忆，然后继续上一位 agent 的工作。"
                 _ = try await run(["op": "send", "session": target.session, "text": ask, "keys": ["Enter"]])
             }
+            if let p = provider, target != .ccSub {
+                let ud = UserDefaults.standard
+                ud.set(p.id.uuidString, forKey: target == .hermes ? "dev.hermesProvider" : "dev.apiProvider")
+                ud.set(model, forKey: target == .hermes ? "dev.hermesModel" : "dev.apiModel")
+            }
             step("完成")
             await refresh()
         } catch { self.error = error.localizedDescription; log.append("出错") }
+    }
+
+    // MARK: 通知 / 额度
+
+    func setNotify(_ on: Bool) async {
+        notifyOn = on; error = nil
+        do {
+            if on {
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                let r = try await run(["op": "watch_install", "script": DevScripts.watcher, "kind": pushKind, "url": pushURL])
+                if (r["ok"] as? Bool) != true { throw DevError.msg(r["error"] as? String ?? "安装观察者失败") }
+                offset = -1
+            } else {
+                _ = try await run(["op": "watch_stop"])
+            }
+        } catch { self.error = error.localizedDescription; notifyOn = false }
+    }
+
+    func savePush() async {
+        guard notifyOn else { return }
+        await setNotify(true)
+    }
+
+    /// 前台时轮询服务器上的事件，弹本地通知；额度用尽时弹出切换选择
+    func pollEvents() async {
+        guard configured, notifyOn else { return }
+        while !Task.isCancelled {
+            if let r = try? await run(["op": "events", "since": offset]) {
+                let new = (r["offset"] as? Int) ?? offset
+                if offset >= 0 {
+                    for e in r["events"] as? [[String: Any]] ?? [] {
+                        let ev = DevEvent(kind: e["kind"] as? String ?? "", session: e["session"] as? String ?? "", msg: e["msg"] as? String ?? "", t: e["t"] as? Int ?? 0)
+                        events.insert(ev, at: 0)
+                        notify(ev)
+                        if ev.kind == "quota" { quotaSession = ev.session; quotaNote = nil; showQuota = true }
+                    }
+                    events = Array(events.prefix(30))
+                }
+                offset = new
+            }
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+        }
+    }
+
+    private func notify(_ e: DevEvent) {
+        let c = UNMutableNotificationContent()
+        c.title = e.session == "hermes" ? "Hermes" : "Claude Code"
+        c.body = e.msg; c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    }
+
+    /// 额度用尽后的一键切换：自动接着当前 Claude Code 会话（resume）；当前 agent 已经没额度，不再等它写交接
+    func handleQuota(_ target: Agent, providers: [Provider]) async -> Bool {
+        let ud = UserDefaults.standard
+        let pk = target == .hermes ? "dev.hermesProvider" : "dev.apiProvider", mk = target == .hermes ? "dev.hermesModel" : "dev.apiModel"
+        guard let id = ud.string(forKey: pk).flatMap(UUID.init(uuidString:)), let p = providers.first(where: { $0.id == id }), let m = ud.string(forKey: mk), !m.isEmpty else {
+            quotaNote = "还没有为「\(target.title)」保存过提供商，先在 claude-dev 里手动切换一次。"
+            return false
+        }
+        var sid: String?, cwd: String?
+        if target != .hermes, let r = try? await run(["op": "sessions", "limit": 1]), let one = (r["sessions"] as? [[String: Any]])?.first {
+            sid = one["id"] as? String; cwd = one["cwd"] as? String
+        }
+        await switchAgent(to: target, provider: p, model: m, allTiers: true, resumeID: sid, resumeCwd: cwd, skipHandoff: true)
+        showQuota = false
+        return error == nil
     }
 
     func setCleanup(_ days: Int) async -> String? {
@@ -152,4 +237,15 @@ final class DevServer {
 enum DevError: LocalizedError {
     case msg(String)
     var errorDescription: String? { if case .msg(let s) = self { return s }; return nil }
+}
+
+
+struct DevEvent: Identifiable, Hashable {
+    let id = UUID()
+    let kind: String, session: String, msg: String, t: Int
+}
+
+final class DevNotifyDelegate: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = DevNotifyDelegate()
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
 }

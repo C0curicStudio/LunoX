@@ -297,6 +297,119 @@ elif op == "am_ttl_all":
             n += 1
     out["code"], out["updated"] = code, n
 
+elif op == "watch_install":
+    d = HOME + "/.luno"
+    os.makedirs(d, exist_ok=True)
+    with open(d + "/watch.py", "w") as f:
+        f.write(P["script"])
+    cfgp = d + "/watch.json"
+    with open(cfgp, "w") as f:
+        json.dump({"kind": P.get("kind", ""), "url": P.get("url", "")}, f)
+    os.chmod(cfgp, 0o600)
+    subprocess.run(["tmux", "kill-session", "-t", "lunowatch"], capture_output=True)
+    r = subprocess.run(["tmux", "new-session", "-d", "-s", "lunowatch", "python3 " + d + "/watch.py"], capture_output=True)
+    out["ok"] = r.returncode == 0
+    if not out["ok"]:
+        out["error"] = "启动 tmux 失败（服务器装了 tmux 吗）"
+
+elif op == "watch_stop":
+    subprocess.run(["tmux", "kill-session", "-t", "lunowatch"], capture_output=True)
+    out["ok"] = True
+
+elif op == "events":
+    fp = HOME + "/.luno/events.jsonl"
+    size = os.path.getsize(fp) if os.path.exists(fp) else 0
+    since = int(P.get("since", -1))
+    evs = []
+    if since >= 0 and size > since:
+        with open(fp, "rb") as f:
+            f.seek(since)
+            for line in f.read().decode(errors="ignore").splitlines():
+                try:
+                    evs.append(json.loads(line))
+                except Exception:
+                    pass
+    out["events"], out["offset"] = evs[-20:], size
+    out["running"] = subprocess.run(["tmux", "has-session", "-t", "lunowatch"], capture_output=True).returncode == 0
+
 print(json.dumps(out, ensure_ascii=False))
+"""#
+
+    /// 服务器上常驻的观察者：盯着 tmux 里的 cc / hermes，发现“完成 / 等待确认 / 额度用尽”就记录并（可选）推送。
+    /// 判断靠画面文字匹配，是经验规则，Claude Code / Hermes 改了提示语就要调整。
+    static let watcher = #"""
+import json, os, re, subprocess, time, urllib.parse, urllib.request
+
+H = os.path.expanduser("~")
+D = H + "/.luno"
+os.makedirs(D, exist_ok=True)
+SESS = ["cc", "hermes"]
+NAME = {"cc": "Claude Code", "hermes": "Hermes"}
+QUOTA = re.compile(r"(usage limit reached|5-hour limit reached|limit reached|hit your (usage )?limit|quota exceeded|insufficient_quota|credit balance is too low|rate limit exceeded)", re.I)
+PERM = re.compile(r"(do you want to (proceed|make this edit|create|run|allow)|\(y/n\)|\[y/n\]|allow this|approve this|permission to)", re.I)
+BUSY = re.compile(r"esc to interrupt", re.I)
+
+def cfg():
+    try:
+        return json.load(open(D + "/watch.json"))
+    except Exception:
+        return {}
+
+def push(title, msg):
+    c = cfg()
+    kind, url = c.get("kind", ""), c.get("url", "")
+    if not kind or not url:
+        return
+    try:
+        if kind == "ntfy":
+            req = urllib.request.Request(url, data=msg.encode(), method="POST")
+            req.add_header("Title", "LunoX")
+            urllib.request.urlopen(req, timeout=10)
+        elif kind == "bark":
+            u = url.rstrip("/") + "/" + urllib.parse.quote(title) + "/" + urllib.parse.quote(msg)
+            urllib.request.urlopen(u, timeout=10)
+        else:
+            req = urllib.request.Request(url, data=json.dumps({"title": title, "message": msg}).encode(), method="POST")
+            req.add_header("Content-Type", "application/json")
+            urllib.request.urlopen(req, timeout=10)
+    except Exception:
+        pass
+
+def emit(kind, sess, msg):
+    with open(D + "/events.jsonl", "a") as f:
+        f.write(json.dumps({"t": int(time.time()), "kind": kind, "session": sess, "msg": msg}, ensure_ascii=False) + "\n")
+    push(NAME.get(sess, sess), msg)
+
+def cap(s):
+    r = subprocess.run(["tmux", "capture-pane", "-p", "-J", "-t", s, "-S", "-40"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+st = {s: {"text": "", "changed": time.time(), "busy": False, "quota": False, "perm": False} for s in SESS}
+while True:
+    now = time.time()
+    for s in SESS:
+        text = cap(s)
+        if text is None:
+            continue
+        x = st[s]
+        if text != x["text"]:
+            x["text"], x["changed"] = text, now
+        tail = "\n".join(text.splitlines()[-30:])
+        stable = now - x["changed"]
+        q = bool(QUOTA.search(tail))
+        if q and not x["quota"]:
+            emit("quota", s, NAME[s] + " 额度用尽了")
+        x["quota"] = q
+        pm = bool(PERM.search(tail)) and stable >= 4
+        if pm and not x["perm"]:
+            emit("permission", s, NAME[s] + " 在等你确认")
+        x["perm"] = pm
+        busy = bool(BUSY.search(tail)) if s == "cc" else stable < 6
+        if busy:
+            x["busy"] = True
+        elif x["busy"] and stable >= (8 if s == "cc" else 25) and not q and not pm:
+            emit("done", s, NAME[s] + " 任务完成了")
+            x["busy"] = False
+    time.sleep(3)
 """#
 }

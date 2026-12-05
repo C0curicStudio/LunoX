@@ -27,7 +27,7 @@ struct DevServerView: View {
         Group {
             Form {
                 connection
-                if dev.configured { agentSection; sessionsSection; memorySection; retention }
+                if dev.configured { agentSection; sessionsSection; memorySection; notifySection; retention }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("claude-dev").navigationBarTitleDisplayMode(.inline)
@@ -96,6 +96,34 @@ struct DevServerView: View {
         Section {
             NavigationLink { MemoryView() } label: { Label("上下文记忆", systemImage: "brain.head.profile") }
         } header: { Text("记忆") }
+    }
+
+    private var notifySection: some View {
+        Section {
+            Toggle("任务完成 / 等待确认 / 额度用尽时通知", isOn: Binding(get: { dev.notifyOn }, set: { v in Task { await dev.setNotify(v) } }))
+            if dev.notifyOn {
+                Picker("手机推送渠道", selection: $dev.pushKind) {
+                    Text("仅 App 内通知").tag("")
+                    Text("ntfy").tag("ntfy")
+                    Text("Bark").tag("bark")
+                    Text("Webhook").tag("webhook")
+                }
+                if !dev.pushKind.isEmpty {
+                    TextField(dev.pushKind == "ntfy" ? "https://ntfy.sh/你的主题" : (dev.pushKind == "bark" ? "https://api.day.app/你的Key" : "https://…"), text: $dev.pushURL)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    Button("保存并重启观察者") { Task { await dev.savePush() } }
+                }
+                ForEach(dev.events.prefix(6)) { e in
+                    HStack {
+                        Image(systemName: e.kind == "quota" ? "exclamationmark.triangle" : (e.kind == "permission" ? "hand.raised" : "checkmark.circle"))
+                            .foregroundStyle(e.kind == "quota" ? .orange : Theme.secondary)
+                        Text(e.msg).font(.footnote)
+                        Spacer()
+                        Text(Date(timeIntervalSince1970: TimeInterval(e.t)).formatted(date: .omitted, time: .shortened)).font(.caption).foregroundStyle(Theme.secondary)
+                    }
+                }
+            }
+        } header: { Text("通知") } footer: { Text("服务器上会常驻一个观察者（tmux 会话 lunowatch），盯着 cc 和 hermes 的画面，靠关键词判断状态。App 在前台时弹本地通知；App 在后台或被杀掉时，iOS 不会让它继续检查，需要选 ntfy / Bark / Webhook 由服务器直接推送。判断规则是经验匹配，工具改了提示语可能漏报。") }
     }
 
     @ViewBuilder private var retention: some View {
