@@ -73,6 +73,14 @@ final class MapCardModel {
     }
     private var modeKey = "d"
 
+    /// 给助手看的结果
+    var fact: String {
+        let n = toName.isEmpty ? "终点" : toName
+        if !summary.isEmpty { return "到 \(n)：\(summary)（估算）" }
+        if transit { return "到 \(n)：公交请在苹果地图查看" }
+        return ""
+    }
+
     static func modeName(_ k: String) -> String { k == "w" ? "步行" : (k == "r" ? "公交" : "驾车") }
     static func dist(_ m: Double) -> String { m >= 1000 ? String(format: "%.1f 公里", m / 1000) : "\(Int(m)) 米" }
 
@@ -151,6 +159,7 @@ final class MapCardModel {
 
 struct MapCard: View {
     let url: URL
+    var onResult: (String) -> Void = { _ in }
     @State private var model = MapCardModel()
     @State private var showSteps = false
     private var spec: MapSpec { MapSpec(url: url) }
@@ -202,7 +211,7 @@ struct MapCard: View {
         .frame(maxWidth: UIScreen.main.bounds.width * 0.86, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-        .task { await model.load(spec) }
+        .task { await model.load(spec); let f = model.fact; if !f.isEmpty { onResult(f) } }
     }
 
     private func openMaps() { UIApplication.shared.open(url) }

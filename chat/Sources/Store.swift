@@ -55,6 +55,14 @@ final class AppStore {
     var notice: String?
     /// Lunos 的回复气泡要按节奏一条条出现的消息
     var paceIDs = Set<UUID>()
+    /// Lunos 里地图卡片刚算出的路线，下一轮告诉助手（只在内存里）
+    var mapFacts: [UUID: [String]] = [:]
+    func noteMapFact(_ t: String) {
+        guard let id = currentID, current?.lunos == true, !t.isEmpty else { return }
+        var a = mapFacts[id] ?? []
+        if !a.contains(t) { a.append(t) }
+        mapFacts[id] = Array(a.suffix(3))
+    }
     /// 被中断（出错 / 手动停止）的对话：可以点“继续”接着做
     var interrupted: Set<UUID> = []
     var sidebarTick = 0
@@ -869,6 +877,12 @@ final class AppStore {
         let sk = prefs.skills.filter { $0.enabled && !$0.name.isEmpty }
         if !sk.isEmpty {
             s += "\n\n[已安装的技能]（已同步到你的 skills 目录，遇到匹配的任务先读取再动手）\n" + sk.map { "- \($0.name)：\($0.summary)" }.joined(separator: "\n")
+        }
+        if current?.lunos == true {
+            s += "\n\n[地图]（仅 Lunos）需要导航、路线或找地点时，直接在回复里放苹果地图链接：https://maps.apple.com/?saddr=起点&daddr=终点&dirflg=w（w 步行、d 驾车、r 公交；不写 saddr 就是用户当前位置；地点可以写名字，也可以写 纬度,经度）。App 会用系统地图自动算出时间和距离、画出路线卡片，不要自己估算路程。"
+            if let id = currentID, let f = mapFacts[id], !f.isEmpty {
+                s += "\n[App 刚用系统地图算出的路线，可以直接引用]\n" + f.map { "- " + $0 }.joined(separator: "\n")
+            }
         }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }

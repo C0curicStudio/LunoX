@@ -294,7 +294,7 @@ struct CloudChatView: View {
                     bubbleBody(t, mine: mine, last: i == visible - 1 && !waiting, live: false, m: m)
                 }
                 if waiting { typing(m) }
-                else if !links.isEmpty { ForEach(links.prefix(2), id: \.absoluteString) { MapCard(url: $0) } }
+                else if !links.isEmpty { ForEach(links.prefix(2), id: \.absoluteString) { link in MapCard(url: link) { fact in store.noteMapFact(fact) } } }
                 if !waiting, !mine, let k = StudyKind.match(m.text + " " + m.speaker) { StudyLinkCard(kind: k) { study = $0 }.padding(.top, 2) }
             }
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
