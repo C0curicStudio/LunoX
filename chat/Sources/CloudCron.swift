@@ -71,7 +71,8 @@ final class CloudCronModel {
         do {
             if j.agent == "hermes" {
                 guard let c = store.hubClient else { throw HubError("还没连接云端") }
-                var body: [String: Any] = ["schedule": j.schedule, "prompt": j.prompt, "name": j.name]
+                var body: [String: Any] = ["schedule": j.schedule, "name": j.name]
+                if !j.prompt.isEmpty { body["prompt"] = j.prompt }
                 if isNew {
                     if let providerID { body["provider"] = providerID }
                     if !j.model.isEmpty { body["model"] = j.model }
@@ -251,7 +252,7 @@ struct CloudJobEditor: View {
                         job.name = job.name.trimmingCharacters(in: .whitespaces).isEmpty ? "任务" : job.name
                         job.schedule = spec.expr
                         onSave(job, providerID); dismiss()
-                    }.disabled(spec.expr.split(separator: " ").count != 5 || job.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }.disabled(spec.expr.split(separator: " ").count != 5 || (isNew && job.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
             .task { await hub.refresh(store.hubProvider) }

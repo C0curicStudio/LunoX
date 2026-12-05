@@ -160,6 +160,7 @@ struct CloudChatView: View {
     @State private var showConn = false
     @State private var showDrafts = false
     @State private var showRuns = false
+    @State private var study: StudyKind?
     @State private var pending: [Attachment] = []
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -180,6 +181,9 @@ struct CloudChatView: View {
         .sheet(isPresented: $showConn) { NavigationStack { ConnectionPage(done: { showConn = false }) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
         .sheet(isPresented: $showDrafts) { DraftsSheet() }
         .sheet(isPresented: $showRuns) { RunsSheet() }
+        .sheet(item: $study) { k in
+            StudyHub(initial: k) { q in text = q; focused = true }.presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
         .task { await LunosPoller.requestAuthorization(); await HubModel.shared.refresh(store.hubProvider) }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
         .onChange(of: photoItems) { _, items in
@@ -220,6 +224,7 @@ struct CloudChatView: View {
                 Menu {
                     Button { showDrafts = true } label: { Label("待确认", systemImage: "checkmark.circle") }
                     Button { showRuns = true } label: { Label("任务与提问", systemImage: "questionmark.bubble") }
+                    Button { study = .todo } label: { Label("学习笔记", systemImage: "checklist") }
                     Button { store.showDev = true } label: { Label("终端与管理", systemImage: "terminal") }
                     Button { store.showCloudConnect = true } label: { Label("连接设置", systemImage: "cloud") }
                 } label: {
@@ -244,6 +249,7 @@ struct CloudChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 6) {
+                    StudyStrip { study = $0 }.padding(.bottom, 8)
                     ForEach(conv?.messages.filter { !$0.hidden } ?? []) { m in
                         bubble(m).id(m.id)
                     }
@@ -289,6 +295,7 @@ struct CloudChatView: View {
                     bubbleBody(t, mine: mine, last: i == visible - 1 && !waiting, live: false, m: m)
                 }
                 if waiting { typing(m) }
+                else if !mine, let k = StudyKind.match(m.text + " " + m.speaker) { StudyLinkCard(kind: k) { study = $0 }.padding(.top, 2) }
             }
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: visible)
