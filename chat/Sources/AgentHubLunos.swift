@@ -411,7 +411,7 @@ struct HubChatView: View {
         working.insert(id); defer { working.remove(id) }
         if action == "approve" {
             let r = await hub.draftApprove(id)
-            if let e = r.err { actionError = e } else { Haptic.success(); if let u = r.pay { UIApplication.shared.open(u) } }
+            if let e = r.err { actionError = e } else { Haptic.success(); if let u = r.pay { UIApplication.shared.open(u, options: [:], completionHandler: nil) } }
         } else if action == "snooze" {
             if let e = await hub.draftSnooze(id) { actionError = e } else { Haptic.select() }
         } else if let err = await hub.draftAction(id, action) { actionError = err } else { Haptic.success() }
@@ -519,7 +519,7 @@ struct HubDraftDetail: View {
         busy = true; defer { busy = false }
         if text != draftBody(draft), let e = await hub.draftAction(id, "edit", body: ["body": text, "content": text]) { err = e; return }
         let r = await hub.draftApprove(id)
-        if let e = r.err { err = e } else { Haptic.success(); if let u = r.pay { UIApplication.shared.open(u) }; dismiss() }
+        if let e = r.err { err = e } else { Haptic.success(); if let u = r.pay { UIApplication.shared.open(u, options: [:], completionHandler: nil) }; dismiss() }
     }
 
     private func reject() async {

@@ -3,7 +3,7 @@ import SwiftUI
 // Agent 中枢界面：状态、切换、备用 API、项目与会话、进度、MCP、插件、Skill、记忆、浏览器桥、设置、调试。
 // 每个写操作都以后端返回为准：成功后重新 GET 列表；失败时原样显示后端错误，不假装成功。
 
-private extension View {
+extension View {
     func hubErrorAlert(_ err: Binding<String?>) -> some View {
         alert("后端返回错误", isPresented: Binding(get: { err.wrappedValue != nil }, set: { if !$0 { err.wrappedValue = nil } })) {
             Button("好", role: .cancel) {}
