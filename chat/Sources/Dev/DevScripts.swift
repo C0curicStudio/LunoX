@@ -410,6 +410,83 @@ elif op == "skills_sync":
         json.dump({"slugs": keep}, f)
     out["count"] = len(keep)
 
+elif op in ("cc_cron_list", "cc_cron_set", "cc_cron_act"):
+    # 云端 Claude Code 的定时任务：写在服务器的 crontab 里（标记 # lunox:<id>|<名称>|<模型>），提示词放 ~/.luno/cron/<id>.prompt
+    cd = HOME + "/.luno/cron"
+    os.makedirs(cd, exist_ok=True)
+    cur = subprocess.run("crontab -l 2>/dev/null", shell=True, capture_output=True, text=True).stdout
+    lines = cur.split("\n")
+    pat = re.compile(r"^(#PAUSED# )?(\S+ \S+ \S+ \S+ \S+) .*# lunox:([0-9a-z]+)\|([^|]*)\|(.*)$")
+
+    def save(ls):
+        body = "\n".join(ls).strip("\n") + "\n"
+        subprocess.run("crontab -", shell=True, input=body, text=True)
+
+    def find(i):
+        for n, l in enumerate(lines):
+            m = pat.match(l)
+            if m and m.group(3) == i:
+                return n, m
+        return None, None
+
+    def mk(i, name, sched, model, on):
+        script = cd + "/" + i + ".sh"
+        cmd = "claude -p --permission-mode acceptEdits" + ((" --model " + shlex.quote(model)) if model else "") + ' "$(cat ' + shlex.quote(cd + "/" + i + ".prompt") + ')"'
+        with open(script, "w") as f:
+            f.write("#!/bin/sh\nexport PATH=$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH\ncd ~/work 2>/dev/null || cd ~\n" + cmd + "\n")
+        os.chmod(script, 0o755)
+        line = "%s sh %s >> %s 2>&1 # lunox:%s|%s|%s" % (sched, shlex.quote(script), shlex.quote(cd + "/" + i + ".log"), i, name, model)
+        return line if on else "#PAUSED# " + line
+
+    if op == "cc_cron_list":
+        jobs = []
+        for l in lines:
+            m = pat.match(l)
+            if m:
+                i = m.group(3)
+                try:
+                    pr = open(cd + "/" + i + ".prompt").read()
+                except Exception:
+                    pr = ""
+                jobs.append({"id": i, "name": m.group(4), "schedule": m.group(2), "enabled": not m.group(1), "model": m.group(5), "prompt": pr})
+        out["jobs"] = jobs
+    elif op == "cc_cron_set":
+        i = P.get("id") or str(int(time.time() * 1000))[-8:]
+        name = re.sub(r"[|\n#]", " ", P.get("name", "") or "任务")[:40]
+        model = re.sub(r"[^A-Za-z0-9_.\-:/\[\]]", "", P.get("model", "") or "")
+        with open(cd + "/" + i + ".prompt", "w") as f:
+            f.write(P.get("prompt", ""))
+        n, m = find(i)
+        on = P.get("enabled", False) if m is None else (not m.group(1))
+        line = mk(i, name, P["schedule"], model, on)
+        if n is None:
+            lines.append(line)
+        else:
+            lines[n] = line
+        save(lines)
+        out["id"] = i
+    else:
+        i = P["id"]
+        act = P["action"]
+        n, m = find(i)
+        if m is None:
+            out["error"] = "找不到这个任务"
+        elif act == "remove":
+            del lines[n]
+            save(lines)
+            for ext in (".sh", ".prompt", ".log"):
+                try:
+                    os.remove(cd + "/" + i + ext)
+                except Exception:
+                    pass
+        elif act in ("pause", "resume"):
+            lines[n] = mk(i, m.group(4), m.group(2), m.group(5), act == "resume")
+            save(lines)
+        elif act == "run":
+            subprocess.Popen(["sh", cd + "/" + i + ".sh"], start_new_session=True, stdin=subprocess.DEVNULL,
+                             stdout=open(cd + "/" + i + ".log", "a"), stderr=subprocess.STDOUT)
+        out["ok"] = "error" not in out
+
 elif op == "cc_stop":
     import signal
     try:

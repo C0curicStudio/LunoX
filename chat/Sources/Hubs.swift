@@ -59,7 +59,7 @@ struct HubSheet: View {
         NavigationStack {
             Group {
                 switch hub {
-                case .schedule: ScheduleHub()
+                case .schedule: if store.cloudMode { CloudCronHub() } else { ScheduleHub() }
                 case .workflows: WorkflowsHub()
                 case .connectors: ConnectorsHub()
                 case .projects: ProjectsHub()
@@ -85,7 +85,7 @@ private func hubHeader(_ title: String, _ sub: String) -> some View {
     .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
 }
 
-private struct BottomButton: View {
+struct BottomButton: View {
     let title: String
     let icon: String
     let action: () -> Void
