@@ -123,6 +123,16 @@ struct ScheduleHub: View {
             if !inactive.isEmpty {
                 Section("非活跃") { ForEach(inactive) { row($0) } }
             }
+            let localIDs = Set(store.prefs.scheduled.map { $0.id.uuidString.lowercased() })
+            let remote = (hub.lists["cron"] ?? []).filter { !localIDs.contains(($0.s("id") ?? "").lowercased()) }
+            if !remote.isEmpty {
+                Section {
+                    ForEach(Array(remote.enumerated()), id: \.offset) { _, t in cloudRow(t) }
+                } header: { Text("云端已有（Hermes）") } footer: { Text("任务默认暂停，由你打开；每次到点都会消耗模型用量。") }
+            }
+            if let e = hub.errors["cron"] {
+                Text("读取云端任务失败：" + e).font(.system(size: 12)).foregroundStyle(.red).listRowBackground(Color.clear)
+            }
             if store.prefs.scheduled.isEmpty {
                 Text("还没有定时任务。点下面的“新建任务”，或者在聊天里直接对 AI 说“每天早上 8 点帮我整理新闻”。")
                     .font(.system(size: 14)).foregroundStyle(Theme.secondary)
@@ -137,6 +147,35 @@ struct ScheduleHub: View {
         .sheet(item: $editing) { t in
             ScheduleEditor(task: t, isNew: isNew).presentationDetents([.medium, .large])
         }
+        .task { await hub.load("cron", HubPath.schedules, keys: ["tasks", "jobs", "items", "data", "cron"]) }
+        .refreshable { await hub.load("cron", HubPath.schedules, keys: ["tasks", "jobs", "items", "data", "cron"]) }
+    }
+
+    /// 服务器上已有的 Hermes 定时任务：开 / 关（resume / pause）和立即跑一次
+    private func cloudRow(_ t: JObj) -> some View {
+        let id = t.s("id", "name") ?? ""
+        let paused = t.b("paused") ?? (t.b("enabled").map { !$0 } ?? ((t.s("state", "status") ?? "").lowercased().contains("pause")))
+        return HStack(spacing: 12) {
+            Image(systemName: "cloud").font(.system(size: 17)).foregroundStyle(paused ? Theme.secondary : Theme.accent).frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(hubName(t)).foregroundStyle(Theme.text)
+                Text([t.s("schedule", "cron", "frequency"), paused ? "已暂停" : "运行中"].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 13)).foregroundStyle(Theme.secondary)
+            }
+            Spacer()
+            Button { Task { _ = await hub.send("POST", HubPath.schedules + "/" + id + "/run"); Haptic.success() } } label: {
+                Image(systemName: "play.circle").font(.system(size: 22)).foregroundStyle(Theme.accent)
+            }.buttonStyle(.plain)
+            Toggle("", isOn: Binding(
+                get: { !paused },
+                set: { on in
+                    Task {
+                        _ = await hub.send("POST", HubPath.schedules + "/" + id + (on ? "/resume" : "/pause"))
+                        await hub.load("cron", HubPath.schedules, keys: ["tasks", "jobs", "items", "data", "cron"])
+                    }
+                })).labelsHidden()
+        }
+        .listRowBackground(Theme.surface)
     }
 
     private func row(_ t: ScheduledTask) -> some View {

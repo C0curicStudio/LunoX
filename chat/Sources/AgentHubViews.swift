@@ -37,9 +37,24 @@ private func kv(_ k: String, _ v: String) -> some View {
 
 struct AgentHubHub: View {
     @Environment(HubModel.self) private var hub
+    /// 嵌在 Lunos 的“更多”标签里时不再放“和 Lunos 对话”入口
+    var embedded = false
 
     var body: some View {
         List {
+            if !embedded {
+                Section {
+                    NavigationLink { HubChatView() } label: {
+                        HStack(spacing: 12) {
+                            AgentBadge(size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("和 Lunos 对话").font(.system(size: 17, weight: .medium))
+                                Text("云端 Hermes，有记忆、能跑长任务").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                            }
+                        }
+                    }
+                }
+            }
             Section("状态") {
                 HStack { Text("Claude Code"); Spacer(); Text(hub.activeSummary("claude")).foregroundStyle(Theme.secondary) }
                 HStack { Text("Hermes"); Spacer(); Text(hub.activeSummary("hermes")).foregroundStyle(Theme.secondary) }
