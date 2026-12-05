@@ -12,28 +12,40 @@ final class SpeechInput {
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
+    @ObservationIgnored private var heard = false
 
     /// 返回 nil 表示已开始；否则是错误提示。
-    func start(onDevice: Bool = false, onText: @escaping (String) -> Void) async -> String? {
+    /// 优先用设备上的离线识别（不依赖网络，国内最稳）；设备不支持才走苹果服务器。识别中途出错会通过 onError 提示，不再悄悄失败。
+    func start(onDevice: Bool = false, onText: @escaping (String) -> Void, onError: ((String) -> Void)? = nil) async -> String? {
         guard !isRecording else { return nil }
         let speechOK = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
         }
-        guard speechOK else { return "未授权语音识别，请到 系统设置 里开启" }
-        guard await AVAudioApplication.requestRecordPermission() else { return "未授权麦克风，请到 系统设置 里开启" }
-        guard let recognizer, recognizer.isAvailable else { return "语音识别当前不可用" }
-        if onDevice && !recognizer.supportsOnDeviceRecognition { return "此设备不支持离线中文识别，请到 设置 › 朗读与语音 关闭“离线识别”" }
+        guard speechOK else { return "未授权语音识别，请到 系统设置 › LunoX 里开启“语音识别”" }
+        guard await AVAudioApplication.requestRecordPermission() else { return "未授权麦克风，请到 系统设置 › LunoX 里开启“麦克风”" }
+        guard let recognizer else { return "此设备不支持中文语音识别" }
+        let local = recognizer.supportsOnDeviceRecognition
+        if onDevice && !local { return "此设备不支持离线中文识别，请到 设置 › 朗读与语音 关闭“离线识别”" }
+        if !local && !recognizer.isAvailable { return "语音识别当前不可用（需要联网，或在 设置 › 通用 › 键盘 里开启听写）" }
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+            try session.setCategory(.playAndRecord, mode: .default, options: [.duckOthers, .defaultToSpeaker, .allowBluetooth])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.shouldReportPartialResults = true
-            if onDevice { req.requiresOnDeviceRecognition = true }
+            req.taskHint = .dictation
+            req.addsPunctuation = true
+            if local { req.requiresOnDeviceRecognition = true }
             request = req
             let input = engine.inputNode
             input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
+            let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                request = nil
+                return "麦克风暂时不可用（可能被别的 App 占用），请稍后再试"
+            }
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
                 req.append(buffer)
                 guard let ch = buffer.floatChannelData?[0] else { return }
                 var sum: Float = 0
@@ -45,12 +57,21 @@ final class SpeechInput {
             engine.prepare()
             try engine.start()
             isRecording = true
+            heard = false
             task = recognizer.recognitionTask(with: req) { [weak self] result, error in
                 let text = result?.bestTranscription.formattedString
-                let done = error != nil || result?.isFinal == true
+                let final = result?.isFinal == true
+                let err = error as NSError?
                 Task { @MainActor in
-                    if let text { onText(text) }
-                    if done { self?.stop() }
+                    guard let self else { return }
+                    if let text, !text.isEmpty { self.heard = true; onText(text) }
+                    if err != nil || final {
+                        // 1110 = 没听到声音，用户手动停止时也会有错误码：只有一个字都没识别到、又不是手动停才提示
+                        if let err, !self.heard, self.isRecording, err.code != 1110, err.code != 216, err.code != 301 {
+                            onError?("语音识别失败（\(err.domain) \(err.code)）。请检查 设置 › 通用 › 键盘 › 听写 是否开启，或换到有网络的环境重试")
+                        }
+                        self.stop()
+                    }
                 }
             }
             return nil

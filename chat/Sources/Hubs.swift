@@ -613,8 +613,7 @@ struct ConnectorDetail: View {
                 TextField("地址，如 https://example.com/mcp", text: $server.url)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Toggle("启用", isOn: $server.enabled)
-                Toggle("仅本地（不同步到云端）", isOn: Binding(get: { server.custom == true }, set: { server.custom = $0 }))
-            }
+            } footer: { Text("启用后会和云端的 Claude Code、Hermes 共用（自动同步）。") }
             Section {
                 TextEditor(text: $server.headers).frame(minHeight: 64)
                     .font(.system(size: 14, design: .monospaced))

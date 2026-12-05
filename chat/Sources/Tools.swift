@@ -31,7 +31,7 @@ struct MCPServer: Codable, Identifiable, Hashable {
     var oauthTokenURL: String?
     /// 显示 logo 用的网站域名
     var logo: String?
-    /// 自定义连接器：只对本地 agent 有效，不同步到云端
+    /// 自定义连接器（和其它连接器一样同步到云端）
     var custom: Bool?
 }
 

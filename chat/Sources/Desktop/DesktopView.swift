@@ -9,6 +9,7 @@ struct DesktopView: View {
     @State private var rightClick = false
     @FocusState private var kb: Bool
     @State private var dragging = false
+    @State private var pulse = false
 
     private var provider: Provider? { store.provider }
 
@@ -20,6 +21,8 @@ struct DesktopView: View {
                 content
             }
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { glow }
+            .overlay(alignment: .top) { hud }
             .padding(.horizontal, 12)
             if !session.viewOnly, case .live = session.phase { controls }
             else { Color.clear.frame(height: 12) }
@@ -33,8 +36,43 @@ struct DesktopView: View {
             else if new.count < old.count { session.key(0xFF08) }
             if new.count > 40 { typing = "" }
         }
-        .onAppear { connect() }
+        .onAppear {
+            connect()
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { pulse = true }
+        }
         .onDisappear { session.disconnect() }
+    }
+
+    // agent 正在干活时：桌面四周流光 + 顶部显示它刚做的动作
+    private var agentActive: Bool { store.isStreaming }
+
+    private var agentLine: String {
+        guard let m = store.current?.messages.last(where: { $0.role == .assistant }) else { return "" }
+        if let r = m.reasoning.split(separator: "\n").last { return String(r) }
+        if let t = m.text.split(separator: "\n").last { return String(t.prefix(60)) }
+        return ""
+    }
+
+    private var glow: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .strokeBorder(LinearGradient(colors: [Theme.accent, .cyan, .purple, Theme.accent], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: pulse ? 4 : 2)
+            .blur(radius: pulse ? 4 : 1)
+            .opacity(agentActive ? 1 : 0)
+            .animation(.easeInOut(duration: 0.3), value: agentActive)
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private var hud: some View {
+        if agentActive {
+            HStack(spacing: 8) {
+                LunosMark(size: 18)
+                Text(agentLine.isEmpty ? "agent 正在操作…" : agentLine).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+            }
+            .padding(.horizontal, 12).frame(height: 32).glass(Capsule())
+            .padding(.top, 8).padding(.horizontal, 12)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .allowsHitTesting(false)
+        }
     }
 
     private func connect() {

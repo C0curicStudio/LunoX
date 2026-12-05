@@ -34,6 +34,7 @@ extension AppStore {
         let session = conv.ccSession, fork = conv.fork
         let perm = UserDefaults.standard.string(forKey: "dev.perm") ?? "acceptEdits"
         let rid = String(UUID().uuidString.prefix(8)).lowercased()
+        let system = cloudSystem(conv.messages)
         errorText = nil
         mutate(id) { $0.messages.append(ChatMessage(role: .assistant, text: "")) }
         streamingIDs.insert(id); beginBG()
@@ -43,7 +44,7 @@ extension AppStore {
             var sawOutput = false
             do {
                 await Tailscale.shared.ensureRunning()
-                _ = try await dev.run(["op": "cc_run", "rid": rid, "prompt": prompt, "session": session, "perm": perm, "fork": fork])
+                _ = try await dev.run(["op": "cc_run", "rid": rid, "prompt": prompt, "session": session, "perm": perm, "fork": fork, "system": system])
                 var off = 0
                 while !Task.isCancelled {
                     do {
@@ -149,6 +150,9 @@ struct CloudChatView: View {
     let openSidebar: () -> Void
     @State private var text = ""
     @State private var expanded: Set<UUID> = []
+    @State private var showModels = false
+    @State private var showConn = false
+    @State private var showDrafts = false
     @FocusState private var focused: Bool
 
     private var conv: Conversation? { store.current }
@@ -161,6 +165,10 @@ struct CloudChatView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { if ready { composer } }
+        .sheet(isPresented: $showModels) { CloudModelPicker().popup() }
+        .sheet(isPresented: $showConn) { NavigationStack { ConnectionPage(done: { showConn = false }) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+        .sheet(isPresented: $showDrafts) { DraftsSheet() }
+        .task { await LunosPoller.requestAuthorization(); await HubModel.shared.refresh(store.hubProvider) }
     }
 
     // MARK: 顶栏：菜单 · 当前 agent · 更多
@@ -174,17 +182,22 @@ struct CloudChatView: View {
                 Text(c.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     .padding(.horizontal, 16).frame(height: 44).glass(Capsule(), interactive: false)
             } else {
-            Image(systemName: "wind").font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.accent)
-                .frame(width: 58, height: 58).glass(Circle(), interactive: false)
+            LunosMark(size: 32).frame(width: 58, height: 58).glass(Circle(), interactive: false)
             }
             Spacer()
-            Menu {
-                Button { store.showDev = true } label: { Label("终端与管理", systemImage: "terminal") }
-                if store.provider?.desktopURL.isEmpty == false { Button { store.showDesktop = true } label: { Label("云端桌面", systemImage: "display") } }
-                Button { store.showCloudConnect = true } label: { Label("连接设置", systemImage: "cloud") }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
-                    .frame(width: 44, height: 44).glass(Circle(), interactive: true).contentShape(Circle())
+            HStack(spacing: 8) {
+                Button { Haptic.tap(); store.openCloudDesktop() } label: {
+                    Image(systemName: "desktopcomputer").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text)
+                        .frame(width: 44, height: 44).glass(Circle(), interactive: true).contentShape(Circle())
+                }.buttonStyle(PressStyle())
+                Menu {
+                    Button { showDrafts = true } label: { Label("待确认", systemImage: "checkmark.circle") }
+                    Button { store.showDev = true } label: { Label("终端与管理", systemImage: "terminal") }
+                    Button { store.showCloudConnect = true } label: { Label("连接设置", systemImage: "cloud") }
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.text)
+                        .frame(width: 44, height: 44).glass(Circle(), interactive: true).contentShape(Circle())
+                }
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 4).background(Theme.bg)
@@ -259,22 +272,69 @@ struct CloudChatView: View {
 
     // MARK: 输入
 
-    private var composer: some View {
-        HStack(spacing: 8) {
-            TextField("Message", text: $text, axis: .vertical).lineLimit(1...5).focused($focused)
-                .font(.system(size: 17)).padding(.leading, 16).padding(.vertical, 11)
-            Button {
-                if store.isStreaming { store.stop() }
-                else { let t = text; text = ""; store.sendCloud(t) }
-            } label: {
-                Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
-                    .frame(width: 36, height: 36).background(Circle().fill(Theme.text.opacity(text.trimmingCharacters(in: .whitespaces).isEmpty && !store.isStreaming ? 0.25 : 1)))
+    private var isOpen: Bool { focused || !text.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var canSend: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private var plusMenu: some View {
+        Menu {
+            Button { showConn = true } label: { Label("连接方式（API / 订阅 / Hermes）", systemImage: "arrow.left.arrow.right") }
+            Button { showModels = true } label: { Label("模型与供应商", systemImage: "cpu") }
+            Button { store.openCloudDesktop() } label: { Label("云端桌面", systemImage: "desktopcomputer") }
+            if let id = conv?.id, !(conv?.messages.isEmpty ?? true) {
+                Button(role: .destructive) { store.mutate(id) { $0.messages = [] }; store.save() } label: { Label("清空这段对话", systemImage: "trash") }
             }
-            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty && !store.isStreaming)
-            .padding(.trailing, 6)
+        } label: {
+            Image(systemName: "plus").font(.system(size: 20)).foregroundStyle(Theme.text)
+                .frame(width: 40, height: 40).background(Theme.userBubble, in: Circle()).contentShape(Circle())
         }
-        .background(Theme.bg.opacity(0.9), in: Capsule())
-        .glass(Capsule(), interactive: false)
+    }
+
+    private var sendButton: some View {
+        Button {
+            Haptic.confirm()
+            if store.isStreaming { store.stop() }
+            else { let t = text; text = ""; store.sendCloud(t) }
+        } label: {
+            Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
+                .frame(width: 40, height: 40).background(Circle().fill(Theme.text.opacity(!canSend && !store.isStreaming ? 0.25 : 1)))
+        }
+        .buttonStyle(PressStyle(scale: 0.9))
+        .disabled(!canSend && !store.isStreaming)
+    }
+
+    private var modelPill: some View {
+        Button { Haptic.tap(); showModels = true } label: {
+            HStack(spacing: 6) {
+                LunosMark(size: 18, color: Theme.text)
+                Text(store.pillTitle).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+            }
+            .padding(.horizontal, 12).frame(height: 32).background(Theme.userBubble, in: Capsule())
+        }.buttonStyle(PressStyle(scale: 0.95))
+    }
+
+    /// 和普通聊天的输入栏一致：“＋”在最左边；点开输入框就展开，可以选模型
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .bottom, spacing: 6) {
+                if !isOpen { plusMenu }
+                TextField("Message", text: $text, axis: .vertical).lineLimit(1...6).focused($focused)
+                    .font(.system(size: 17)).padding(.horizontal, 8).padding(.vertical, 10)
+                if !isOpen { sendButton }
+            }
+            if isOpen {
+                HStack(spacing: 6) {
+                    plusMenu
+                    modelPill
+                    Spacer(minLength: 0)
+                    sendButton
+                }
+                .padding(.top, 2).transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            }
+        }
+        .padding(6)
+        .background(Theme.surface.opacity(0.94), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: isOpen)
         .padding(.horizontal, 14).padding(.vertical, 8)
     }
 

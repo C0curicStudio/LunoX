@@ -114,3 +114,21 @@ struct CoilHeader: View {
         }
     }
 }
+
+/// Lunos 的标志：线圈转动 + 呼吸光晕，处处统一使用。
+struct LunosMark: View {
+    var size: CGFloat = 24
+    var active = true
+    var color: Color = Theme.text
+    @State private var pulse = false
+
+    var body: some View {
+        SparkLogo(size: size, spinning: active, color: color)
+            .scaleEffect(pulse ? 1.07 : 0.94)
+            .shadow(color: Theme.accent.opacity(pulse ? 0.5 : 0.08), radius: pulse ? size * 0.32 : 1)
+            .onAppear {
+                guard active else { return }
+                withAnimation(.easeInOut(duration: 1.7).repeatForever(autoreverses: true)) { pulse = true }
+            }
+    }
+}

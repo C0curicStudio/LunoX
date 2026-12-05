@@ -239,21 +239,44 @@ final class DevServer {
         return error == nil
     }
 
-    /// 把“通用”连接器（非自定义、已启用）同步给云端 Claude Code；自定义连接器只给本地 agent
+    /// 本地所有已启用的连接器（含自定义）同步给云端 Claude Code；令牌只经 SSH 送达
     func syncConnectors(_ servers: [MCPServer]) async -> String {
-        let list: [[String: Any]] = servers.filter { $0.enabled && $0.custom != true && !$0.url.isEmpty }.map { s in
+        let list: [[String: Any]] = servers.filter { $0.enabled && !$0.url.isEmpty && $0.url.hasPrefix("http") }.map { s in
             var h = s.headers.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.contains(":") }
             if let t = s.oauthToken, !h.contains(where: { $0.lowercased().hasPrefix("authorization") }) { h.append("Authorization: Bearer " + t) }
             return ["name": s.name, "url": s.url, "headers": h]
         }
-        guard !list.isEmpty else { return "没有可同步的通用连接器" }
+        guard !list.isEmpty else { return "没有可同步的连接器" }
         do {
+            await Tailscale.shared.ensureRunning()
             let r = try await run(["op": "mcp_sync", "servers": list])
             let rs = r["results"] as? [[String: Any]] ?? []
             let ok = rs.filter { $0["ok"] as? Bool == true }.count
             let bad = rs.filter { $0["ok"] as? Bool != true }.compactMap { $0["name"] as? String }
-            return "已同步 \(ok)/\(rs.count)" + (bad.isEmpty ? "" : "，失败：" + bad.joined(separator: "、"))
+            return "连接器已同步 \(ok)/\(rs.count)" + (bad.isEmpty ? "" : "，失败：" + bad.joined(separator: "、"))
         } catch { return error.localizedDescription }
+    }
+
+    /// 本地安装的技能同步给云端（Claude Code 与 Hermes 共用）
+    func syncSkills(_ skills: [Skill]) async -> String {
+        let list: [[String: Any]] = skills.filter { $0.enabled && !$0.name.isEmpty && !$0.content.isEmpty }.map {
+            ["name": $0.name, "summary": $0.summary, "content": $0.content, "files": $0.files]
+        }
+        do {
+            await Tailscale.shared.ensureRunning()
+            let r = try await run(["op": "skills_sync", "skills": list])
+            return "技能已同步 \(r["count"] as? Int ?? list.count) 个"
+        } catch { return error.localizedDescription }
+    }
+
+    /// Claude 订阅用量（服务器上的 Claude Code 登录的是订阅账号时才有）
+    func claudeUsage() async -> (rings: [UsageRingData], plan: String, error: String?) {
+        do {
+            await Tailscale.shared.ensureRunning()
+            let r = try await run(["op": "cc_usage"])
+            if let e = r["error"] as? String { return ([], "", e) }
+            return (ClaudeUsage.parse(r["usage"]), r["plan"] as? String ?? "", nil)
+        } catch { return ([], "", error.localizedDescription) }
     }
 
     func setCleanup(_ days: Int) async -> String? {

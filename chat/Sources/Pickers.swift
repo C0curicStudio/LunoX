@@ -83,6 +83,10 @@ struct ModelPickerSheet: View {
     }
 
     var body: some View {
+        if store.cloudMode { CloudModelPicker() } else { localBody }
+    }
+
+    private var localBody: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 14) {

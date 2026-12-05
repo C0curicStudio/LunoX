@@ -11,7 +11,7 @@ struct SidebarView: View {
     @State private var renameText = ""
 
     private var filtered: [Conversation] {
-        var all = store.conversations.filter { $0.cloud == store.cloudMode && $0.parent == nil }.sorted { $0.updated > $1.updated }
+        var all = store.conversations.filter { $0.cloud == store.cloudMode && $0.parent == nil && !($0.lunos && $0.messages.isEmpty) }.sorted { $0.updated > $1.updated }
         if !tagFilter.isEmpty { all = all.filter { $0.tag == tagFilter } }
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.isEmpty { return all }
@@ -33,7 +33,7 @@ struct SidebarView: View {
     private var tags: [String] { Array(Set(store.conversations.filter { $0.cloud == store.cloudMode }.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
 
     @State private var searching = false
-    private func ensure() { if store.cloudMode { store.ensureLunos() } }
+    private func ensure() {}
     @Namespace private var modeNS
 
     var body: some View {
@@ -142,7 +142,7 @@ struct SidebarView: View {
     private var navRows: some View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
-            if store.cloudMode { nav("wind", "Lunos", nil) { close(); store.openLunos() } }
+            if store.cloudMode { nav("lunos", "Lunos", nil) { close(); store.openLunos() } }
             nav("puzzlepiece.extension", "插件", "\(store.mcpServers.filter { $0.enabled }.count + store.activeSkills(model: "").count)") { close(); store.hub = .plugins }
             if store.cloudMode { nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule } }
             nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
@@ -153,7 +153,8 @@ struct SidebarView: View {
     private func nav(_ icon: String, _ title: String, _ badge: String?, _ action: @escaping () -> Void) -> some View {
         Button { Haptic.select(); action() } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text).frame(width: 30)
+                if icon == "lunos" { LunosMark(size: 26).frame(width: 30) }
+                else { Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text).frame(width: 30) }
                 Text(title).font(.system(size: 19)).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if let badge { Text(badge).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
@@ -229,7 +230,7 @@ struct SidebarView: View {
             Haptic.select(); store.open(c.id); close()
         } label: {
             HStack(spacing: 14) {
-                if c.lunos { Image(systemName: "wind").font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.accent).frame(width: 30) }
+                if c.lunos { LunosMark(size: 24).frame(width: 30) }
                 else if c.cloud { CloudGlyph(pinned: c.pinned) }
                 else if !c.seats.isEmpty { CollabGlyph(seats: c.seats) }
                 else { Image(systemName: c.pinned ? "pin" : "bubble.left").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30) }

@@ -189,35 +189,8 @@ struct SpeechSettingsView: View {
                 }
             } footer: { Text("关闭时使用系统自带的中文语音。云端需要 OpenAI 兼容的 /audio/speech 接口。") }
             Section {
-                let l = LocalASR.shared
-                Toggle("本地语音识别（Whisper）", isOn: Binding(get: { l.enabled }, set: { l.enabled = $0 }))
-                if l.enabled {
-                    Picker("模型", selection: Binding(get: { l.variant }, set: { l.variant = $0 })) {
-                        ForEach(LocalASR.variants, id: \.id) { Text($0.name).tag($0.id) }
-                    }
-                    HStack {
-                        Text(asrStatus(l)).font(.footnote).foregroundStyle(Theme.secondary)
-                        Spacer()
-                        if l.busy { ProgressView() }
-                        else if l.ready { Button("删除", role: .destructive) { l.remove() } }
-                        else { Button(l.installed ? "载入" : "下载") { if l.installed { l.restore() } else { Task { await l.install() } } } }
-                    }
-                    TextField("下载镜像", text: Binding(get: { l.endpoint }, set: { l.endpoint = $0 }))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                }
-            } header: { Text("本地识别") } footer: { Text("不依赖系统听写和网络，语音输入与语音通话都优先用它。首次需要下载模型（默认走 hf-mirror 镜像），之后离线可用。") }
-            Section {
-                Toggle("使用云端语音识别", isOn: $store.prefs.asrCloud)
-                if store.prefs.asrCloud {
-                    Picker("服务商", selection: $store.prefs.asrProviderID) {
-                        Text("未选择").tag(UUID?.none)
-                        ForEach(store.providers) { Text($0.name.isEmpty ? $0.baseURL : $0.name).tag(Optional($0.id)) }
-                    }
-                    TextField("模型", text: $store.prefs.asrModel).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } else {
-                    Toggle("离线识别（不联网，仅部分设备支持）", isOn: $store.prefs.asrOffline)
-                }
-            } header: { Text("语音输入") } footer: { Text("云端识别需要 OpenAI 兼容的 /audio/transcriptions 接口（如 whisper-1）：点麦克风开始录音，再点一次结束并转成文字。") }
+                Toggle("仅在设备上识别（不联网）", isOn: $store.prefs.asrOffline)
+            } header: { Text("语音输入") } footer: { Text("使用苹果自带的语音识别：长按输入框说话，松开完成，上滑取消。设备支持时默认在本机离线识别；需要在 系统设置 › LunoX 里允许“麦克风”和“语音识别”。") }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("朗读").navigationBarTitleDisplayMode(.inline)

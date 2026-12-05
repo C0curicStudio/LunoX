@@ -69,6 +69,9 @@ struct PlusSheet: View {
                         row("doc.badge.arrow.up", "添加文件") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { files() } }
                     }
                     card {
+                        navRow("arrow.left.arrow.right", "连接方式", value: store.cloudMode ? (store.cloudAgent == "hermes" ? "Hermes" : "订阅账号") : "API") { path.append("conn") }
+                    }
+                    card {
                         navRow("bolt", "权限", value: store.prefs.askBeforeRun ? "每次询问" : "自动") { path.append("perm") }
                     }
                     card {
@@ -117,7 +120,7 @@ struct PlusSheet: View {
                     else { Button("添加 \(chosen.count) 张") { attach() }.fontWeight(.semibold) }
                 }
             }
-            .navigationDestination(for: String.self) { _ in permPage }
+            .navigationDestination(for: String.self) { k in if k == "conn" { ConnectionPage(done: { dismiss() }) } else { permPage } }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

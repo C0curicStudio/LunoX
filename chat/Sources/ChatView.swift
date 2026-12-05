@@ -6,10 +6,6 @@ struct ChatView: View {
     @Environment(AppStore.self) private var store
     let openSidebar: () -> Void
     @State private var showExport = false
-    @State private var call = VoiceCall()
-    @State private var callLive = false
-
-    private var inCall: Bool { store.showVoiceCall }
 
     // MARK: 主体
 
@@ -33,31 +29,11 @@ struct ChatView: View {
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .animation(.easeInOut(duration: 0.25), value: store.current?.messages.isEmpty)
-        .onChange(of: store.showVoiceCall) { _, on in
-            if on { startCall() } else { endCall() }
-        }
-        .onAppear {
-            Haptic.prepare()
-            if store.showVoiceCall { startCall() }
-        }
+        .onAppear { Haptic.prepare() }
         .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet().popup() }
         .sheet(isPresented: $store.showTools) { ToolsSheet().popup() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet().popup() }
         .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c).popup() } }
-    }
-
-    private func startCall() {
-        guard !callLive else { return }
-        callLive = true
-        Haptic.press()
-        Task { await call.start(store: store) }
-    }
-
-    private func endCall() {
-        guard callLive else { return }
-        callLive = false
-        call.end()
-        Haptic.confirm()
     }
 
     // MARK: 空状态
@@ -92,9 +68,12 @@ struct ChatView: View {
                 .contentShape(Circle())
             }.buttonStyle(PressStyle())
             Button { Haptic.tap(); store.showModelPicker = true } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(store.current?.title ?? "新对话").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
+                HStack(spacing: 8) {
+                    if store.cloudMode && store.cloudAgent == "cc" { UsageMini() }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(store.current?.title ?? "新对话").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
+                    }
                 }
                 .frame(maxWidth: 210, alignment: .leading)
                 .contentShape(Rectangle())
@@ -106,9 +85,16 @@ struct ChatView: View {
                     Image(systemName: "map").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
                 }.buttonStyle(PressStyle()).transition(.scale.combined(with: .opacity))
             }
-            Button { Haptic.tap(); withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = true } } label: {
-                Image(systemName: "safari").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
-            }.buttonStyle(PressStyle())
+            // 云端 agent 用不了本地内置浏览器：换成云端 Linux 桌面（实时渲染 + agent 的动作）
+            if store.cloudMode {
+                Button { Haptic.tap(); store.openCloudDesktop() } label: {
+                    Image(systemName: "desktopcomputer").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
+                }.buttonStyle(PressStyle())
+            } else {
+                Button { Haptic.tap(); withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = true } } label: {
+                    Image(systemName: "safari").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
+                }.buttonStyle(PressStyle())
+            }
             Button { Haptic.confirm(); withAnimation(.snappy) { store.newChat() } } label: {
                 Image(systemName: "square.and.pencil").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 34, height: 40)
             }.buttonStyle(PressStyle())
@@ -121,6 +107,7 @@ struct ChatView: View {
     }
 
     private var subtitle: String {
+        if store.cloudMode { return store.cloudAgent == "cc" ? "Claude Code（云端）" : (HubModel.shared.activeName ?? "Hermes") + "（云端）" }
         guard let m = store.activeModelName else { return "选择模型" }
         if store.localModel != nil { return "\(m)（本地）" }
         let kind = store.provider?.kind == .openai ? "OpenAI" : (store.provider?.kind == .anthropic ? "Claude" : "Gemini")
@@ -154,7 +141,7 @@ struct ChatView: View {
                 .onTapGesture { store.errorText = nil }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if store.canContinue, store.errorText == nil, !inCall {
+            if store.canContinue, store.errorText == nil {
                 Button { store.continueTask() } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "play.fill").font(.system(size: 11))
@@ -171,15 +158,11 @@ struct ChatView: View {
                     .task(id: n) { try? await Task.sleep(nanoseconds: 3_500_000_000); if store.notice == n { store.notice = nil } }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if let plan = store.current?.plan, !plan.isEmpty, !inCall {
+            if let plan = store.current?.plan, !plan.isEmpty {
                 PlanCard(items: plan).transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !(store.current?.seats.isEmpty ?? true), !inCall { CollabBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
-            if inCall {
-                CallBar(call: call).transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
-                ComposerBar(onExport: { showExport = true }).transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            if !(store.current?.seats.isEmpty ?? true) { CollabBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
+            ComposerBar(onExport: { showExport = true }).transition(.move(edge: .bottom).combined(with: .opacity))
         }
         .frame(maxWidth: Theme.maxWidth)
         .padding(.horizontal, 14).padding(.bottom, 6)
@@ -193,7 +176,6 @@ struct ChatView: View {
         .animation(.snappy(duration: 0.3), value: store.canContinue)
         .onChange(of: store.sidebarTick) { _, _ in openSidebar() }
         .animation(.snappy(duration: 0.3), value: store.approval?.id)
-        .animation(.spring(response: 0.45, dampingFraction: 0.86), value: inCall)
         .animation(.snappy, value: store.current?.plan)
     }
 

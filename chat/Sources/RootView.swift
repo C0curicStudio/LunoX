@@ -121,7 +121,7 @@ struct RootView: View {
         .alert("语音功能不可用", isPresented: Binding(get: { store.voiceIssue != nil }, set: { if !$0 { store.voiceIssue = nil } })) {
             Button("打开系统设置") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
             Button("好", role: .cancel) {}
-        } message: { Text((store.voiceIssue ?? "") + "\n\n请检查：设置 › LunoX 里的“麦克风”“语音识别”是否开启，以及系统听写 / Siri 是否可用。") }
+        } message: { Text((store.voiceIssue ?? "") + "\n\n请检查：设置 › LunoX 里的“麦克风”“语音识别”是否开启，以及 设置 › 通用 › 键盘 › 听写 是否开启。") }
         .overlay {
             if showSplash { SplashView().transition(.opacity).zIndex(10) }
         }
@@ -132,9 +132,26 @@ struct RootView: View {
             store.browserStore?.focus(chat: store.currentID, create: true)
         }
         .task(id: store.provider?.id) { await ModelCatalog.shared.autoSync(store.provider) }
-        .task { LocalASR.shared.restore(); Tailscale.shared.resume(); DevServer.shared.store = store }
+        .task { Tailscale.shared.resume(); DevServer.shared.store = store }
         .task(id: scenePhase) { if scenePhase == .active { await DevServer.shared.pollEvents() } }
-        .onChange(of: scenePhase) { _, ph in if ph == .active { Tailscale.shared.resume() } }
+        .onChange(of: scenePhase) { _, ph in
+            if ph == .active { Tailscale.shared.resume() }
+            if ph == .background { LunosBG.schedule() }
+        }
+        // Lunos：前台时定时拉收件箱 / 草稿，新的放进 Lunos 对话并发通知
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await LunosPoller.poll(store)
+                try? await Task.sleep(nanoseconds: 45_000_000_000)
+            }
+        }
+        // 本地 API / 连接器 / 技能有变化就同步到云端（防抖 4 秒）
+        .task(id: CloudSync.signature(store)) {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            await CloudSync.shared.run(store)
+        }
         .task {
             try? await Task.sleep(nanoseconds: 700_000_000)
             withAnimation(.easeOut(duration: 0.35)) { showSplash = false }

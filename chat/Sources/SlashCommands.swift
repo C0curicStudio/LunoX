@@ -45,7 +45,6 @@ enum Slash {
             if s.isStreaming || (s.current?.messages.isEmpty ?? true) { s.notice = "现在不能重试" } else { s.regenerate() }
         },
         SlashCommand(name: "stop", desc: "停止正在生成的回复", alias: ["停止"]) { s, _, _ in s.stop() },
-        SlashCommand(name: "voice", desc: "开始语音通话", alias: ["call", "语音", "通话"]) { s, _, _ in s.showVoiceCall = true },
         SlashCommand(name: "map", desc: "对话大纲：快速跳到某条消息", alias: ["outline", "大纲"]) { s, _, _ in s.showMiniMap = true },
         SlashCommand(name: "tools", desc: "工具开关：联网、浏览器、沙盒等", alias: ["工具", "mcp"]) { s, _, _ in s.showTools = true },
         SlashCommand(name: "plugins", desc: "插件、技能与连接器", alias: ["skills", "插件", "技能"]) { s, _, _ in s.hub = .plugins },

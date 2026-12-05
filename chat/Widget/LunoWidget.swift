@@ -40,7 +40,7 @@ struct LunoWidgetView: View {
                     HStack(spacing: 8) {
                         chip("square.and.pencil", "对话", "lunox://new")
                         chip("safari", "浏览器", "lunox://browser")
-                        chip("waveform", "语音", "lunox://voice")
+                        chip("magnifyingglass", "搜索", "lunox://search")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -65,10 +65,10 @@ struct LunoWidget: Widget {
 struct VoiceControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "app.lunox.control.voice") {
-            ControlWidgetButton(action: StartVoiceCallIntent()) { Label("语音通话", systemImage: "waveform") }
+            ControlWidgetButton(action: NewChatIntent()) { Label("新对话", systemImage: "square.and.pencil") }
         }
-        .displayName("LunoX 语音通话")
-        .description("一键和 AI 实时语音聊天")
+        .displayName("LunoX 新对话")
+        .description("一键开始新对话")
     }
 }
 

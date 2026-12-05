@@ -115,8 +115,13 @@ struct PluginsHub: View {
                 Menu {
                     Button { urlText = ""; askURL = true } label: { Label("从 GitHub 链接导入技能", systemImage: "arrow.down.circle") }
                     Button { showJSON = true } label: { Label("导入 MCP 配置（JSON）", systemImage: "curlybraces") }
-                    if DevServer.shared.configured {
-                        Button { Task { syncMsg = await DevServer.shared.syncConnectors(store.mcpServers) } } label: { Label("同步连接器到云端", systemImage: "icloud.and.arrow.up") }
+                    if DevServer.shared.configured || store.hubProvider != nil {
+                        Button {
+                            Task {
+                                await CloudSync.shared.run(store, force: true)
+                                syncMsg = CloudSync.shared.note.isEmpty ? "已是最新" : CloudSync.shared.note
+                            }
+                        } label: { Label("同步到云端（连接器 / 技能 / API）", systemImage: "icloud.and.arrow.up") }
                     }
                     Button {
                         var s = MCPServer(); s.custom = true; store.mcpServers.append(s); route = .connector(s.id)
@@ -160,7 +165,7 @@ struct PluginsHub: View {
         } message: { Text("会自动找出仓库里的技能（SKILL.md），转换成 LunoX 能用的格式。") }
         .alert("云端同步", isPresented: Binding(get: { syncMsg != nil }, set: { if !$0 { syncMsg = nil } })) {
             Button("好", role: .cancel) {}
-        } message: { Text((syncMsg ?? "") + "\n通用连接器会同步给云端 Claude Code；自定义连接器只对本地 agent 有效。") }
+        } message: { Text((syncMsg ?? "") + "\n本地和云端共用同一份：连接器（含自定义）、技能、API 都会同步给云端的 Claude Code 和 Hermes，之后有改动会自动同步。") }
         .alert("登录失败", isPresented: Binding(get: { loginError != nil }, set: { if !$0 { loginError = nil } })) {
             Button("好", role: .cancel) {}
         } message: { Text(loginError ?? "") }

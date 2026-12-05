@@ -306,6 +306,10 @@ elif op == "cc_run":
     with open(d + "/" + rid + ".in", "w") as f:
         f.write(P["prompt"])
     args = "claude -p --output-format stream-json --verbose --permission-mode " + shlex.quote(P.get("perm", "acceptEdits"))
+    if P.get("system"):
+        with open(d + "/" + rid + ".sys", "w") as f:
+            f.write(P["system"])
+        args += ' --append-system-prompt "$(cat ' + shlex.quote(d + "/" + rid + ".sys") + ')"'
     if P.get("session"):
         args += " --resume " + shlex.quote(P["session"])
         if P.get("fork"):
@@ -354,6 +358,57 @@ elif op == "mcp_sync":
         r = subprocess.run(cmd + " 2>&1", shell=True, capture_output=True, text=True, timeout=30)
         res.append({"name": n, "ok": r.returncode == 0, "err": (r.stdout or "")[-120:] if r.returncode else ""})
     out["results"] = res
+
+elif op == "cc_usage":
+    # Claude 订阅用量：读服务器上已登录的 Claude Code 凭据，请求 Anthropic 的 usage 接口；令牌只在服务器上用，不回传
+    cred = read_json(HOME + "/.claude/.credentials.json").get("claudeAiOauth", {})
+    tok = cred.get("accessToken", "")
+    if not tok:
+        out["error"] = "服务器上的 Claude Code 没有登录订阅账号"
+    else:
+        req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage", headers={
+            "Authorization": "Bearer " + tok, "anthropic-beta": "oauth-2025-04-20",
+            "Accept": "application/json", "User-Agent": "claude-cli/2.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                out["usage"] = json.loads(r.read().decode())
+            out["plan"] = cred.get("subscriptionType", "")
+        except urllib.error.HTTPError as e:
+            out["error"] = "用量接口返回 HTTP %s" % e.code
+        except Exception as e:
+            out["error"] = str(e)[:120]
+
+elif op == "skills_sync":
+    # 本地安装的技能同步到云端：Claude Code（~/.claude/skills）和 Hermes（~/.hermes/skills）共用同一份 SKILL.md
+    import hashlib
+    man_path = HOME + "/.luno/skills.json"
+    old = read_json(man_path).get("slugs", [])
+    keep = []
+    for s in P.get("skills", []):
+        nm = s.get("name", "") or "skill"
+        ascii_part = re.sub(r"[^a-z0-9]+", "-", nm.lower()).strip("-")[:32]
+        slug = "lx-" + (ascii_part or hashlib.md5(nm.encode()).hexdigest()[:8])
+        desc = re.sub(r"\s+", " ", (nm + "：" + (s.get("summary", "") or nm))).strip()[:300]
+        body = "---\nname: " + slug + "\ndescription: " + desc.replace(":", "：") + "\n---\n\n" + (s.get("content", "") or "")
+        for root in (HOME + "/.claude/skills", HOME + "/.hermes/skills"):
+            dd = root + "/" + slug
+            os.makedirs(dd, exist_ok=True)
+            with open(dd + "/SKILL.md", "w") as f:
+                f.write(body)
+            for fn, txt in (s.get("files", {}) or {}).items():
+                safe = os.path.basename(fn)
+                if safe and safe != "SKILL.md":
+                    with open(dd + "/" + safe, "w") as f:
+                        f.write(txt)
+        keep.append(slug)
+    for slug in old:
+        if slug not in keep:
+            for root in (HOME + "/.claude/skills", HOME + "/.hermes/skills"):
+                shutil.rmtree(root + "/" + slug, ignore_errors=True)
+    os.makedirs(os.path.dirname(man_path), exist_ok=True)
+    with open(man_path, "w") as f:
+        json.dump({"slugs": keep}, f)
+    out["count"] = len(keep)
 
 elif op == "cc_stop":
     import signal

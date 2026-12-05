@@ -41,10 +41,8 @@ final class AppStore {
     var prefs = Prefs()
     var imageMode = false
     var videoMode = false
-    var voiceTick = 0
     var browserLive: Bool { browserStore?.current?.webView != nil && browserStore?.current?.url != nil }
     var showBrowser = false
-    var showVoiceCall = false
     /// 语音 / 通话没法用时的原因（弹窗提示，可一键打开系统设置）
     var voiceIssue: String?
     var voiceMode = false
@@ -174,7 +172,6 @@ final class AppStore {
 
     func handleAction(_ a: String) {
         switch a {
-        case "voice": newChat(); showVoiceCall = true
         case "new": newChat()
         case "browser": showBrowser = true
         default: break
@@ -190,7 +187,6 @@ final class AppStore {
             newChat()
             if let t = v("text"), !t.isEmpty { if v("send") == "1" { send(t) } else { draftText = t } }
         case "new": newChat()
-        case "voice", "call": newChat(); showVoiceCall = true
         case "browser": showBrowser = true
         case "search":
             showBrowser = true
@@ -284,6 +280,7 @@ final class AppStore {
         return ModelCatalog.shared.caps(provider, m)
     }
     var pillTitle: String {
+        if cloudMode { return HubModel.shared.activeName ?? (cloudAgent == "cc" ? "Claude Code" : "Hermes") }
         if let lm = localModel { return lm.name }
         guard let m = effectiveModel else { return "选择模型" }
         return ModelCatalog.shared.shortName(provider, m)
@@ -627,7 +624,7 @@ final class AppStore {
         var basePrompt = (preset?.prompt ?? "")
         if let seat { basePrompt += collabIntro(conv, seat) } else { basePrompt += worldBookPrompt(conv.messages) }
         basePrompt += extraSystem(tools: useToolsEarly)
-        if isCloud { basePrompt = preset?.prompt ?? "" }   // 云端 Agent 有自己的人设和记忆，不叠加本地的系统提示
+        if isCloud { basePrompt = cloudSystem(conv.messages) }   // 云端对话也带上本地的助手提示词、指令注入、记忆、世界书和技能目录
         if let pid = conv.projectID, let proj = prefs.projects.first(where: { $0.id == pid }), !proj.instructions.isEmpty {
             basePrompt += "\n\n[项目指令：\(proj.name)]\n" + proj.instructions
         }
@@ -861,6 +858,22 @@ final class AppStore {
                                                 prompt: "用户：\(u.text.prefix(300))\n助手：\(a.text.prefix(300))", kind: "标题")
             if let t, !t.isEmpty { self.mutate(id) { $0.title = String(t.prefix(30)) }; self.save() }
         }
+    }
+
+    /// 云端 agent（Claude Code / Hermes）共用的本地指令：助手提示词、指令注入、记忆、世界书、已安装技能
+    func cloudSystem(_ msgs: [ChatMessage]) -> String {
+        var s = (preset?.prompt ?? "") + worldBookPrompt(msgs) + extraSystem(tools: false)
+        let sk = prefs.skills.filter { $0.enabled && !$0.name.isEmpty }
+        if !sk.isEmpty {
+            s += "\n\n[已安装的技能]（已同步到你的 skills 目录，遇到匹配的任务先读取再动手）\n" + sk.map { "- \($0.name)：\($0.summary)" }.joined(separator: "\n")
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 打开云端桌面；没设置桌面地址就先去设置
+    func openCloudDesktop() {
+        if hubProvider?.desktopURL.isEmpty == false { showDesktop = true }
+        else { notice = "先在 云端连接 › 高级设置 里填桌面地址（VNC）"; showCloudConnect = true }
     }
 
     private func extraSystem(tools: Bool) -> String {
