@@ -210,8 +210,8 @@ enum HubPath {
     static let memRemember = "/api/memory/remember"
     static let memList = "/api/memory/list"
     static let browserWS = "/api/browser/ws"
-    static let chat = "/api/chat"                  // Lunos 对话（待后端文档）
-    static let schedules = "/api/schedules"        // 云端定时任务（待后端文档）
+    static let chat = "/api/hermes/chat"           // Lunos 对话（SSE，请求带 sessionId，空则新建）
+    static let schedules = "/api/hermes/cron"      // 云端定时任务：文档只有 GET 列表和 pause/resume/run，新建按 POST 同路径假定
 }
 
 // MARK: 中枢模型

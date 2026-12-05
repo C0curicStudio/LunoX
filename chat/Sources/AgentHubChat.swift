@@ -3,10 +3,10 @@ import SwiftUI
 // Lunos：和云端 Hermes 对话的页面（和“云端”放在一起，侧边栏单独一个入口）。
 // 界面参考 Duet / Muse：顶部左边菜单圆钮、中间智能体图标、灰色卡片回复、底部胶囊输入栏。
 //
-// 后端对话接口（文档里还没有，详细文档给了之后按它改 HubPath.chat 和下面的请求/解析）：
-//   POST /api/chat   {"agent":"hermes","message":"…","session":"<会话 id>","stream":true}
-//   返回 text/event-stream：每行 data: {"delta":"…"}（或 text / content / choices[0].delta.content），以 data: [DONE] 结束；
-//   也可以直接返回 JSON {"reply":"…"}（或 text / content / message / output / response / answer）。
+// 后端对话接口（agent-hub 客户端开发文档第 4 节，后端还没上线，先按契约写）：
+//   POST /api/hermes/chat   {"message":"…","sessionId":"<上次返回的 id，空则新建>"}
+//   返回 text/event-stream：每行 data: {"delta":"…","sessionId":"…"}（delta 也可能叫 text / content），以 data: [DONE] 结束；
+//   也可以直接返回 JSON {"reply":"…","sessionId":"…"}。会话 id 也可放在响应头 X-Session-Id。
 
 // MARK: 智能体图标（由 LunoX 弹簧 logo 改成：线圈 + 青色节点）
 
@@ -94,11 +94,12 @@ final class HubChat {
     weak var model: HubModel?
     var messages: [HubChatMsg] = []
     var busy = false
-    var session = UUID().uuidString
+    /// 后端返回的会话 id；nil = 下一条消息新建
+    var session: String?
     @ObservationIgnored private var task: Task<Void, Never>?
     private static let key = "agenthub.chat"
 
-    private struct Saved: Codable { var session: String; var messages: [HubChatMsg] }
+    private struct Saved: Codable { var session: String?; var messages: [HubChatMsg] }
 
     init() {
         if let d = UserDefaults.standard.data(forKey: Self.key), let s = try? JSONDecoder().decode(Saved.self, from: d) {
@@ -113,7 +114,7 @@ final class HubChat {
 
     func newChat() {
         stop()
-        messages = []; session = UUID().uuidString
+        messages = []; session = nil
         save()
     }
 
@@ -129,7 +130,11 @@ final class HubChat {
         let sid = session
         task = Task { [weak self] in
             var failed: String?
-            do { try await model.chatStream(message: text, session: sid) { piece in self?.append(reply.id, piece) } }
+            do {
+                try await model.chatStream(message: text, session: sid,
+                                           onDelta: { piece in self?.append(reply.id, piece) },
+                                           onSession: { id in self?.session = id })
+            }
             catch {
                 if !Task.isCancelled { failed = error.localizedDescription }
             }
@@ -154,7 +159,7 @@ final class HubChat {
 
 extension HubModel {
     /// 发一条消息，流式（SSE）或一次性返回都能处理；每来一段文字调用 onDelta。
-    func chatStream(message: String, session: String, onDelta: @MainActor (String) -> Void) async throws {
+    func chatStream(message: String, session: String?, onDelta: @MainActor (String) -> Void, onSession: @MainActor (String) -> Void) async throws {
         let base = baseText
         guard !base.isEmpty else { throw HubError("还没填后端地址（设置里填）") }
         guard let url = URL(string: base + HubPath.chat) else { throw HubError("地址无效：\(base + HubPath.chat)") }
@@ -164,7 +169,7 @@ extension HubModel {
         req.setValue("text/event-stream, application/json", forHTTPHeaderField: "Accept")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if !token.isEmpty { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["agent": "hermes", "message": message, "session": session, "stream": true] as JObj)
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["message": message, "sessionId": session ?? "", "stream": true] as JObj)
 
         let bytes: URLSession.AsyncBytes
         let resp: URLResponse
@@ -176,18 +181,21 @@ extension HubModel {
             for try await line in bytes.lines { text += line + "\n"; if text.count > 1500 { break } }
             throw HubError("HTTP \(http.statusCode)：" + (text.isEmpty ? "（无内容）" : text))
         }
+        if let sid = http.value(forHTTPHeaderField: "X-Session-Id"), !sid.isEmpty { onSession(sid) }
         let ct = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
         if ct.contains("event-stream") {
             for try await line in bytes.lines {
                 guard line.hasPrefix("data:") else { continue }
                 let d = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
                 if d == "[DONE]" { break }
+                if let j = (try? JSONSerialization.jsonObject(with: Data(d.utf8))) as? JObj, let sid = j.s("sessionId", "session_id") { onSession(sid) }
                 if let piece = Self.chatPiece(d), !piece.isEmpty { onDelta(piece) }
             }
         } else {
             var data = Data()
             for try await b in bytes { data.append(b) }
             let raw = String(data: data, encoding: .utf8) ?? ""
+            if let j = (try? JSONSerialization.jsonObject(with: data)) as? JObj, let sid = j.s("sessionId", "session_id") { onSession(sid) }
             onDelta(Self.chatPiece(raw, whole: true) ?? raw)
         }
     }
