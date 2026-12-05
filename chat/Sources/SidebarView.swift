@@ -46,7 +46,7 @@ struct SidebarView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.agentThread = t.id; store.hub = .agent }
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: "sparkles").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30)
+                SparkLogo(size: 22, spinning: false, color: Theme.text).frame(width: 30)
                 Text(t.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
             }
@@ -172,7 +172,7 @@ struct SidebarView: View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
             nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
-            nav("sparkles", "Lunos 智能体", agentPending > 0 ? "\(agentPending)" : nil) { close(); store.hub = .agent }
+            nav("lunos", "Lunos 智能体", agentPending > 0 ? "\(agentPending)" : nil) { close(); store.hub = .agent }
             nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }
@@ -181,7 +181,8 @@ struct SidebarView: View {
     private func nav(_ icon: String, _ title: String, _ badge: String?, _ action: @escaping () -> Void) -> some View {
         Button { Haptic.select(); action() } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text).frame(width: 30)
+                if icon == "lunos" { SparkLogo(size: 24, spinning: false, color: Theme.text).frame(width: 30) }
+                else { Image(systemName: icon).font(.system(size: 21)).foregroundStyle(Theme.text).frame(width: 30) }
                 Text(title).font(.system(size: 19)).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if let badge { Text(badge).font(.system(size: 13)).foregroundStyle(Theme.secondary) }

@@ -64,6 +64,8 @@ struct AgentHome: View {
     @State private var tab = 0
     @State private var route: AgentRoute?
     @State private var input = ""
+    @State private var showDesktop = false
+    @State private var breathe = false
     @FocusState private var focused: Bool
 
     private var cfg: AgentConfig { store.prefs.agent }
@@ -75,13 +77,19 @@ struct AgentHome: View {
                 switch tab {
                 case 0: feed
                 case 1: AgentTasksView(model: model)
-                default: AgentMoreView(model: model)
+                default: AgentMoreView(model: model, openDesktop: { showDesktop = true })
                 }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $route) { r in AgentChatView(model: model, route: r) }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { Haptic.tap(); showDesktop = true } label: { Image(systemName: "desktopcomputer") }
+            }
+        }
+        .fullScreenCover(isPresented: $showDesktop) { AgentDesktopView(busy: model.loading, onClose: { showDesktop = false }) }
         .task {
             await model.refresh(cfg)
             await model.refreshProviders(cfg)
@@ -137,11 +145,14 @@ struct AgentHome: View {
 
     private var orb: some View {
         VStack(spacing: 8) {
-            ZStack {
-                Circle().fill(Theme.accent.opacity(0.9)).frame(width: 30, height: 30)
-                    .scaleEffect(model.loading ? 1.25 : 1).animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: model.loading)
-            }
-            .frame(width: 72, height: 72).glass(Circle())
+            SparkLogo(size: 38, spinning: true, color: Theme.text)
+                .frame(width: 76, height: 76)
+                .glass(Circle())
+                .scaleEffect(breathe ? 1.07 : 0.95)
+                .shadow(color: Theme.accent.opacity(model.loading ? 0.55 : 0.18), radius: model.loading ? 22 : 10)
+                .animation(.easeInOut(duration: model.loading ? 0.9 : 2.4).repeatForever(autoreverses: true), value: breathe)
+                .animation(.easeInOut(duration: 0.4), value: model.loading)
+                .onAppear { breathe = true }
             Text("Lunos").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.secondary)
             if model.claudeSub, !model.claudeRings.isEmpty {
                 HStack(spacing: 14) {
@@ -505,6 +516,7 @@ struct AgentJSONPage: View {
 struct AgentMoreView: View {
     @Environment(AppStore.self) private var store
     let model: AgentModel
+    var openDesktop: () -> Void = {}
 
     var body: some View {
         List {
@@ -512,7 +524,7 @@ struct AgentMoreView: View {
                 NavigationLink { AgentSettingsView() } label: { Label("连接设置", systemImage: "link") }
                 NavigationLink { AgentProvidersView() } label: { Label("模型供应商", systemImage: "key") }
                 NavigationLink { AgentMCPView() } label: { Label("MCP 连接（本地云端通用）", systemImage: "puzzlepiece.extension") }
-                NavigationLink { AgentDesktopView() } label: { Label("云端桌面", systemImage: "display") }
+                Button { Haptic.tap(); openDesktop() } label: { Label("云端桌面（实时）", systemImage: "desktopcomputer").foregroundStyle(Theme.text) }
                 NavigationLink { AgentClaudeView(model: model) } label: {
                     HStack {
                         Label("Claude Code", systemImage: "terminal")
@@ -905,21 +917,25 @@ struct AgentClaudeView: View {
 struct AgentWebView: UIViewRepresentable {
     let url: URL
     let reloadToken: Int
+    var onLoaded: () -> Void = {}
 
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         let w = WKWebView(frame: .zero, configuration: cfg)
+        w.navigationDelegate = context.coordinator
         w.isOpaque = false
-        w.backgroundColor = .clear
-        w.scrollView.backgroundColor = .clear
+        w.backgroundColor = .black
+        w.scrollView.backgroundColor = .black
         w.scrollView.contentInsetAdjustmentBehavior = .never
-        w.load(URLRequest(url: url))
         context.coordinator.token = reloadToken
+        context.coordinator.onLoaded = onLoaded
+        w.load(URLRequest(url: url))
         return w
     }
 
     func updateUIView(_ w: WKWebView, context: Context) {
+        context.coordinator.onLoaded = onLoaded
         if context.coordinator.token != reloadToken {
             context.coordinator.token = reloadToken
             w.load(URLRequest(url: url))
@@ -927,12 +943,38 @@ struct AgentWebView: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coord { Coord() }
-    final class Coord { var token = 0 }
+    final class Coord: NSObject, WKNavigationDelegate {
+        var token = 0
+        var onLoaded: () -> Void = {}
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onLoaded() }
+    }
 }
 
+/// 智能体在操作时，屏幕四周一圈流动的光
+struct AgentGlow: View {
+    let active: Bool
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            RoundedRectangle(cornerRadius: 44, style: .continuous)
+                .strokeBorder(AngularGradient(colors: [.teal, .blue, .purple, .pink, .teal], center: .center, angle: .degrees(t * 90)), lineWidth: 5)
+                .blur(radius: 7)
+                .opacity(active ? 0.9 : 0)
+        }
+        .animation(.easeInOut(duration: 0.4), value: active)
+    }
+}
+
+/// 云端 Linux 桌面：实时渲染（网页，如 noVNC），底部显示智能体正在做什么。
 struct AgentDesktopView: View {
     @Environment(AppStore.self) private var store
+    /// 从聊天页进来时，正在生成回复也算“智能体在操作”
+    var busy = false
+    var onClose: (() -> Void)?
     @State private var token = 0
+    @State private var loaded = false
+    @State private var action = ""
+    @State private var agentBusy = false
 
     private var url: URL? {
         let cfg = store.prefs.agent
@@ -941,21 +983,78 @@ struct AgentDesktopView: View {
         if !p.hasPrefix("/") { p = "/" + p }
         return URL(string: cfg.root + p)
     }
+    private var active: Bool { busy || agentBusy }
 
     var body: some View {
-        Group {
+        ZStack {
+            Color.black.ignoresSafeArea()
             if let url {
-                AgentWebView(url: url, reloadToken: token).ignoresSafeArea(edges: .bottom)
+                AgentWebView(url: url, reloadToken: token, onLoaded: { withAnimation { loaded = true } }).ignoresSafeArea()
+                if !loaded {
+                    VStack(spacing: 14) {
+                        SparkLogo(size: 44, spinning: true, color: .white.opacity(0.85))
+                        Text("正在连接云端桌面…").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7))
+                    }.transition(.opacity)
+                }
             } else {
-                Text("先在 更多 › 连接设置 填写服务器地址").foregroundStyle(Theme.secondary)
+                Text("先在 更多 › 连接设置 填写服务器地址").foregroundStyle(.white.opacity(0.7))
             }
+            AgentGlow(active: active).ignoresSafeArea().allowsHitTesting(false)
         }
-        .background(Theme.bg)
-        .navigationTitle("云端桌面").navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { Haptic.tap(); token += 1 } label: { Image(systemName: "arrow.clockwise") }
+        .overlay(alignment: .top) { topBar }
+        .overlay(alignment: .bottom) { hud }
+        .task { await poll() }
+        .animation(.snappy, value: action)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            if let onClose {
+                Button { Haptic.tap(); onClose() } label: {
+                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40).glass(Circle(), interactive: true)
+                }.buttonStyle(PressStyle())
             }
+            HStack(spacing: 8) {
+                Image(systemName: "desktopcomputer").font(.system(size: 14)).foregroundStyle(.white)
+                Text("云端桌面").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                Circle().fill(active ? Color.green : Color.gray).frame(width: 7, height: 7)
+                    .shadow(color: active ? .green : .clear, radius: 4)
+            }
+            .padding(.horizontal, 14).frame(height: 40).glass(Capsule())
+            Spacer()
+            Button { Haptic.tap(); loaded = false; token += 1 } label: {
+                Image(systemName: "arrow.clockwise").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 40, height: 40).glass(Circle(), interactive: true)
+            }.buttonStyle(PressStyle())
+        }
+        .padding(.horizontal, 14).padding(.top, 8)
+    }
+
+    private var hud: some View {
+        HStack(spacing: 10) {
+            Image(systemName: active ? "cursorarrow.motionlines" : "eye")
+                .font(.system(size: 15)).foregroundStyle(.white)
+                .symbolEffect(.pulse, isActive: active)
+            Text(action.isEmpty ? (active ? "智能体正在操作…" : "实时画面") : action)
+                .font(.system(size: 14, weight: .medium)).foregroundStyle(.white).lineLimit(2)
+                .contentTransition(.opacity)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 11)
+        .glass(Capsule())
+        .padding(.bottom, 18).padding(.horizontal, 20)
+    }
+
+    /// 隔几秒问一下智能体在做什么（接口 /api/hermes/status，字段不确定就宽松地找）
+    private func poll() async {
+        guard let c = HermesClient(store.prefs.agent) else { return }
+        while !Task.isCancelled {
+            if let d = try? await c.ok("GET", "/api/hermes/status", timeout: 10), let o = J.parse(d) as? [String: Any] {
+                action = J.pick(o, ["action", "current_action", "currentAction", "activity", "step"]) ?? ""
+                let st = (J.pick(o, ["status", "state"]) ?? "").lowercased()
+                agentBusy = ["run", "work", "busy", "think", "exec", "运行", "执行", "忙"].contains { st.contains($0) }
+            }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
     }
 }
@@ -1026,6 +1125,7 @@ struct AgentChatView: View {
     @State private var task: Task<Void, Never>?
     @State private var err: String?
     @State private var started = false
+    @State private var showDesktop = false
     @FocusState private var focused: Bool
 
     private var topicItems: [AgentInboxItem] {
@@ -1056,7 +1156,7 @@ struct AgentChatView: View {
                             .frame(maxWidth: 340, alignment: .leading)
                     }
                     ForEach(topicDrafts) { d in AgentDraftCard(model: model, draft: d) }
-                    ForEach(msgs) { m in bubble(m) }
+                    ForEach(msgs) { m in bubble(m, live: streaming && m.id == msgs.last?.id) }
                     if let err { Text(err).font(.footnote).foregroundStyle(.red).padding(.horizontal, 4) }
                     Color.clear.frame(height: 1).id("end")
                 }
@@ -1072,6 +1172,12 @@ struct AgentChatView: View {
         .background(Theme.bg)
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .navigationTitle(pageTitle).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Haptic.tap(); showDesktop = true } label: { Image(systemName: "desktopcomputer") }
+            }
+        }
+        .fullScreenCover(isPresented: $showDesktop) { AgentDesktopView(busy: streaming, onClose: { showDesktop = false }) }
         .onAppear {
             guard !started else { return }
             started = true
@@ -1082,17 +1188,23 @@ struct AgentChatView: View {
     }
 
     @ViewBuilder
-    private func bubble(_ m: AgentMsg) -> some View {
+    private func bubble(_ m: AgentMsg, live: Bool) -> some View {
         if m.role == "user" {
             Text(m.text).font(.system(size: 17)).foregroundStyle(Theme.text)
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 40)
-        } else if m.text.isEmpty {
-            ProgressView().padding(.horizontal, 6).frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text(inlineMarkdown(m.text)).font(.system(size: 17)).foregroundStyle(Theme.text)
-                .textSelection(.enabled).padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .top, spacing: 10) {
+                SparkLogo(size: 22, spinning: live, color: Theme.text).padding(.top, 2)
+                if m.text.isEmpty {
+                    Text("思考中…").font(.system(size: 15)).foregroundStyle(Theme.secondary).padding(.top, 2)
+                } else {
+                    Text(inlineMarkdown(m.text)).font(.system(size: 17)).foregroundStyle(Theme.text).textSelection(.enabled)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
