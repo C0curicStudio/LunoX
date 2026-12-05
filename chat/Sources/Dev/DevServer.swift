@@ -239,6 +239,23 @@ final class DevServer {
         return error == nil
     }
 
+    /// 把“通用”连接器（非自定义、已启用）同步给云端 Claude Code；自定义连接器只给本地 agent
+    func syncConnectors(_ servers: [MCPServer]) async -> String {
+        let list: [[String: Any]] = servers.filter { $0.enabled && $0.custom != true && !$0.url.isEmpty }.map { s in
+            var h = s.headers.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.contains(":") }
+            if let t = s.oauthToken, !h.contains(where: { $0.lowercased().hasPrefix("authorization") }) { h.append("Authorization: Bearer " + t) }
+            return ["name": s.name, "url": s.url, "headers": h]
+        }
+        guard !list.isEmpty else { return "没有可同步的通用连接器" }
+        do {
+            let r = try await run(["op": "mcp_sync", "servers": list])
+            let rs = r["results"] as? [[String: Any]] ?? []
+            let ok = rs.filter { $0["ok"] as? Bool == true }.count
+            let bad = rs.filter { $0["ok"] as? Bool != true }.compactMap { $0["name"] as? String }
+            return "已同步 \(ok)/\(rs.count)" + (bad.isEmpty ? "" : "，失败：" + bad.joined(separator: "、"))
+        } catch { return error.localizedDescription }
+    }
+
     func setCleanup(_ days: Int) async -> String? {
         do {
             let r = try await run(["op": "cleanup", "days": days])

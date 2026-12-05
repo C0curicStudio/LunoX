@@ -337,6 +337,11 @@ final class AppStore {
         return c.id
     }
 
+    func openLunos() {
+        let id = ensureLunos()
+        open(id)
+    }
+
     func newChat() {
         newProjectID = nil
         currentID = nil; errorText = nil; save()

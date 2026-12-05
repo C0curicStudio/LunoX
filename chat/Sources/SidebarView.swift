@@ -142,6 +142,8 @@ struct SidebarView: View {
     private var navRows: some View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
+            if store.cloudMode { nav("wind", "Lunos", nil) { close(); store.openLunos() } }
+            nav("puzzlepiece.extension", "插件", "\(store.mcpServers.filter { $0.enabled }.count + store.activeSkills(model: "").count)") { close(); store.hub = .plugins }
             if store.cloudMode { nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule } }
             nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)

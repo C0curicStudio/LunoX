@@ -342,6 +342,19 @@ elif op == "cc_poll":
         except Exception:
             out["err"] = ""
 
+elif op == "mcp_sync":
+    # 把连接器同步给云端的 Claude Code（claude mcp add，用户级）。令牌只经 SSH 送达，不写日志。
+    res = []
+    for s in P.get("servers", []):
+        n = re.sub(r"[^A-Za-z0-9_-]", "-", s.get("name", "") or "mcp")[:40]
+        sh("claude mcp remove -s user " + shlex.quote(n) + " 2>&1")
+        cmd = "claude mcp add -s user --transport http " + shlex.quote(n) + " " + shlex.quote(s["url"])
+        for h in s.get("headers", []):
+            cmd += " --header " + shlex.quote(h)
+        r = subprocess.run(cmd + " 2>&1", shell=True, capture_output=True, text=True, timeout=30)
+        res.append({"name": n, "ok": r.returncode == 0, "err": (r.stdout or "")[-120:] if r.returncode else ""})
+    out["results"] = res
+
 elif op == "cc_stop":
     import signal
     try:
