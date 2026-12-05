@@ -205,12 +205,14 @@ final class DevServer {
 
     /// agent 主动找你：把事件放进它的对话里（完成时附上画面末尾几行当摘要）
     private func deliver(_ e: DevEvent) async {
-        var body = e.msg
+        let who = e.session == "hermes" ? "Hermes" : "Claude Code"
+        let label = e.kind == "quota" ? "额度用尽" : (e.kind == "permission" ? "等你确认" : "任务完成")
+        var body = "- **\(who)**：\(e.msg)"
         if e.kind != "quota", let r = try? await run(["op": "capture", "session": e.session, "lines": 40]) {
             let tail = ((r["text"] as? String) ?? "").split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(8)
             if !tail.isEmpty { body += "\n\n```\n" + tail.joined(separator: "\n") + "\n```" }
         }
-        store?.receiveAgentMessage(agent: e.session == "hermes" ? "hermes" : "cc", text: body)
+        store?.receiveAgentMessage(agent: e.session == "hermes" ? "hermes" : "cc", text: body, label: label)
     }
 
     private func notify(_ e: DevEvent) {

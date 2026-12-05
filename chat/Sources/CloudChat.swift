@@ -22,7 +22,7 @@ extension AppStore {
         mutate(id) { c in
             c.agent = "cc"
             c.messages.append(ChatMessage(role: .user, text: text))
-            if c.messages.count == 1 { c.title = String(text.prefix(24)) }
+            if c.messages.count == 1, c.parent == nil { c.title = String(text.prefix(24)) }
             c.updated = Date()
         }
         runCC(id, prompt: text)
@@ -31,7 +31,7 @@ extension AppStore {
     func runCC(_ id: UUID, prompt: String) {
         let dev = DevServer.shared
         guard let conv = conversations.first(where: { $0.id == id }) else { return }
-        let session = conv.ccSession
+        let session = conv.ccSession, fork = conv.fork
         let perm = UserDefaults.standard.string(forKey: "dev.perm") ?? "acceptEdits"
         let rid = String(UUID().uuidString.prefix(8)).lowercased()
         errorText = nil
@@ -43,7 +43,7 @@ extension AppStore {
             var sawOutput = false
             do {
                 await Tailscale.shared.ensureRunning()
-                _ = try await dev.run(["op": "cc_run", "rid": rid, "prompt": prompt, "session": session, "perm": perm])
+                _ = try await dev.run(["op": "cc_run", "rid": rid, "prompt": prompt, "session": session, "perm": perm, "fork": fork])
                 var off = 0
                 while !Task.isCancelled {
                     do {
@@ -78,7 +78,7 @@ extension AppStore {
         guard let d = line.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
         switch o["type"] as? String {
         case "system":
-            if let sid = o["session_id"] as? String, !sid.isEmpty { mutate(id) { $0.ccSession = sid } }
+            if let sid = o["session_id"] as? String, !sid.isEmpty { mutate(id) { $0.ccSession = sid; $0.fork = false } }
         case "assistant":
             let blocks = ((o["message"] as? [String: Any])?["content"] as? [[String: Any]]) ?? []
             for b in blocks {
@@ -110,10 +110,30 @@ extension AppStore {
         }
     }
 
+    /// 点彩色标签：进入它的分支聊天（仍归属上级对话），agent 会详细展开
+    func openBranch(parent: UUID, msgID: UUID, title: String, line: String) {
+        guard let p = conversations.first(where: { $0.id == parent }) else { return }
+        let key = msgID.uuidString + "#" + title
+        if let bid = p.branches[key], conversations.contains(where: { $0.id == bid }) { currentID = bid; errorText = nil; return }
+        var c = Conversation()
+        c.cloud = true; c.agent = p.agent.isEmpty ? cloudAgent : p.agent
+        c.parent = parent; c.title = title
+        c.ccSession = p.ccSession; c.fork = !p.ccSession.isEmpty
+        conversations.insert(c, at: 0)
+        mutate(parent) { $0.branches[key] = c.id }
+        currentID = c.id; errorText = nil
+        sendCloud("请详细展开这一条：「\(title)」" + (line.isEmpty ? "" : "：" + line))
+    }
+
+    func closeBranch() {
+        guard let c = current, let p = c.parent else { return }
+        currentID = p; errorText = nil; save()
+    }
+
     /// agent 主动找你：把通知事件作为对方的消息放进它的对话里
-    func receiveAgentMessage(agent: String, text: String) {
+    func receiveAgentMessage(agent: String, text: String, label: String = "") {
         let id: UUID
-        if let c = conversations.first(where: { $0.cloud && $0.agent == agent && !streamingIDs.contains($0.id) }) {
+        if let c = conversations.first(where: { $0.cloud && $0.agent == agent && $0.parent == nil && !streamingIDs.contains($0.id) }) {
             id = c.id
         } else {
             var c = Conversation()
@@ -122,7 +142,9 @@ extension AppStore {
             id = c.id
         }
         mutate(id) { c in
-            c.messages.append(ChatMessage(role: .assistant, text: text))
+            var m = ChatMessage(role: .assistant, text: text)
+            m.speaker = label
+            c.messages.append(m)
             c.updated = Date()
             if currentID != id { c.unread = true }
         }
@@ -154,14 +176,20 @@ struct CloudChatView: View {
 
     private var topBar: some View {
         HStack {
-            circle("line.3.horizontal") { openSidebar() }
+            if conv?.parent != nil { circle("chevron.left") { withAnimation(.snappy) { store.closeBranch() } } }
+            else { circle("line.3.horizontal") { openSidebar() } }
             Spacer()
+            if let c = conv, c.parent != nil {
+                Text(c.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    .padding(.horizontal, 16).frame(height: 44).glass(Capsule(), interactive: false)
+            } else {
             Menu {
                 Button { switchAgent("cc") } label: { Label("Claude Code", systemImage: agent == "cc" ? "checkmark" : "asterisk") }
                 Button { switchAgent("hermes") } label: { Label("Hermes", systemImage: agent == "hermes" ? "checkmark" : "wind") }
             } label: {
                 Image(systemName: agent == "cc" ? "asterisk" : "wind").font(.system(size: 24, weight: .semibold)).foregroundStyle(Theme.accent)
                     .frame(width: 58, height: 58).glass(Circle(), interactive: true).contentShape(Circle())
+            }
             }
             Spacer()
             Menu {
@@ -229,11 +257,17 @@ struct CloudChatView: View {
                     Text(l).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1).padding(.leading, 6)
                 }
             }
+            if !mine, !m.speaker.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.square").font(.system(size: 12))
+                    Text(m.speaker).font(.system(size: 13))
+                }.foregroundStyle(Theme.secondary).padding(.leading, 8)
+            }
             if m.text.isEmpty {
                 if live { ProgressView().controlSize(.small).padding(.horizontal, 16).padding(.vertical, 12).background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous)) }
             } else {
                 Group {
-                    if mine { Text(m.text).foregroundStyle(Theme.onAccent) } else { MarkdownView(text: m.text, live: live) }
+                    if mine { Text(m.text).foregroundStyle(Theme.onAccent) } else { BriefCard(text: m.text, live: live, branches: conv?.branches ?? [:], msgID: m.id) { t, l in if let pid = conv?.id { store.openBranch(parent: pid, msgID: m.id, title: t, line: l) } } }
                 }
                 .font(.system(size: 17))
                 .padding(.horizontal, 14).padding(.vertical, 9)
@@ -273,5 +307,89 @@ struct CloudChatView: View {
                     .padding(.horizontal, 22).padding(.vertical, 12).glass(Capsule(), interactive: true)
             }.buttonStyle(PressStyle())
         }
+    }
+}
+
+
+/// 助手消息：普通段落走 Markdown；“标题：内容”形式的列表项把标题渲染成可点的彩色标签，点进去是分支聊天
+struct BriefCard: View {
+    let text: String
+    let live: Bool
+    let branches: [String: UUID]
+    let msgID: UUID
+    let onChip: (String, String) -> Void
+
+    private enum Block: Identifiable {
+        case text(Int, String)
+        case item(Int, String?, String)
+        var id: Int { switch self { case .text(let i, _), .item(let i, _, _): return i } }
+    }
+
+    private var blocks: [Block] {
+        var out: [Block] = []
+        var para: [String] = []
+        var fence = false
+        func flush() { if !para.isEmpty { out.append(.text(out.count, para.joined(separator: "\n"))); para = [] } }
+        for raw in text.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("```") { fence.toggle(); para.append(raw); continue }
+            if !fence, let body = Self.bullet(line) {
+                flush()
+                let (t, r) = Self.split(body)
+                out.append(.item(out.count, t, r))
+            } else { para.append(raw) }
+        }
+        flush()
+        return out
+    }
+
+    private static func bullet(_ l: String) -> String? {
+        for p in ["- ", "* ", "• "] where l.hasPrefix(p) { return String(l.dropFirst(p.count)) }
+        return nil
+    }
+
+    private static func split(_ s: String) -> (String?, String) {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        guard let i = t.firstIndex(where: { $0 == ":" || $0 == "：" }), t.distance(from: t.startIndex, to: i) <= 28 else { return (nil, t) }
+        let title = t[t.startIndex..<i].replacingOccurrences(of: "**", with: "").trimmingCharacters(in: .whitespaces)
+        let rest = t[t.index(after: i)...].trimmingCharacters(in: .whitespaces)
+        return title.isEmpty || rest.isEmpty ? (nil, t) : (title, rest)
+    }
+
+    private func needsYou(_ s: String) -> Bool {
+        ["需要你", "等你", "确认", "批准", "审批", "needs your", "approve", "OK"].contains { s.localizedCaseInsensitiveContains($0) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(blocks) { b in
+                switch b {
+                case .text(_, let t): MarkdownView(text: t, live: live)
+                case .item(_, let title, let rest):
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("•").foregroundStyle(Theme.secondary)
+                        if let title { chip(title, rest) }
+                        Text(title == nil ? rest : "：" + rest).font(.system(size: 17)).foregroundStyle(Theme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+    }
+
+    private func chip(_ title: String, _ rest: String) -> some View {
+        let warn = needsYou(rest)
+        let tint: Color = warn ? .orange : Theme.selection
+        let opened = branches[msgID.uuidString + "#" + title] != nil
+        return Button { Haptic.select(); onChip(title, rest) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: warn ? "hand.raised.fill" : "arrow.triangle.2.circlepath").font(.system(size: 11, weight: .semibold))
+                Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                if opened { Circle().fill(tint).frame(width: 5, height: 5) }
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }.buttonStyle(.plain)
     }
 }

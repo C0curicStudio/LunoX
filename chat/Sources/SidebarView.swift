@@ -11,7 +11,7 @@ struct SidebarView: View {
     @State private var renameText = ""
 
     private var filtered: [Conversation] {
-        var all = store.conversations.filter { $0.cloud == store.cloudMode }.sorted { $0.updated > $1.updated }
+        var all = store.conversations.filter { $0.cloud == store.cloudMode && $0.parent == nil }.sorted { $0.updated > $1.updated }
         if !tagFilter.isEmpty { all = all.filter { $0.tag == tagFilter } }
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.isEmpty { return all }

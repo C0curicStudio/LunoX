@@ -308,6 +308,8 @@ elif op == "cc_run":
     args = "claude -p --output-format stream-json --verbose --permission-mode " + shlex.quote(P.get("perm", "acceptEdits"))
     if P.get("session"):
         args += " --resume " + shlex.quote(P["session"])
+        if P.get("fork"):
+            args += " --fork-session"
     sh_cmd = "cd %s && %s < %s.in > %s.out 2> %s.err; echo $? > %s.done" % (shlex.quote(cwd), args, shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid))
     proc = subprocess.Popen(["sh", "-c", sh_cmd], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     open(d + "/" + rid + ".pid", "w").write(str(proc.pid))

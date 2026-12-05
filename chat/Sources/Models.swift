@@ -249,14 +249,20 @@ struct Conversation: Codable, Identifiable, Hashable {
     var agent = ""
     /// Claude Code 的会话 id，下一轮用 --resume 接着聊
     var ccSession = ""
+    /// 分支聊天：从某条消息里的彩色标签点进去的子对话，仍归属上级对话
+    var parent: UUID?
+    var branches: [String: UUID] = [:]
+    /// 下一轮用 --fork-session，从上级的 Claude Code 会话分叉出新会话
+    var fork = false
 
     init() {}
-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary, cloud, agent, ccSession }
+    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary, cloud, agent, ccSession, parent, branches, fork }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
         updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, []); projectID = try? c.decodeIfPresent(UUID.self, forKey: .projectID); unread = c.get(.unread, false)
         seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true); cloud = c.get(.cloud, false); agent = c.get(.agent, ""); ccSession = c.get(.ccSession, "")
+        parent = try? c.decodeIfPresent(UUID.self, forKey: .parent); branches = c.get(.branches, [:]); fork = c.get(.fork, false)
     }
 }
 

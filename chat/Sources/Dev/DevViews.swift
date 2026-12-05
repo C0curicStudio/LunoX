@@ -262,3 +262,35 @@ struct TerminalView: View {
         do { _ = try await dev.run(["op": "send", "session": session, "text": t, "keys": keys]); err = nil } catch { err = error.localizedDescription }
     }
 }
+
+
+/// 云端相关的弹层：连接设置、Agent 管理、云端桌面、额度用尽选择
+struct CloudOverlays: ViewModifier {
+    @Environment(AppStore.self) private var store
+    @State private var dev = DevServer.shared
+
+    func body(content: Content) -> some View {
+        @Bindable var store = store
+        content
+            .background(Color.clear.sheet(isPresented: $store.showCloudConnect) { connect })
+            .background(Color.clear.sheet(isPresented: $store.showDev) { DevServerView(standalone: true).popup() })
+            .background(Color.clear.fullScreenCover(isPresented: $store.showDesktop) { DesktopView() })
+            .alert("Claude Code 额度用尽", isPresented: $dev.showQuota) { quotaButtons } message: { Text(dev.quotaNote ?? "选一个继续：会自动接着当前会话，Hermes 则按 PROGRESS.md 交接。") }
+    }
+
+    private var connect: some View { CloudConnectView(editing: store.providers.first { $0.cloud }).popup() }
+
+    @ViewBuilder private var quotaButtons: some View {
+        Button("切换到 API 模型") { switchTo(.ccAPI) }
+        Button("切换到 Hermes") { switchTo(.hermes) }
+        Button("稍后", role: .cancel) {}
+    }
+
+    private func switchTo(_ a: DevServer.Agent) {
+        let list = store.providers
+        Task {
+            let ok = await DevServer.shared.handleQuota(a, providers: list)
+            if !ok { store.showDev = true }
+        }
+    }
+}
