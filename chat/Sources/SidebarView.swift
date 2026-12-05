@@ -7,6 +7,7 @@ struct SidebarView: View {
     @State private var tagFilter = ""
     @State private var tagTarget: UUID?
     @State private var tagText = ""
+    @AppStorage("agent.pending") private var agentPending = 0
     @State private var renameTarget: UUID?
     @State private var renameText = ""
 
@@ -138,6 +139,7 @@ struct SidebarView: View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
             nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
+            nav("sparkles", "Lunos 智能体", agentPending > 0 ? "\(agentPending)" : nil) { close(); store.hub = .agent }
             nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)
         }

@@ -53,6 +53,55 @@ struct PlusSheet: View {
     var export: () -> Void
     var insertText: (String) -> Void
 
+    // MARK: 连接方式：API / 订阅账号 / Hermes
+
+    private var apiProviders: [Provider] { store.providers.filter { $0.enabled && !$0.isOAuth && $0.id != store.prefs.agent.providerID } }
+    private var subProviders: [Provider] { store.providers.filter { $0.enabled && $0.isOAuth } }
+    private var onHermes: Bool { store.prefs.agent.providerID != nil && store.provider?.id == store.prefs.agent.providerID }
+    private var modeName: String {
+        if onHermes { return "Hermes" }
+        if store.provider?.isOAuth == true { return "订阅账号" }
+        return "API"
+    }
+
+    private func pick(_ p: Provider) {
+        let m = p.models.contains(store.model) && store.provider?.id == p.id ? store.model : (p.shownModels.first ?? p.models.first ?? "")
+        store.select(p, m)
+        Haptic.select()
+    }
+
+    private var connectionMenu: some View {
+        Menu {
+            Section("API") {
+                ForEach(apiProviders) { p in
+                    Button { pick(p) } label: {
+                        Label(p.name.isEmpty ? "未命名" : p.name, systemImage: store.provider?.id == p.id ? "checkmark" : "key")
+                    }
+                }
+                if apiProviders.isEmpty { Text("还没有 API 服务商") }
+            }
+            Section("订阅账号") {
+                ForEach(subProviders) { p in
+                    Button { pick(p) } label: {
+                        Label(p.name.isEmpty ? "未命名" : p.name, systemImage: store.provider?.id == p.id ? "checkmark" : "person.badge.key")
+                    }
+                }
+                if subProviders.isEmpty { Text("还没有登录订阅账号（设置 › 添加服务商 › 账号登录）") }
+            }
+            Section("智能体") {
+                Button {
+                    // 切到 Hermes：登记成当前服务商，并直接打开 Lunos 聊天页
+                    Haptic.confirm()
+                    store.registerAgentProvider()
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .agent }
+                } label: {
+                    Label("Hermes（Lunos 智能体）", systemImage: onHermes ? "checkmark" : "sparkles")
+                }
+            }
+        } label: { rowLabel("arrow.left.arrow.right", "连接方式", value: modeName, chevron: true) }
+    }
+
     @State private var recent = RecentPhotos()
     @State private var chosen: [String] = []
     @State private var path: [String] = []
@@ -68,6 +117,7 @@ struct PlusSheet: View {
                         divider
                         row("doc.badge.arrow.up", "添加文件") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { files() } }
                     }
+                    card { connectionMenu }
                     card {
                         navRow("bolt", "权限", value: store.prefs.askBeforeRun ? "每次询问" : "自动") { path.append("perm") }
                     }

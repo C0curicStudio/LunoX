@@ -69,7 +69,7 @@ final class AppStore {
     var entity: EntityRef?
     var showTools = false
     /// 侧边栏里的独立功能页
-    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins, collab; var id: String { rawValue } }
+    enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins, collab, agent; var id: String { rawValue } }
     var hub: Hub?
     /// 待用户确认安装的技能链接（由模型 / 外部触发）
     var pendingImport: String?

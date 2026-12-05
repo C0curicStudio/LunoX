@@ -85,6 +85,7 @@ struct RootView: View {
             if let a = PendingAction.take() { store.handleAction(a) }
             QuotaCenter.shared.autoRefresh(store.providers)
             store.runDueTasks()
+            Task { await AgentPoller.poll(store) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .mcpTokenUpdated)) { n in
             if let sv = n.userInfo?["server"] as? MCPServer, let i = store.mcpServers.firstIndex(where: { $0.id == sv.id }) {
@@ -93,6 +94,7 @@ struct RootView: View {
         }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
             store.runDueTasks()
+            Task { await AgentPoller.poll(store) }
         }
         .overlay {
             if store.showBrowser {
@@ -110,7 +112,9 @@ struct RootView: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.88), value: store.showBrowser)
         // 几个弹层各挂在自己的空视图上，避免同一个视图上挂多个 sheet 时偶发的“点了不弹”
         .background(Color.clear.sheet(isPresented: $store.showSettings) { SettingsView().popup() })
-        .background(Color.clear.sheet(item: $store.hub) { h in HubSheet(hub: h).popup() })
+        .background(Color.clear.sheet(item: $store.hub) { h in
+            HubSheet(hub: h).presentationDetents(h == .agent ? [.large] : [.medium, .large]).presentationDragIndicator(.visible)
+        })
         .background(Color.clear.sheet(item: $store.entity) { ref in
             EntitySheet(ref: ref).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
         })
