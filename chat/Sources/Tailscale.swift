@@ -14,6 +14,7 @@ final class Tailscale {
 
     var status = Status()
     var starting = false
+    private var startedAt = Date.distantPast
     var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "ts.enabled") } }
     var authKey: String { didSet { UserDefaults.standard.set(authKey, forKey: "ts.authKey") } }
     var hostname: String { didSet { UserDefaults.standard.set(hostname, forKey: "ts.host") } }
@@ -41,11 +42,28 @@ final class Tailscale {
     var running: Bool { status.state == "running" }
 
     /// 登录后常驻：打开 App / 回到前台时自动拉起
-    func resume() { if enabled { start() } }
+    /// 已连接时让 tailscale 重新探测网络（从后台回来、换 Wi-Fi 后常常需要，否则看起来连着其实不通）。
+    func resume() {
+        guard enabled else { return }
+        if running { Task.detached { LunoTSKick() }; poll(); return }
+        start()
+    }
+
+    /// 一次完整的重连：先停（最多等 5 秒），再起。整个过程串行在后台，不会和“断开”互相卡住。
+    func reconnect() {
+        poller?.cancel(); poller = nil
+        Tailscale.socksPort = 0; status = Status(state: "starting"); starting = false
+        Task.detached {
+            LunoTSStop()
+            await MainActor.run { Tailscale.shared.start() }
+        }
+    }
 
     func start() {
         enabled = true
-        guard !starting else { return }
+        // 正在启动就不重复；但超过 30 秒还没返回，视为卡住，允许再发起一次
+        guard !starting || Date().timeIntervalSince(startedAt) > 30 else { return }
+        startedAt = Date()
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("tailscale").path
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let host = hostname.isEmpty ? "lunox" : hostname, key = authKey.trimmingCharacters(in: .whitespaces)
@@ -145,7 +163,7 @@ struct TailscaleView: View {
 
             Section {
                 if ts.enabled {
-                    Button("重新连接") { Tailscale.shared.stop(); Tailscale.shared.start() }
+                    Button("重新连接") { Tailscale.shared.reconnect() }
                     Button("断开") { ts.stop() }
                 } else {
                     Button("连接") { ts.start() }

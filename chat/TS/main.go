@@ -23,11 +23,13 @@ import (
 )
 
 var (
-	mu     sync.Mutex
-	srv    *tsnet.Server
-	ln     net.Listener
-	lport  int
-	lastEr string
+	mu       sync.Mutex
+	srv      *tsnet.Server
+	ln       net.Listener
+	lport    int
+	lastEr   string
+	starting bool // 正在启动（Start 还没返回）
+	gen      int  // 每次 Stop 加一，用来丢弃过期的启动结果
 )
 
 type status struct {
@@ -44,27 +46,55 @@ func cstr(s string) *C.char { return C.CString(s) }
 //export LunoTSStart
 func LunoTSStart(stateDir, hostname, authKey *C.char) *C.char {
 	mu.Lock()
-	defer mu.Unlock()
-	if srv != nil {
+	if srv != nil || starting {
+		mu.Unlock()
 		return cstr("")
 	}
+	starting, lastEr = true, ""
+	g := gen
+	mu.Unlock()
+
 	s := &tsnet.Server{
 		Dir:      C.GoString(stateDir),
 		Hostname: C.GoString(hostname),
 		AuthKey:  C.GoString(authKey),
 		Logf:     func(string, ...any) {},
 	}
-	if err := s.Start(); err != nil {
-		lastEr = err.Error()
-		return cstr(lastEr)
+	fail := func(msg string) *C.char {
+		mu.Lock()
+		if g == gen {
+			starting, lastEr = false, msg
+		}
+		mu.Unlock()
+		return cstr(msg)
+	}
+	// Start 有时会卡住（刚从后台回来、网络没恢复），不能一直占着锁等它，给 25 秒上限。
+	done := make(chan error, 1)
+	go func() { done <- s.Start() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			s.Close()
+			return fail(err.Error())
+		}
+	case <-time.After(25 * time.Second):
+		go func() { <-done; s.Close() }() // 它哪天返回了就关掉，避免残留
+		return fail("启动超时（25 秒），请点“重新连接”")
 	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		s.Close()
-		lastEr = err.Error()
-		return cstr(lastEr)
+		return fail(err.Error())
 	}
-	srv, ln, lport, lastEr = s, l, l.Addr().(*net.TCPAddr).Port, ""
+	mu.Lock()
+	if g != gen { // 启动期间用户已经点了断开
+		mu.Unlock()
+		l.Close()
+		go s.Close()
+		return cstr("")
+	}
+	srv, ln, lport, lastEr, starting = s, l, l.Addr().(*net.TCPAddr).Port, "", false
+	mu.Unlock()
 	go serve(s, l)
 	return cstr("")
 }
@@ -72,9 +102,12 @@ func LunoTSStart(stateDir, hostname, authKey *C.char) *C.char {
 //export LunoTSStatus
 func LunoTSStatus() *C.char {
 	mu.Lock()
-	s, p, e := srv, lport, lastEr
+	s, p, e, starting_ := srv, lport, lastEr, starting
 	mu.Unlock()
 	st := status{State: "off", Port: p, Error: e}
+	if starting_ {
+		st.State = "starting"
+	}
 	if e != "" {
 		st.State = "error"
 	}
@@ -107,14 +140,47 @@ func LunoTSStatus() *C.char {
 //export LunoTSStop
 func LunoTSStop() {
 	mu.Lock()
-	defer mu.Unlock()
-	if ln != nil {
-		ln.Close()
+	gen++
+	s, l := srv, ln
+	srv, ln, lport, starting = nil, nil, 0, false
+	mu.Unlock()
+	closeNode(s, l)
+}
+
+// 关闭节点：最多等 5 秒，Close 卡住也不拖住调用方（避免“断开 / 重新连接”按钮一起卡死）。
+func closeNode(s *tsnet.Server, l net.Listener) {
+	if l != nil {
+		l.Close()
 	}
-	if srv != nil {
-		srv.Close()
+	if s == nil {
+		return
 	}
-	srv, ln, lport = nil, nil, 0
+	done := make(chan struct{})
+	go func() { s.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+	}
+}
+
+// LunoTSKick：回到前台后让 tailscale 重新探测网络（换了 Wi-Fi / 从后台恢复后常常需要）。
+//
+//export LunoTSKick
+func LunoTSKick() {
+	mu.Lock()
+	s := srv
+	mu.Unlock()
+	if s == nil {
+		return
+	}
+	lc, err := s.LocalClient()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	lc.DebugAction(ctx, "rebind")
+	lc.DebugAction(ctx, "restun")
 }
 
 //export LunoTSLogout

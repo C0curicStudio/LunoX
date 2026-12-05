@@ -123,6 +123,38 @@ enum HubKeychain {
     }
 }
 
+// MARK: 网络：指向 tailnet 的地址自动走内置 Tailscale 的本机 SOCKS5（和模型请求一致）
+
+@MainActor
+enum HubNet {
+    private static var cache: [Int: URLSession] = [:]
+
+    static func session(for baseURL: String) -> URLSession {
+        guard Tailscale.socksPort > 0, let h = URL(string: baseURL)?.host, Tailscale.routes(host: h) else { return .shared }
+        let port = Tailscale.socksPort
+        if let s = cache[port] { return s }
+        let c = URLSessionConfiguration.default
+        c.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port]
+        let s = URLSession(configuration: c)
+        cache[port] = s
+        return s
+    }
+
+    /// 网络错误 → 一句中文 + 原始错误（详情）。区分“网络没通”和“服务异常”。
+    static func friendly(_ e: Error) -> HubError {
+        if let u = e as? URLError {
+            switch u.code {
+            case .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .timedOut, .networkConnectionLost, .dnsLookupFailed, .secureConnectionFailed:
+                let hint = Tailscale.shared.running ? "内置 Tailscale 已连接，但服务器没响应，可能是 agent-hub 没在运行或网络不稳。"
+                    : "Tailscale 没连上：到“设置 → Tailscale”点“重新连接”，或打开系统的 Tailscale。"
+                return HubError("连不上服务器。" + hint + "\n详情：" + u.localizedDescription)
+            default: break
+            }
+        }
+        return HubError(e.localizedDescription)
+    }
+}
+
 // MARK: 本地配置（只含地址、白名单这类非敏感项）
 
 struct HubConfig: Codable, Equatable {
@@ -271,8 +303,8 @@ final class HubModel {
         }
         let data: Data
         let resp: URLResponse
-        do { let r = try await URLSession.shared.data(for: req); data = r.0; resp = r.1 }
-        catch { throw HubError(error.localizedDescription) }
+        do { let r = try await HubNet.session(for: base).data(for: req); data = r.0; resp = r.1 }
+        catch { throw HubNet.friendly(error) }
         guard let http = resp as? HTTPURLResponse else { throw HubError("响应无效") }
         let text = String(data: data, encoding: .utf8) ?? ""
         guard (200..<300).contains(http.statusCode) else {

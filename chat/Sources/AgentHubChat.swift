@@ -168,8 +168,8 @@ extension HubModel {
 
         let bytes: URLSession.AsyncBytes
         let resp: URLResponse
-        do { let r = try await URLSession.shared.bytes(for: req); bytes = r.0; resp = r.1 }
-        catch { throw HubError(error.localizedDescription) }
+        do { let r = try await HubNet.session(for: base).bytes(for: req); bytes = r.0; resp = r.1 }
+        catch { throw HubNet.friendly(error) }
         guard let http = resp as? HTTPURLResponse else { throw HubError("响应无效") }
         guard (200..<300).contains(http.statusCode) else {
             var text = ""

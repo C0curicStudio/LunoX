@@ -105,7 +105,7 @@ final class HubBridge {
         state = .connecting
         var req = URLRequest(url: try wsURL())
         if !model.token.isEmpty { req.setValue("Bearer " + model.token, forHTTPHeaderField: "Authorization") }
-        let t = URLSession.shared.webSocketTask(with: req)
+        let t = HubNet.session(for: model.baseText).webSocketTask(with: req)
         socket = t
         t.resume()
         let hello: JObj = ["type": "hello", "client": "LunoX", "tools": Self.tools]
