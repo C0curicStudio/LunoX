@@ -271,7 +271,8 @@ struct CloudChatView: View {
         let mine = m.role == .user
         let live = store.isStreaming && m.id == conv?.messages.last?.id
         let links: [URL] = mine ? [] : MapLinks.find(m.text)
-        let all: [String] = mine ? (m.text.isEmpty ? [] : [m.text]) : Self.paragraphs(MapLinks.strip(m.text))
+        let handoffs: [HandoffTask] = mine ? [] : LocalHandoff.find(m.text)
+        let all: [String] = mine ? (m.text.isEmpty ? [] : [m.text]) : Self.paragraphs(LocalHandoff.strip(MapLinks.strip(m.text)))
         // 流式时：出现空行（\n\n）才算前一段写完，写完的段落按 0.4–0.9 秒的间隔一个个冒出来
         let completed = (live && !m.text.hasSuffix("\n\n") && !all.isEmpty) ? all.count - 1 : all.count
         let paced = !mine && store.paceIDs.contains(m.id)
@@ -295,6 +296,7 @@ struct CloudChatView: View {
                 }
                 if waiting { typing(m) }
                 else if !links.isEmpty { ForEach(links.prefix(2), id: \.absoluteString) { link in MapCard(url: link) { fact in store.noteMapFact(fact) } } }
+                if !waiting, !handoffs.isEmpty { ForEach(handoffs, id: \.key) { h in HandoffCard(task: h) } }
                 if !waiting, !mine, let k = StudyKind.match(m.text + " " + m.speaker) { StudyLinkCard(kind: k) { study = $0 }.padding(.top, 2) }
             }
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)

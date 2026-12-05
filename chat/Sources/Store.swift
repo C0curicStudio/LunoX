@@ -57,6 +57,8 @@ final class AppStore {
     var paceIDs = Set<UUID>()
     /// Lunos 里地图卡片刚算出的路线，下一轮告诉助手（只在内存里）
     var mapFacts: [UUID: [String]] = [:]
+    /// 本地对话 id → 交办它的 Lunos 对话 id
+    var handoffs: [UUID: UUID] = [:]
     func noteMapFact(_ t: String) {
         guard let id = currentID, current?.lunos == true, !t.isEmpty else { return }
         var a = mapFacts[id] ?? []
@@ -855,6 +857,7 @@ final class AppStore {
             return
         }
         queued[id] = nil
+        reportHandoff(id)
         if streamingIDs.isEmpty, !showBrowser { browserStore?.suspendAll() }  // 只释放后台标签，当前页保留
     }
 
@@ -880,6 +883,7 @@ final class AppStore {
         }
         if current?.lunos == true {
             s += "\n\n[地图]（仅 Lunos）需要导航、路线或找地点时，直接在回复里放苹果地图链接：https://maps.apple.com/?saddr=起点&daddr=终点&dirflg=w（w 步行、d 驾车、r 公交；不写 saddr 就是用户当前位置；地点可以写名字，也可以写 纬度,经度）。App 会用系统地图自动算出时间和距离、画出路线卡片，不要自己估算路程。"
+            s += "\n\n[本地助手]（仅 Lunos）有些事只有用户的手机能做：日历、提醒、定位、剪贴板、文件、健康数据，以及用户在手机里配置的自定义连接器（MCP）。遇到这类事，在回复末尾放一个代码块：\n```local\n{\"title\":\"简短标题\",\"task\":\"给本地助手的完整指令\"}\n```\nApp 会显示按钮，用户点“开始”后由手机上的本地助手执行，并把结果发回这里。代码块只用于这个，task 要写清楚、自包含。" + (mcpServers.contains { $0.enabled } ? "手机上已启用的连接器：" + mcpServers.filter { $0.enabled }.map { $0.name }.joined(separator: "、") + "。" : "")
             if let id = currentID, let f = mapFacts[id], !f.isEmpty {
                 s += "\n[App 刚用系统地图算出的路线，可以直接引用]\n" + f.map { "- " + $0 }.joined(separator: "\n")
             }
