@@ -63,11 +63,12 @@ extension HubClient {
         for k in ["children", "items", "entries", "files", "tree", "nodes", "root", "library"] {
             if let v = d[k] { kids = v; break }
         }
-        if let name = J.pick(d, ["name", "title"]) {
-            var path = J.pick(d, ["path", "rel", "relpath"]) ?? (prefix.isEmpty ? name : prefix + "/" + name)
+        let rawPath = J.pick(d, ["path", "rel", "relpath"])
+        if let name = J.pick(d, ["name", "title"]) ?? rawPath.map({ ($0 as NSString).lastPathComponent }) {
+            var path = rawPath ?? (prefix.isEmpty ? name : prefix + "/" + name)
             while path.hasPrefix("/") { path.removeFirst() }
             let t = (J.pick(d, ["type", "kind"]) ?? "").lowercased()
-            let isDir = kids != nil || ["dir", "directory", "folder"].contains(t)
+            let isDir = (d["dir"] as? Bool) ?? (kids != nil || ["dir", "directory", "folder"].contains(t))
             let md = J.date(d["mtime"] ?? d["modified"] ?? d["updated_at"] ?? d["updatedAt"])
             let size = (d["size"] as? NSNumber)?.intValue
             out.append(LibEntry(path: path, name: name, isDir: isDir, mtime: md, size: size))
@@ -322,6 +323,7 @@ struct TodoItem: Identifiable {
     var content: String
     var due: String
     var date: Date?
+    var plain = false      // 解析不了的行，原样显示
 
     var urgent: Bool {
         guard !done, let d = date else { return false }
@@ -346,7 +348,12 @@ enum TodoParse {
             let done: Bool
             if t.hasPrefix("[ ]") { done = false }
             else if t.hasPrefix("[x]") || t.hasPrefix("[X]") { done = true }
-            else { continue }
+            else {
+                if !t.isEmpty, !t.hasPrefix("#") {
+                    out.append(TodoItem(id: i, raw: raw, done: false, subject: "", content: t, due: "", date: nil, plain: true))
+                }
+                continue
+            }
             let rest = String(t.dropFirst(3)).trimmingCharacters(in: .whitespaces)
             let parts = rest.replacingOccurrences(of: "|", with: "｜").components(separatedBy: "｜").map { $0.trimmingCharacters(in: .whitespaces) }
             var subject = "", content = "", due = ""
@@ -403,7 +410,7 @@ struct TodoTab: View {
 
     private var items: [TodoItem] { TodoParse.parse(text) }
     private var open: [TodoItem] {
-        items.filter { !$0.done }.sorted { a, b in
+        items.filter { !$0.done && !$0.plain }.sorted { a, b in
             switch (a.date, b.date) {
             case let (x?, y?): return x < y
             case (_?, nil): return true
@@ -413,16 +420,22 @@ struct TodoTab: View {
         }
     }
     private var done: [TodoItem] { items.filter { $0.done } }
+    private var plain: [TodoItem] { items.filter { $0.plain } }
 
     var body: some View {
         Group {
             if loading && text.isEmpty { ProgressView() }
-            else if missing { EmptyNote(text: "还没有 \(Self.path)。让助手帮你记作业，就会出现在这里。", error: error) }
+            else if missing { EmptyNote(text: "还没有待办。每天晚上的作业总结跑完后会出现在这里。", error: error) }
             else {
                 List {
                     if let e = error { Text(e).font(.footnote).foregroundStyle(.red).listRowBackground(Color.clear) }
                     if open.isEmpty { Text("没有待办 🎉").foregroundStyle(Theme.secondary).listRowBackground(Color.clear) }
                     ForEach(open) { row($0) }
+                    if !plain.isEmpty {
+                        Section("其他") {
+                            ForEach(plain) { Text($0.content).font(.system(size: 15)).foregroundStyle(Theme.secondary).listRowBackground(Color.clear) }
+                        }
+                    }
                     if !done.isEmpty {
                         Section("已完成") { ForEach(done) { row($0) } }
                     }
@@ -519,7 +532,7 @@ struct MistakeTab: View {
     var body: some View {
         Group {
             if !loaded || (busy && texts.isEmpty && weak.isEmpty) { ProgressView() }
-            else if texts.isEmpty && weak.isEmpty { EmptyNote(text: "还没有错题记录。", error: error) }
+            else if texts.isEmpty && weak.isEmpty { EmptyNote(text: "还没有错题。", error: error) }
             else {
                 List {
                     if !weak.isEmpty {
@@ -640,7 +653,7 @@ struct FilesTab: View {
                     if let e = error { Text(e).font(.footnote).foregroundStyle(.red).listRowBackground(Color.clear) }
                     if files.isEmpty { Text("文件夹是空的。").foregroundStyle(Theme.secondary).listRowBackground(Color.clear) }
                     ForEach(files) { f in
-                        Button { open = f } label: {
+                        Button { if Self.readable(f) { open = f } } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: icon(f)).font(.system(size: 20)).foregroundStyle(Theme.accent).frame(width: 28)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -658,6 +671,10 @@ struct FilesTab: View {
         .sheet(item: $open) { f in FileViewer(entry: f).presentationDetents([.large]) }
     }
 
+    private static func readable(_ f: LibEntry) -> Bool {
+        ["md", "txt"].contains((f.name as NSString).pathExtension.lowercased())
+    }
+
     private func icon(_ f: LibEntry) -> String {
         let e = (f.name as NSString).pathExtension.lowercased()
         if ["png", "jpg", "jpeg", "heic", "gif"].contains(e) { return "photo" }
@@ -668,10 +685,7 @@ struct FilesTab: View {
     private func sub(_ f: LibEntry) -> String {
         var parts: [String] = []
         if let s = f.size { parts.append(ByteCountFormatter.string(fromByteCount: Int64(s), countStyle: .file)) }
-        if let m = f.mtime {
-            let left = Int(m.addingTimeInterval(60 * 86400).timeIntervalSinceNow / 86400)
-            parts.append(left <= 0 ? "即将清理" : "\(left) 天后清理")
-        }
+        parts.append("60 天后自动清理")
         return parts.joined(separator: " · ")
     }
 }
