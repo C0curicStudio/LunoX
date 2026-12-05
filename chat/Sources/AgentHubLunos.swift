@@ -9,6 +9,7 @@ extension HubModel {
     func loadDrafts() async { await load("drafts", HubPath.drafts, keys: ["drafts", "items", "data"], query: ["status": "pending"]) }
 
     func loadHermesStatus() async {
+        await probeLAN()
         if let v = try? await request("GET", HubPath.hermesStatus, timeout: 8).value as? JObj { hermesStatus = v }
     }
 
@@ -89,6 +90,8 @@ struct HubChatView: View {
     @Environment(\.dismiss) private var dismiss
     /// true = 从侧边栏直接打开（没有上一级）
     var root = false
+    /// 打开侧边栏（Lunos 是主页面，不是弹窗）
+    var openSidebar: () -> Void = {}
     @State private var tab = 0
     @State private var showDesktop = false
     @State private var input = ""
@@ -101,16 +104,20 @@ struct HubChatView: View {
 
     private var chat: HubChat { hub.chat }
     private var drafts: [JObj] { hub.lists["drafts"] ?? [] }
+    private var usingAPI: Bool { chat.apiProvider() != nil }
     private var modelOff: Bool { hub.hermesStatus.b("modelConnected", "model_connected") == false }
 
     var body: some View {
+        NavigationStack { page }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             topBar
             Group {
                 switch tab {
                 case 1: ScheduleHub()
-                case 2: AgentHubHub(embedded: true)
-                case 3: makePage
+                case 2: makePage
                 default: chatPage
                 }
             }
@@ -143,19 +150,16 @@ struct HubChatView: View {
                 VStack(spacing: 4) {
                     AgentBadge(size: 64, active: chat.busy || (hub.hermesStatus.i("inboxUnread", "inbox_unread") ?? 0) > 0)
                         .saturation(modelOff ? 0 : 1).opacity(modelOff ? 0.45 : 1)
-                    Text(hub.healthOK == false ? "后端离线" : (modelOff ? "还没连接模型" : "Lunos"))
-                        .font(.system(size: 12)).foregroundStyle(hub.healthOK == false ? Color.red : Theme.secondary)
+                    if usingAPI { Text("API 直连").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
+                    else if hub.healthOK == false { Text("后端离线").font(.system(size: 11)).foregroundStyle(Color.red) }
+                    else if modelOff { Text("还没连接模型").font(.system(size: 11)).foregroundStyle(Theme.secondary) }
                 }
             } else {
-                Text(tab == 1 ? "任务" : (tab == 3 ? "创作" : "更多")).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(tab == 1 ? "任务" : "创作").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
                     .frame(height: 64)
             }
             HStack {
-                Menu {
-                    Button { chat.newChat(); tab = 0; Haptic.select() } label: { Label("新对话", systemImage: "square.and.pencil") }
-                    if !root { Button { dismiss() } label: { Label("返回", systemImage: "chevron.backward") } }
-                    Button { store.hub = nil } label: { Label("关闭", systemImage: "xmark") }
-                } label: {
+                Button { Haptic.tap(); focused = false; openSidebar() } label: {
                     Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .regular))
                         .foregroundStyle(Theme.text)
                         .frame(width: 44, height: 44)
@@ -181,14 +185,13 @@ struct HubChatView: View {
         HStack(spacing: 4) {
             tabItem(0, "bubble.left.and.bubble.right", "对话", badge: drafts.count)
             tabItem(1, "checklist", "任务", badge: 0)
-            tabItem(3, "wand.and.stars", "创作", badge: 0)
-            tabItem(2, "square.grid.2x2", "更多", badge: 0)
+            tabItem(2, "wand.and.stars", "创作", badge: 0)
         }
         .padding(4)
         .background(Theme.surface, in: Capsule())
         .overlay(Capsule().stroke(Theme.hairline, lineWidth: 0.5))
         .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
-        .padding(.horizontal, 24).padding(.bottom, 6).padding(.top, 4)
+        .padding(.horizontal, 36).padding(.bottom, 6).padding(.top, 4)
         .background(Theme.bg.opacity(0.01))
     }
 
@@ -247,11 +250,11 @@ struct HubChatView: View {
 
     private var chatPage: some View {
         VStack(spacing: 0) {
-            if modelOff {
-                Button { withAnimation(.snappy) { tab = 2 } } label: {
+            if modelOff && !usingAPI {
+                Button { openSidebar() } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.circle").font(.system(size: 15))
-                        Text("助手还没有模型，先到“更多 › 一键切换 / 备用 API”添加").font(.system(size: 13)).multilineTextAlignment(.leading)
+                        Text("助手还没有模型：侧边栏 › Agent 中枢 › 备用 API 添加，或在设置里让 Lunos 走云端 API").font(.system(size: 13)).multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
                     }
                     .foregroundStyle(Theme.text).padding(.horizontal, 14).padding(.vertical, 10)

@@ -139,10 +139,10 @@ struct SidebarView: View {
 
     /// 顶部通栏切换：本地（App 里的对话）/ 云端（Agent 中枢，遥控服务器上的 Claude Code / Hermes）。
     private var modeSwitch: some View {
-        let cloud = hub.cfg.cloud
+        let cloud = store.cloudMode
         return HStack(spacing: 4) {
-            modeSeg("iphone", "本地", on: !cloud) { Haptic.select(); withAnimation(.snappy) { hub.update { $0.cloud = false } } }
-            modeSeg("cloud", "云端", on: cloud) { Haptic.select(); withAnimation(.snappy) { hub.update { $0.cloud = true } } }
+            modeSeg("iphone", "本地", on: !cloud) { Haptic.select(); withAnimation(.snappy) { store.setCloudMode(false); store.showLunos = false; hub.update { $0.cloud = false } } }
+            modeSeg("cloud", "云端", on: cloud) { Haptic.select(); withAnimation(.snappy) { store.setCloudMode(true); hub.update { $0.cloud = true } } }
         }
         .padding(4)
         .background(Theme.userBubble.opacity(0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -166,12 +166,12 @@ struct SidebarView: View {
     private var navRows: some View {
         let n = store.prefs.scheduled.filter { $0.active }.count
         return VStack(alignment: .leading, spacing: 0) {
-            if hub.cfg.cloud {
-                navRow(AnyView(AgentMark(size: 30, active: hub.chat.busy)), "Lunos", nil) { close(); store.hub = .lunos }
+            if store.cloudMode {
+                navRow(AnyView(AgentMark(size: 30, active: hub.chat.busy)), "Lunos", nil) { close(); store.showLunos = true }
                 nav("server.rack", "Agent 中枢", nil) { close(); store.hub = .agentHub }
             }
             nav("clock.badge.checkmark", "定时任务", n > 0 ? "\(n)" : nil) { close(); store.hub = .schedule }
-            if !hub.cfg.cloud {
+            if !store.cloudMode {
                 nav("folder", "项目", store.prefs.projects.isEmpty ? nil : "\(store.prefs.projects.count)") { close(); store.hub = .projects }
             }
             Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, 14).padding(.top, 8)

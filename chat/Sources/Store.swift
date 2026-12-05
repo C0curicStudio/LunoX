@@ -241,7 +241,11 @@ final class AppStore {
     // MARK: 选择
 
     /// 本地 / 云端：两边的对话记录分开，设置（服务商、助手、工具等）共用
-    var cloudMode = UserDefaults.standard.bool(forKey: "cloudMode")
+    var cloudMode = (UserDefaults.standard.object(forKey: "cloudMode") as? Bool) ?? true
+    /// 云端模式下主页面是 Lunos（独立整页），不是普通对话；打开 / 新建对话时回到对话页
+    var showLunos = (UserDefaults.standard.object(forKey: "showLunos") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(showLunos, forKey: "showLunos") }
+    }
 
     func setCloudMode(_ on: Bool) {
         guard on != cloudMode else { return }
@@ -325,11 +329,13 @@ final class AppStore {
     }
 
     func newChat() {
+        showLunos = false
         newProjectID = nil
         currentID = nil; errorText = nil; save()
     }
 
     func open(_ id: UUID) {
+        showLunos = false
         if let c = conversations.first(where: { $0.id == id }), c.cloud != cloudMode { setCloudMode(c.cloud) }
         mutate(id) { $0.unread = false }
         currentID = id; errorText = nil; save()

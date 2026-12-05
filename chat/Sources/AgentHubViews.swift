@@ -42,19 +42,6 @@ struct AgentHubHub: View {
 
     var body: some View {
         List {
-            if !embedded {
-                Section {
-                    NavigationLink { HubChatView() } label: {
-                        HStack(spacing: 12) {
-                            AgentBadge(size: 44)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("和 Lunos 对话").font(.system(size: 17, weight: .medium))
-                                Text("云端 Hermes，有记忆、能跑长任务").font(.system(size: 13)).foregroundStyle(Theme.secondary)
-                            }
-                        }
-                    }
-                }
-            }
             let hs = hermesRows
             if !hs.isEmpty {
                 Section("Hermes 状态") {
@@ -858,6 +845,7 @@ struct HubBridgeView: View {
 
 struct HubSettingsView: View {
     @Environment(HubModel.self) private var hub
+    @Environment(AppStore.self) private var store
     @State private var url = ""
     @State private var token = ""
     @State private var days = 30
@@ -885,6 +873,27 @@ struct HubSettingsView: View {
                 }
                 if let testResult { Text(testResult).font(.system(size: 13)).foregroundStyle(Theme.secondary).textSelection(.enabled) }
                 Text("只有加入同一个 Tailscale 网络的设备能访问。不要填公网地址。令牌存在系统钥匙串里。").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+            }
+            Section {
+                TextField("局域网地址（可选，如 http://192.168.1.10:8000）", text: Binding(
+                    get: { hub.cfg.lanURL }, set: { v in hub.update { $0.lanURL = v } }))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                if !hub.cfg.lanURL.isEmpty {
+                    HStack { Text("局域网"); Spacer(); Dot(ok: hub.lanUp); Text(hub.lanUp ? "已连上，不走 Tailscale" : "没连上，用 Tailscale").foregroundStyle(Theme.secondary) }
+                }
+                Picker("Lunos 对话走", selection: Binding(get: { hub.cfg.chatVia }, set: { v in hub.update { $0.chatVia = v } })) {
+                    Text("自动").tag("auto"); Text("后端").tag("hub"); Text("API").tag("api")
+                }
+                if hub.cfg.chatVia != "hub" {
+                    Picker("API 服务商", selection: Binding(get: { hub.cfg.apiProviderID }, set: { v in hub.update { $0.apiProviderID = v } })) {
+                        Text("自动选（先云端 Agent）").tag("")
+                        ForEach(store.providers.filter { $0.enabled && !$0.models.isEmpty }) { p in
+                            Text((p.cloud ? "云端 · " : "") + (p.name.isEmpty ? "未命名" : p.name)).tag(p.id.uuidString)
+                        }
+                    }
+                }
+            } header: { Text("局域网与 API") } footer: {
+                Text("同一个后端在局域网里连得上就直接用局域网，不需要 Tailscale。对话通道：自动 = 后端连不上时改走 API；API 用的是设置 › 服务商 里的连接，局域网里的 Hermes 在“云端 Agent”里选 Responses API 即可，本地和云端共用。")
             }
             Section {
                 Toggle("新消息 / 待确认通知", isOn: Binding(get: { notify }, set: { on in

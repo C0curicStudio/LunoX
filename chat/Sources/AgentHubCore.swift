@@ -178,6 +178,11 @@ struct HubConfig: Codable, Equatable {
     var lastAgent = "hermes"
     /// 侧边栏“本地 / 云端”，默认云端
     var cloud = true
+    /// 局域网直连地址（可选）：同一个后端在局域网里能连上时优先用它，不走 Tailscale
+    var lanURL = ""
+    /// Lunos 对话通道：auto（后端连不上时改走 API）/ hub（只走后端）/ api（只走 API 服务商，如局域网里的 Responses API）
+    var chatVia = "auto"
+    var apiProviderID = ""
 
     init() {}
     init(from d: Decoder) throws {
@@ -188,6 +193,9 @@ struct HubConfig: Codable, Equatable {
         recentProjects = try c.decodeIfPresent([String].self, forKey: .recentProjects) ?? []
         lastAgent = try c.decodeIfPresent(String.self, forKey: .lastAgent) ?? "hermes"
         cloud = try c.decodeIfPresent(Bool.self, forKey: .cloud) ?? true
+        lanURL = try c.decodeIfPresent(String.self, forKey: .lanURL) ?? ""
+        chatVia = try c.decodeIfPresent(String.self, forKey: .chatVia) ?? "auto"
+        apiProviderID = try c.decodeIfPresent(String.self, forKey: .apiProviderID) ?? ""
     }
 }
 
@@ -304,10 +312,22 @@ final class HubModel {
 
     // MARK: 请求
 
+    /// 局域网地址能连上时用局域网（不走 Tailscale），否则用 Tailscale 地址
     var baseText: String {
-        var s = cfg.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lan = cfg.lanURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = (lanUp && !lan.isEmpty ? lan : cfg.baseURL).trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }
         return s
+    }
+
+    var lanUp = false
+
+    func probeLAN() async {
+        let l = cfg.lanURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !l.isEmpty, let u = URL(string: (l.hasSuffix("/") ? String(l.dropLast()) : l) + HubPath.health) else { if lanUp { lanUp = false }; return }
+        var r = URLRequest(url: u); r.timeoutInterval = 1.5
+        let ok = ((try? await URLSession.shared.data(for: r))?.1 as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+        if ok != lanUp { lanUp = ok }
     }
 
     func request(_ method: String, _ path: String, query: [String: String] = [:], body: Any? = nil, timeout: TimeInterval = 20) async throws -> (value: Any, resp: HTTPURLResponse) {
@@ -356,6 +376,7 @@ final class HubModel {
     func refreshStatus() async {
         loading = true
         defer { loading = false }
+        await probeLAN()
         async let h = probe(HubPath.health)
         async let a = probe(HubPath.active)
         async let s = probe(HubPath.sessions)

@@ -166,14 +166,39 @@ final class HubChat {
         task = Task { [weak self] in
             var failed: String?
             do {
-                try await model.chatStream(message: text, session: sid,
-                                           onDelta: { piece in self?.append(reply.id, piece) },
-                                           onSession: { id in self?.session = id })
+                if let p = self?.apiProvider() { try await self?.streamAPI(p, reply.id) }
+                else {
+                    try await model.chatStream(message: text, session: sid,
+                                               onDelta: { piece in self?.append(reply.id, piece) },
+                                               onSession: { id in self?.session = id })
+                }
             }
             catch {
                 if !Task.isCancelled { failed = error.localizedDescription }
             }
             self?.finish(reply.id, error: failed)
+        }
+    }
+
+    /// 走 API 服务商（和本地对话同一套：局域网里的 Hermes Responses API、自己的模型都行）。
+    /// auto：后端连不上才用；api：一直用；hub：不用。
+    func apiProvider() -> Provider? {
+        guard let model, let store = model.store else { return nil }
+        let via = model.cfg.chatVia
+        if via == "hub" { return nil }
+        if via == "auto" && model.healthOK != false { return nil }
+        let ps = store.providers.filter { $0.enabled && !$0.models.isEmpty }
+        if let id = UUID(uuidString: model.cfg.apiProviderID), let p = ps.first(where: { $0.id == id }) { return p }
+        return ps.first(where: { $0.cloud }) ?? ps.first
+    }
+
+    private func streamAPI(_ p: Provider, _ replyID: UUID) async throws {
+        let hist = messages.filter { !$0.error && !$0.text.isEmpty && $0.id != replyID }.suffix(30)
+        let msgs = hist.map { ChatMessage(role: $0.role == "user" ? .user : .assistant, text: $0.text) }
+        let m = p.models.first(where: { !p.hidden.contains($0) }) ?? p.models[0]
+        let sys = "你是 Lunos，用户的个人助手。用简洁的中文回答，先说结论。"
+        for try await ev in ChatAPI.stream(provider: p, model: m, system: sys, messages: msgs, usage: UsageTag(kind: "Lunos")) {
+            if case .text(let t) = ev { append(replyID, t) }
         }
     }
 

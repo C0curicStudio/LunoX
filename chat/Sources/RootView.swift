@@ -21,7 +21,10 @@ struct RootView: View {
                 .frame(width: width)
                 .offset(x: -(1 - progress) * 70)
                 .opacity(0.3 + 0.7 * progress)
-            ChatView(openSidebar: { setOpen(true) })
+            Group {
+                if store.cloudMode && store.showLunos { HubChatView(root: true, openSidebar: { setOpen(true) }) }
+                else { ChatView(openSidebar: { setOpen(true) }) }
+            }
                 .background(Theme.bg)
                 .mask { RoundedRectangle(cornerRadius: 30 * progress, style: .continuous).ignoresSafeArea() }
                 .shadow(color: .black.opacity(0.18 * progress), radius: 24)

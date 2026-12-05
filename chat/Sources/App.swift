@@ -41,7 +41,7 @@ struct LunoChatApp: App {
                 .environment(browser)
                 .environment(hub)
                 .onAppear { store.browserStore = browser; store.hubModel = hub; hub.attach(store: store, browser: browser); HubNotifier.shared.start(hub) }
-                .onReceive(NotificationCenter.default.publisher(for: .lunoOpenLunos)) { _ in store.hub = .lunos }
+                .onReceive(NotificationCenter.default.publisher(for: .lunoOpenLunos)) { _ in store.setCloudMode(true); store.showLunos = true }
                 .onChange(of: phase) { _, p in
                     if p == .active { hub.bridge.kick() }
                     if p == .background { HubNotifier.shared.scheduleRefresh() }
