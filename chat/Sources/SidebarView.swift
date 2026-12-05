@@ -21,12 +21,28 @@ struct SidebarView: View {
         }
     }
 
-    private var groups: [(String, [Conversation])] {
+    private enum SideItem: Identifiable {
+        case conv(Conversation), lunos(LunosChat)
+        var id: UUID { switch self { case .conv(let c): return c.id; case .lunos(let l): return l.id } }
+        var updated: Date { switch self { case .conv(let c): return c.updated; case .lunos(let l): return l.updated } }
+    }
+
+    /// 云端侧边栏：Lunos 对话和云端 Agent 对话放在一起，只是图标不同
+    private var lunosFiltered: [LunosChat] {
+        guard store.cloudMode, tagFilter.isEmpty else { return [] }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return hub.chat.chats.filter { c in
+            q.isEmpty || c.title.localizedCaseInsensitiveContains(q) || c.messages.contains { $0.text.localizedCaseInsensitiveContains(q) }
+        }
+    }
+
+    private var groups: [(String, [SideItem])] {
         let items = filtered
-        var out: [(String, [Conversation])] = []
+        var out: [(String, [SideItem])] = []
         let pinned = items.filter { $0.pinned }
-        if !pinned.isEmpty { out.append(("置顶", pinned)) }
-        let rest = items.filter { !$0.pinned }
+        if !pinned.isEmpty { out.append(("置顶", pinned.map { .conv($0) })) }
+        let rest: [SideItem] = (items.filter { !$0.pinned }.map { SideItem.conv($0) } + lunosFiltered.map { SideItem.lunos($0) })
+            .sorted { $0.updated > $1.updated }
         if !rest.isEmpty { out.append(("最近", rest)) }
         return out
     }
@@ -76,12 +92,19 @@ struct SidebarView: View {
                         ForEach(groups, id: \.0) { name, list in
                             Text(name).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.secondary)
                                 .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
-                            ForEach(list) { c in row(c).transition(.opacity.combined(with: .move(edge: .leading))) }
+                            ForEach(list) { it in
+                                Group {
+                                    switch it {
+                                    case .conv(let c): row(c)
+                                    case .lunos(let l): lunosRow(l)
+                                    }
+                                }.transition(.opacity.combined(with: .move(edge: .leading)))
+                            }
                         }
                         Color.clear.frame(height: 110)
                     }
                     .padding(.horizontal, 12)
-                    .animation(.snappy, value: filtered.map(\.id))
+                    .animation(.snappy, value: groups.flatMap { $0.1.map(\.id) })
                 }
             }
 
@@ -101,7 +124,9 @@ struct SidebarView: View {
                 }.buttonStyle(PressStyle(scale: 0.92))
                 Spacer()
                 Button {
-                    Haptic.confirm(); store.newChat(); close()
+                    Haptic.confirm()
+                    if store.cloudMode && store.showLunos { hub.chat.newChat() } else { store.newChat() }
+                    close()
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "plus").font(.system(size: 18, weight: .medium))
@@ -130,7 +155,7 @@ struct SidebarView: View {
             TextField("标题", text: $renameText)
             Button("好") {
                 let t = renameText.trimmingCharacters(in: .whitespaces)
-                if let id = renameTarget, !t.isEmpty { store.rename(id, t) }
+                if let id = renameTarget, !t.isEmpty { store.rename(id, t); hub.chat.rename(id, t) }
                 renameTarget = nil
             }
             Button("取消", role: .cancel) { renameTarget = nil }
@@ -229,6 +254,28 @@ struct SidebarView: View {
         .background(Theme.surface)
     }
 
+    private func lunosRow(_ l: LunosChat) -> some View {
+        let on = store.cloudMode && store.showLunos && l.id == hub.chat.currentID
+        return Button {
+            Haptic.select(); hub.chat.select(l.id); store.showLunos = true; close()
+        } label: {
+            HStack(spacing: 14) {
+                AgentMark(size: 28, active: on && hub.chat.busy).frame(width: 30)
+                Text(l.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                if on && hub.chat.busy { ProgressView().controlSize(.mini) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 13)
+            .background(on ? Theme.userBubble : .clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressStyle(scale: 0.98))
+        .contextMenu {
+            Button { renameText = l.title; renameTarget = l.id } label: { Label("重命名", systemImage: "pencil") }
+            Button(role: .destructive) { hub.chat.delete(l.id) } label: { Label("删除", systemImage: "trash") }
+        }
+    }
+
     private func row(_ c: Conversation) -> some View {
         Button {
             Haptic.select(); store.open(c.id); close()
@@ -245,7 +292,7 @@ struct SidebarView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14).padding(.vertical, 13)
-            .background(c.id == store.currentID ? Theme.userBubble : .clear,
+            .background(c.id == store.currentID && !(store.cloudMode && store.showLunos) ? Theme.userBubble : .clear,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(PressStyle(scale: 0.98))

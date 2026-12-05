@@ -95,34 +95,100 @@ struct HubChatMsg: Codable, Identifiable, Equatable {
     var external: Bool?
 }
 
+/// 一段 Lunos 对话（在云端侧边栏里和云端 Agent 的对话放在一起，只是图标不同）
+struct LunosChat: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var title = ""
+    var updated = Date()
+    var session: String?
+    var messages: [HubChatMsg] = []
+}
+
 @MainActor @Observable
 final class HubChat {
     weak var model: HubModel?
+    /// 当前这段对话的内容（切换对话时和 chats 互相同步）
     var messages: [HubChatMsg] = []
     var busy = false
     /// 后端返回的会话 id；nil = 下一条消息新建
     var session: String?
+    /// 所有 Lunos 对话（侧边栏用）
+    var chats: [LunosChat] = []
+    var currentID = UUID()
     @ObservationIgnored private var task: Task<Void, Never>?
     private static let key = "agenthub.chat"
 
-    private struct Saved: Codable { var session: String?; var messages: [HubChatMsg]; var seen: [String]?; var since: String? }
+    private struct Saved: Codable {
+        var chats: [LunosChat]?; var currentID: UUID?
+        var session: String?; var messages: [HubChatMsg]?   // 旧版：只有一段对话
+        var seen: [String]?; var since: String?
+    }
     private var seen: [String] = []
     private var since = ""
 
     init() {
-        if let d = UserDefaults.standard.data(forKey: Self.key), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            session = s.session; messages = s.messages; seen = s.seen ?? []; since = s.since ?? ""
+        guard let d = UserDefaults.standard.data(forKey: Self.key), let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
+        seen = s.seen ?? []; since = s.since ?? ""
+        if let cs = s.chats {
+            chats = cs
+            if let id = s.currentID, let c = cs.first(where: { $0.id == id }) { currentID = id; messages = c.messages; session = c.session }
+        } else if let ms = s.messages, !ms.isEmpty {   // 旧版迁移成一段对话
+            var c = LunosChat(); c.messages = ms; c.session = s.session; c.title = Self.title(ms)
+            chats = [c]; currentID = c.id; messages = ms; session = s.session
+        }
+    }
+
+    private static func title(_ ms: [HubChatMsg]) -> String {
+        let t = ms.first(where: { $0.role == "user" })?.text ?? ms.first?.title ?? ms.first?.text ?? "新对话"
+        let one = t.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        return one.isEmpty ? "新对话" : String(one.prefix(24))
+    }
+
+    /// 把当前对话写回 chats
+    private func flush() {
+        let msgs = Array(messages.suffix(200))
+        if let i = chats.firstIndex(where: { $0.id == currentID }) {
+            if msgs.isEmpty { chats.remove(at: i); return }
+            let changed = chats[i].messages.count != msgs.count || chats[i].messages.last?.text != msgs.last?.text
+            chats[i].messages = msgs; chats[i].session = session
+            if changed { chats[i].updated = Date() }
+        } else if !msgs.isEmpty {
+            var c = LunosChat(id: currentID); c.messages = msgs; c.session = session; c.title = Self.title(msgs)
+            chats.insert(c, at: 0)
         }
     }
 
     private func save() {
-        let s = Saved(session: session, messages: Array(messages.suffix(200)), seen: Array(seen.suffix(300)), since: since)
+        flush()
+        let s = Saved(chats: Array(chats.sorted { $0.updated > $1.updated }.prefix(50)), currentID: currentID, session: nil, messages: nil,
+                      seen: Array(seen.suffix(300)), since: since)
         if let d = try? JSONEncoder().encode(s) { UserDefaults.standard.set(d, forKey: Self.key) }
     }
 
     func newChat() {
-        stop()
-        messages = []; session = nil
+        stop(); save()
+        currentID = UUID(); messages = []; session = nil
+        busy = false
+        save()
+    }
+
+    func select(_ id: UUID) {
+        guard id != currentID, let c = chats.first(where: { $0.id == id }) else { return }
+        stop(); save()
+        currentID = id; messages = c.messages; session = c.session
+        busy = false
+        save()
+    }
+
+    func delete(_ id: UUID) {
+        if id == currentID { stop(); currentID = UUID(); messages = []; session = nil; busy = false }
+        chats.removeAll { $0.id == id }
+        save()
+    }
+
+    func rename(_ id: UUID, _ t: String) {
+        guard let i = chats.firstIndex(where: { $0.id == id }) else { return }
+        chats[i].title = t
         save()
     }
 
@@ -162,6 +228,7 @@ final class HubChat {
         let reply = HubChatMsg(role: "assistant", text: "")
         messages.append(reply)
         busy = true
+        save()
         let sid = session
         task = Task { [weak self] in
             var failed: String?
