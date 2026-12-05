@@ -55,14 +55,9 @@ struct PlusSheet: View {
 
     // MARK: 连接方式：API / 订阅账号 / Hermes
 
-    private var apiProviders: [Provider] { store.providers.filter { $0.enabled && !$0.isOAuth && $0.id != store.prefs.agent.providerID } }
-    private var subProviders: [Provider] { store.providers.filter { $0.enabled && $0.isOAuth } }
-    private var onHermes: Bool { store.prefs.agent.providerID != nil && store.provider?.id == store.prefs.agent.providerID }
-    private var modeName: String {
-        if onHermes { return "Hermes" }
-        if store.provider?.isOAuth == true { return "订阅账号" }
-        return "API"
-    }
+    private var apiProviders: [Provider] { store.modelProviders.filter { !$0.isOAuth } }
+    private var subProviders: [Provider] { store.modelProviders.filter { $0.isOAuth } }
+    private var modeName: String { store.provider?.isOAuth == true ? "订阅账号" : "API" }
 
     private func pick(_ p: Provider) {
         let m = p.models.contains(store.model) && store.provider?.id == p.id ? store.model : (p.shownModels.first ?? p.models.first ?? "")
@@ -90,13 +85,12 @@ struct PlusSheet: View {
             }
             Section("智能体") {
                 Button {
-                    // 切到 Hermes：登记成当前服务商，并直接打开 Lunos 聊天页
+                    // 切到 Hermes：直接打开 Lunos 聊天页
                     Haptic.confirm()
-                    store.registerAgentProvider()
                     dismiss()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.hub = .agent }
                 } label: {
-                    Label("Hermes（Lunos 智能体）", systemImage: onHermes ? "checkmark" : "sparkles")
+                    Label("Hermes（Lunos 智能体）", systemImage: "sparkles")
                 }
             }
         } label: { rowLabel("arrow.left.arrow.right", "连接方式", value: modeName, chevron: true) }

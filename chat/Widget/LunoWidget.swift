@@ -54,23 +54,12 @@ struct LunoWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "LunoWidget", provider: LunoTimeline()) { _ in LunoWidgetView() }
             .configurationDisplayName("LunoX")
-            .description("一键开始对话、打开浏览器或语音通话")
+            .description("一键开始对话、打开浏览器")
             .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
 // MARK: 控制中心（iOS 18）
-
-@available(iOS 18.0, *)
-struct VoiceControl: ControlWidget {
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "app.lunox.control.voice") {
-            ControlWidgetButton(action: StartVoiceCallIntent()) { Label("语音通话", systemImage: "waveform") }
-        }
-        .displayName("LunoX 语音通话")
-        .description("一键和 AI 实时语音聊天")
-    }
-}
 
 @available(iOS 18.0, *)
 struct BrowserControl: ControlWidget {
@@ -99,7 +88,6 @@ struct LunoBundle: WidgetBundle {
     var body: some Widget {
         LunoWidget()
         if #available(iOS 18.0, *) {
-            VoiceControl()
             BrowserControl()
             ChatControl()
         }

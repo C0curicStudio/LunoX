@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import BackgroundTasks
 
 // 云端智能体（agent-hub / Hermes）：配置、接口客户端、数据模型。
 // 服务器只在 tailnet 内可访问，手机需先连上 Tailscale。
@@ -11,16 +12,26 @@ struct AgentConfig: Codable, Equatable {
     var apiKey = ""
     var model = "hermes-agent"
     /// 收到新的主动消息时发本地通知（只在 App 打开 / 回到前台时拉取）
-    var notify = false
-    /// 已登记到普通聊天里的服务商
+    var notify = true
+    /// 旧版本登记到普通聊天里的服务商（现在不再登记，只用来识别并隐藏）
     var providerID: UUID?
+    /// 本地连过的 API 自动同步到云端
+    var syncAPIs = true
+    /// 云端 Linux 桌面的网页地址（相对服务器地址），如 noVNC
+    var desktopPath = "/vnc.html?autoconnect=true&resize=scale"
+    /// Claude Code 的连接方式：空 = 未设置，auto = Claude 订阅，其余 = 服务商 id
+    var claudeMode = ""
+    /// 云端聊天也带上本地的助手提示词、指令注入、记忆和世界书
+    var useLocalInstructions = true
 
     init() {}
-    enum CodingKeys: String, CodingKey { case baseURL, apiKey, model, notify, providerID }
+    enum CodingKeys: String, CodingKey { case baseURL, apiKey, model, notify, providerID, claudeMode, useLocalInstructions, syncAPIs, desktopPath }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         baseURL = c.get(.baseURL, ""); apiKey = c.get(.apiKey, ""); model = c.get(.model, "hermes-agent")
-        notify = c.get(.notify, false); providerID = try? c.decodeIfPresent(UUID.self, forKey: .providerID)
+        notify = c.get(.notify, true); providerID = try? c.decodeIfPresent(UUID.self, forKey: .providerID)
+        claudeMode = c.get(.claudeMode, ""); useLocalInstructions = c.get(.useLocalInstructions, true)
+        syncAPIs = c.get(.syncAPIs, true); desktopPath = c.get(.desktopPath, "/vnc.html?autoconnect=true&resize=scale")
     }
 
     /// 去掉用户可能多粘的 /v1、/v1/chat/completions 和结尾斜杠
@@ -64,6 +75,13 @@ enum J {
             }
         }
         for (_, v) in d { if let a = v as? [[String: Any]] { return a } }
+        return []
+    }
+    /// 把任意 JSON 里的字符串全部摊平
+    static func strings(_ v: Any?) -> [String] {
+        if let s = v as? String { return [s] }
+        if let a = v as? [Any] { return a.flatMap { strings($0) } }
+        if let d = v as? [String: Any] { return d.values.flatMap { strings($0) } }
         return []
     }
     static func date(_ v: Any?) -> Date? {
@@ -327,10 +345,135 @@ struct HermesClient {
 
 // MARK: 状态
 
-struct AgentMsg: Identifiable, Hashable {
+struct AgentMsg: Identifiable, Hashable, Codable {
     var id = UUID()
     var role: String   // user / assistant
     var text: String
+}
+
+/// 和智能体的一段聊天。有了对话才会出现在侧边栏的对话记录里。
+struct AgentThread: Codable, Identifiable, Hashable {
+    var id = UUID()
+    /// 从收件箱某个主题点进来的，记下主题名
+    var topic: String?
+    var msgs: [AgentMsg] = []
+    var updated = Date()
+
+    var hasChat: Bool { msgs.contains { $0.role == "user" } }
+    var title: String {
+        if let t = topic, !t.isEmpty { return t }
+        let u = msgs.first(where: { $0.role == "user" })?.text ?? "新对话"
+        return String(u.replacingOccurrences(of: "\n", with: " ").prefix(20))
+    }
+}
+
+@MainActor @Observable
+final class AgentThreads {
+    static let shared = AgentThreads()
+    private(set) var items: [AgentThread] = []
+    @ObservationIgnored private let fileURL: URL
+
+    private init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        fileURL = dir.appendingPathComponent("agent-threads.json")
+        if let d = try? Data(contentsOf: fileURL), let a = try? JSONDecoder().decode([AgentThread].self, from: d) { items = a }
+    }
+
+    /// 侧边栏里显示的：只有真的聊过的
+    var visible: [AgentThread] { items.filter { $0.hasChat }.sorted { $0.updated > $1.updated } }
+    func thread(_ id: UUID) -> AgentThread? { items.first { $0.id == id } }
+    func forTopic(_ t: String) -> AgentThread? { items.first { $0.topic == t && $0.hasChat } }
+
+    func put(_ t: AgentThread) {
+        guard t.hasChat else { return }
+        var t = t; t.updated = Date()
+        if let i = items.firstIndex(where: { $0.id == t.id }) { items[i] = t } else { items.append(t) }
+        persist()
+    }
+    func delete(_ id: UUID) { items.removeAll { $0.id == id }; persist() }
+
+    private func persist() {
+        let snap = items, url = fileURL
+        DispatchQueue.global(qos: .utility).async {
+            if let d = try? JSONEncoder().encode(snap) { try? d.write(to: url, options: [.atomic, .completeFileProtection]) }
+        }
+    }
+}
+
+// MARK: Claude Code 订阅用量
+
+struct UsageRingData: Identifiable, Hashable {
+    var id: String
+    var label: String
+    var percent: Double
+    var reset: Date?
+}
+
+enum ClaudeUsage {
+    /// 服务器可能暴露用量的几个位置（依次试）
+    static let paths = ["/api/claude/usage", "/api/usage", "/api/claude/status", "/api/claude"]
+
+    private static func name(_ k: String) -> String {
+        let s = k.lowercased()
+        if s == "usage" { return "用量" }
+        if s.contains("extra") { return "额外用量" }
+        if s.contains("five") || s.contains("5h") || s.contains("5_hour") || s.contains("session") { return "5 小时" }
+        if s.contains("opus") { return "Opus 每周" }
+        if s.contains("sonnet") { return "Sonnet 每周" }
+        if s.contains("seven") || s.contains("week") || s.contains("7d") { return "每周" }
+        if s.contains("month") { return "每月" }
+        return k
+    }
+    private static func rank(_ l: String) -> Int {
+        switch l { case "5 小时": return 0; case "每周": return 1; case "用量": return 0; default: return 2 }
+    }
+
+    /// 在返回里找形如 {utilization / percent / used+limit, resets_at} 的块（Anthropic 的 /api/oauth/usage 就是这个形状）
+    static func parse(_ root: Any?) -> [UsageRingData] {
+        var out: [UsageRingData] = []
+        func visit(_ v: Any?, _ key: String, _ depth: Int) {
+            guard depth < 5, let d = v as? [String: Any] else { return }
+            var pct: Double?
+            for k in ["utilization", "percent", "percentage", "used_percent", "usedPercent", "usage_percent"] {
+                if let n = d[k] as? NSNumber { pct = n.doubleValue; break }
+                if let s = d[k] as? String, let x = Double(s) { pct = x; break }
+            }
+            if pct == nil, let u = (d["used"] as? NSNumber)?.doubleValue, let l = (d["limit"] as? NSNumber)?.doubleValue, l > 0 { pct = u / l * 100 }
+            if let p = pct {
+                let k = key.isEmpty ? "usage" : key
+                out.append(UsageRingData(id: k, label: name(k), percent: min(100, max(0, p)),
+                                         reset: J.date(d["resets_at"] ?? d["resetsAt"] ?? d["reset_at"] ?? d["reset"])))
+                return
+            }
+            for (k, c) in d.sorted(by: { $0.key < $1.key }) { visit(c, k, depth + 1) }
+        }
+        visit(root, "", 0)
+        return out.sorted { rank($0.label) < rank($1.label) }
+    }
+}
+
+struct UsageRing: View {
+    let percent: Double
+    var size: CGFloat = 64
+    var line: CGFloat = 7
+    var showText = true
+
+    private var color: Color { percent >= 90 ? .red : (percent >= 70 ? .orange : Theme.accent) }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.hairline, lineWidth: line)
+            Circle().trim(from: 0, to: max(0.001, percent / 100))
+                .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            if showText {
+                Text("\(Int(percent.rounded()))%").font(.system(size: size * 0.26, weight: .semibold)).foregroundStyle(Theme.text)
+            }
+        }
+        .frame(width: size, height: size)
+        .animation(.easeOut(duration: 0.5), value: percent)
+    }
 }
 
 @MainActor @Observable
@@ -340,8 +483,34 @@ final class AgentModel {
     var loading = false
     var error: String?
     var lastFetch: Date?
-    /// 各主题里和智能体聊过的内容（只在本次打开期间保留）
-    var threads: [String: [AgentMsg]] = [:]
+    /// 云端可用的模型供应商（Hermes 用哪个）
+    var cloudProviders: [AgentProviderRow] = []
+    var cloudActive = Set<String>()
+
+    func refreshProviders(_ cfg: AgentConfig) async {
+        guard let c = HermesClient(cfg) else { return }
+        var raw: [[String: Any]] = []
+        if let d = try? await c.ok("GET", "/api/providers") { raw = J.list(J.parse(d), keys: ["providers", "items", "data"]) }
+        cloudProviders = raw.enumerated().map { AgentProviderRow($1, index: $0) }
+        var ids = Set<String>()
+        if let d = try? await c.ok("GET", "/api/active"), let o = J.parse(d) as? [String: Any] { ids = Set(J.strings(o["hermes"] ?? o)) }
+        for r in raw where (r["active"] as? Bool) == true { if let id = J.pick(r, ["id", "name", "preset"]) { ids.insert(id) } }
+        cloudActive = ids
+    }
+
+    /// 让 Hermes 改用这个云端供应商（等于“选模型”）
+    func useProvider(_ cfg: AgentConfig, _ id: String) async {
+        guard let c = HermesClient(cfg) else { return }
+        do { _ = try await c.ok("POST", "/api/switch", body: ["target": "hermes", "provider": id]); Haptic.success() }
+        catch { self.error = "切换失败：" + HermesClient.explain(error) }
+        await refreshProviders(cfg)
+    }
+
+    /// Claude Code 是否走 Claude 订阅，以及订阅用量
+    var claudeSub = false
+    var claudeRings: [UsageRingData] = []
+    var claudeNote: String?
+    @ObservationIgnored private var claudeFailAt: Date?
 
     var openDrafts: [AgentDraft] { drafts.filter { $0.isOpen } }
 
@@ -387,6 +556,28 @@ final class AgentModel {
         error = errs.isEmpty ? nil : errs.joined(separator: "\n")
         if errs.isEmpty { lastFetch = Date() }
         UserDefaults.standard.set(openDrafts.count, forKey: "agent.pending")
+        await refreshClaude(cfg)
+    }
+
+    /// 读 Claude Code 当前连接方式；走订阅时再取用量画圆环
+    func refreshClaude(_ cfg: AgentConfig, force: Bool = false) async {
+        guard let c = HermesClient(cfg) else { return }
+        var mode = cfg.claudeMode
+        if let d = try? await c.ok("GET", "/api/active"), let o = J.parse(d) as? [String: Any], let v = o["claude"] {
+            let s = J.strings(v)
+            if s.contains("auto") { mode = "auto" } else if let f = s.first { mode = f }
+        }
+        guard mode == "auto" || mode.isEmpty else { claudeSub = false; claudeRings = []; claudeNote = nil; return }
+        if !force, let f = claudeFailAt, Date().timeIntervalSince(f) < 300 { return }
+        for p in ClaudeUsage.paths {
+            guard let d = try? await c.ok("GET", p, timeout: 30) else { continue }
+            let r = ClaudeUsage.parse(J.parse(d))
+            if !r.isEmpty { claudeRings = r; claudeSub = true; claudeNote = nil; claudeFailAt = nil; return }
+        }
+        claudeFailAt = Date()
+        claudeRings = []
+        claudeSub = mode == "auto"
+        claudeNote = mode == "auto" ? "服务器还没有提供用量接口（试过 \(ClaudeUsage.paths.joined(separator: "、"))）" : nil
     }
 
     func act(_ cfg: AgentConfig, _ draft: AgentDraft, _ action: String, extra: [String: Any] = [:]) async {
@@ -401,72 +592,283 @@ final class AgentModel {
     }
 }
 
-// MARK: 主动消息 → 本地通知
+// MARK: 主动消息 → 手机通知
+
+extension Notification.Name {
+    static let lunoOpenAgent = Notification.Name("lunoOpenAgent")
+}
 
 @MainActor
 enum AgentPoller {
     private static var last = Date.distantPast
 
-    /// App 打开 / 回到前台时拉一次收件箱和草稿；有新的就发本地通知（iOS 不允许常驻后台，这里没有推送）。
+    /// 回到前台：拉收件箱和草稿，有新的发通知，顺便同步 MCP 和 API。
     static func poll(_ store: AppStore, force: Bool = false) async {
         let cfg = store.prefs.agent
-        guard cfg.configured, let c = HermesClient(cfg) else { return }
+        guard cfg.configured else { return }
         guard force || Date().timeIntervalSince(last) > 60 else { return }
         last = Date()
+        await check(cfg)
+        Task { await MCPSync.run(store) }
+        Task { await ProviderSync.run(store) }
+    }
+
+    /// 后台刷新（系统给机会时）也走这里：只用缓存的配置，不需要界面。
+    static func pollBackground() async {
+        guard let d = UserDefaults.standard.data(forKey: "agent.cfg"), let cfg = try? JSONDecoder().decode(AgentConfig.self, from: d), cfg.configured else { return }
+        await check(cfg)
+    }
+
+    private static func check(_ cfg: AgentConfig) async {
+        guard let c = HermesClient(cfg) else { return }
         var ids: [(String, String)] = []   // (id, 文字)
+        var ok = false
         if let d = try? await c.ok("GET", "/api/hermes/inbox") {
+            ok = true
             for (i, row) in J.list(J.parse(d), keys: ["items", "inbox", "messages", "data", "list"]).enumerated() {
                 let it = AgentInboxItem(row, index: i); ids.append(("i:" + it.id, it.text))
             }
         }
         var pending = 0
         if let d = try? await c.ok("GET", "/api/hermes/drafts") {
+            ok = true
             for (i, row) in J.list(J.parse(d), keys: ["drafts", "items", "data", "list"]).enumerated() {
                 let dr = AgentDraft(row, index: i)
                 if dr.isOpen { pending += 1; ids.append(("d:" + dr.id, "待你确认：" + dr.title)) }
             }
         }
-        UserDefaults.standard.set(pending, forKey: "agent.pending")
+        guard ok else { return }
         let ud = UserDefaults.standard
-        let seenKey = "agent.seen"
-        let seen = Set(ud.stringArray(forKey: seenKey) ?? [])
+        ud.set(pending, forKey: "agent.pending")
+        let seen = Set(ud.stringArray(forKey: "agent.seen") ?? [])
         let fresh = ids.filter { !seen.contains($0.0) }
-        ud.set(Array(Set(ids.map { $0.0 }).union(seen).prefix(600)), forKey: seenKey)
+        ud.set(Array(Set(ids.map { $0.0 }).union(seen).prefix(600)), forKey: "agent.seen")
         // 第一次拉取只记录，不通知
         guard !seen.isEmpty, !fresh.isEmpty, cfg.notify else { return }
+        await notify(fresh.count == 1 ? String(fresh[0].1.prefix(120)) : "\(fresh.count) 条新消息：" + String(fresh[0].1.prefix(80)), badge: pending)
+    }
+
+    static func requestAuthorization() async {
+        let nc = UNUserNotificationCenter.current()
+        let st = await nc.notificationSettings()
+        if st.authorizationStatus == .notDetermined { _ = try? await nc.requestAuthorization(options: [.alert, .sound, .badge]) }
+    }
+
+    static func notify(_ body: String, badge: Int = 0) async {
         let nc = UNUserNotificationCenter.current()
         let st = await nc.notificationSettings()
         guard st.authorizationStatus == .authorized || st.authorizationStatus == .provisional else { return }
         let content = UNMutableNotificationContent()
         content.title = "Lunos"
-        content.body = fresh.count == 1 ? String(fresh[0].1.prefix(120)) : "\(fresh.count) 条新消息：" + String(fresh[0].1.prefix(80))
+        content.body = body
         content.sound = .default
+        content.userInfo = ["agent": true]
+        if badge > 0 { content.badge = NSNumber(value: badge) }
         try? await nc.add(UNNotificationRequest(identifier: "agent-" + UUID().uuidString, content: content,
                                                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)))
     }
 }
 
-// MARK: 登记成普通聊天里的服务商
+/// 系统后台刷新：App 不在前台时，系统会隔一段时间（不保证，通常十几分钟以上）叫醒一次去拉消息。
+enum AgentBG {
+    static let id = "app.lunox.agent.poll"
+
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { task in
+            guard let t = task as? BGAppRefreshTask else { task.setTaskCompleted(success: false); return }
+            schedule()
+            let work = Task { @MainActor in
+                await AgentPoller.pollBackground()
+                t.setTaskCompleted(success: true)
+            }
+            t.expirationHandler = { work.cancel() }
+        }
+    }
+
+    static func schedule() {
+        let r = BGAppRefreshTaskRequest(identifier: id)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(r)
+    }
+}
+
+// MARK: 云端 agent 不是“模型”：不进模型列表
 
 extension AppStore {
-    /// 把云端 agent 加成一个 OpenAI 兼容服务商，主聊天里也能直接选它。
-    @discardableResult
-    func registerAgentProvider() -> Bool {
+    /// 这个服务商是不是指向云端 agent-hub 本身（地址主机相同）
+    func isAgentHub(_ p: Provider) -> Bool {
         let cfg = prefs.agent
-        guard cfg.configured else { return false }
-        var p = providers.first { $0.id == cfg.providerID } ?? Provider()
-        if let id = cfg.providerID { p.id = id }
-        p.name = "Lunos 智能体"
-        p.kind = .openai
-        p.baseURL = cfg.root + "/v1"
-        p.apiKey = cfg.apiKey
-        let m = cfg.model.trimmingCharacters(in: .whitespaces).isEmpty ? "hermes-agent" : cfg.model
-        p.models = [m]
-        p.group = "智能体"
-        p.showUsage = false
-        upsert(p)
-        prefs.agent.providerID = p.id
-        select(p, m)
-        return true
+        if p.id == cfg.providerID { return true }
+        guard cfg.configured, let h = URL(string: cfg.root)?.host?.lowercased(), !h.isEmpty else { return false }
+        return URL(string: p.baseURL.trimmingCharacters(in: .whitespaces))?.host?.lowercased() == h
+    }
+
+    /// 选模型、切连接方式时能看到的服务商（不含云端 agent 本身）
+    var modelProviders: [Provider] { providers.filter { $0.enabled && !isAgentHub($0) } }
+}
+
+// MARK: 本地 API → 云端（整合同步）
+
+/// 本地连过的 API（OpenAI 兼容 / Claude）自动同步到云端，Hermes 和 Claude Code 就能直接用同一批。
+/// 账号登录（订阅）、Gemini 不同步；同一个地址云端已经有的不重复添加。
+@MainActor
+enum ProviderSync {
+    private static var running = false
+    private static var last = Date.distantPast
+    private static var pending: Task<Void, Never>?
+
+    private static func norm(_ s: String) -> String {
+        var t = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while t.hasSuffix("/") { t.removeLast() }
+        return t
+    }
+
+    static func schedule(_ store: AppStore) {
+        guard store.prefs.agent.configured, store.prefs.agent.syncAPIs else { return }
+        pending?.cancel()
+        pending = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            _ = await run(store, force: true)
+        }
+    }
+
+    @discardableResult
+    static func run(_ store: AppStore, force: Bool = false) async -> String {
+        let cfg = store.prefs.agent
+        guard cfg.configured, cfg.syncAPIs, let c = HermesClient(cfg) else { return "" }
+        guard !running else { return "正在同步" }
+        guard force || Date().timeIntervalSince(last) > 300 else { return "" }
+        running = true; defer { running = false }
+        last = Date()
+
+        let before: [[String: Any]]
+        do { before = J.list(J.parse(try await c.ok("GET", "/api/providers")), keys: ["providers", "items", "data"]) }
+        catch { return "同步失败：" + HermesClient.explain(error) }
+        var known = Set<String>()
+        for r in before {
+            for k in ["openaiBaseUrl", "anthropicBaseUrl", "baseUrl", "baseURL", "url"] { if let v = J.str(r[k]) { known.insert(norm(v)) } }
+        }
+        let beforeIDs = Set(before.compactMap { J.pick($0, ["id", "name", "preset"]) })
+
+        var pushed: [String] = []
+        for p in store.providers where p.enabled && !p.isOAuth && p.kind != .gemini && !store.isAgentHub(p) {
+            let base = norm(p.baseURL)
+            guard !base.isEmpty, let key = p.keys.first, !known.contains(base) else { continue }
+            var body: [String: Any] = ["apiKey": key, "name": p.name.isEmpty ? base : p.name]
+            body[p.kind == .anthropic ? "anthropicBaseUrl" : "openaiBaseUrl"] = p.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let m = p.shownModels.first ?? p.models.first, !m.isEmpty { body["model"] = m }
+            if (try? await c.ok("POST", "/api/providers", body: body)) != nil { known.insert(base); pushed.append(p.name.isEmpty ? base : p.name) }
+        }
+        guard !pushed.isEmpty else { return "已是最新" }
+
+        // Hermes 还没有在用的供应商时，自动让它用刚同步上去的第一个
+        if let d = try? await c.ok("GET", "/api/active"), let o = J.parse(d) as? [String: Any], let h = o["hermes"],
+           h is NSNull || J.strings(h).isEmpty,
+           let after = try? await c.ok("GET", "/api/providers"),
+           let new = J.list(J.parse(after), keys: ["providers", "items", "data"]).compactMap({ J.pick($0, ["id", "name", "preset"]) }).first(where: { !beforeIDs.contains($0) }) {
+            _ = try? await c.ok("POST", "/api/switch", body: ["target": "hermes", "provider": new])
+        }
+        return "已同步到云端：" + pushed.joined(separator: "、")
+    }
+}
+
+// MARK: 本地 ⇄ 云端 MCP 自动同步
+
+/// 本地的 MCP 连接器和云端智能体的 MCP 合成一份：本地新增的传到云端，云端新增的拉到本地，
+/// 删除也互相带上（只限同步过的）。带令牌的默认不上传，在 MCP 页里单独打开才会传。
+@MainActor
+enum MCPSync {
+    private static var running = false
+    private static var last = Date.distantPast
+    private static var pending: Task<Void, Never>?
+    private static let key = "agent.mcp.synced"
+
+    static func secretFree(_ s: MCPServer) -> Bool {
+        let u = s.url.lowercased()
+        return s.headers.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && s.oauthToken == nil
+            && !u.contains("key=") && !u.contains("token=") && !s.url.contains("{")
+    }
+
+    static func shouldSync(_ s: MCPServer) -> Bool {
+        guard s.enabled, s.url.hasPrefix("http"), !s.name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        if let v = s.cloudSync { return v }
+        return secretFree(s)
+    }
+
+    private static func headerDict(_ s: MCPServer) -> [String: String] {
+        var out: [String: String] = [:]
+        for line in s.headers.split(separator: "\n") {
+            let p = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if p.count == 2, !p[0].isEmpty { out[p[0]] = p[1] }
+        }
+        return out
+    }
+
+    /// 本地改动后稍等一下再同步（编辑过程中不要频繁上传）
+    static func schedule(_ store: AppStore) {
+        guard store.prefs.agent.configured else { return }
+        pending?.cancel()
+        pending = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            _ = await run(store, force: true)
+        }
+    }
+
+    @discardableResult
+    static func run(_ store: AppStore, force: Bool = false) async -> String {
+        let cfg = store.prefs.agent
+        guard cfg.configured, let c = HermesClient(cfg) else { return "还没有填写服务器地址" }
+        guard !running else { return "正在同步" }
+        guard force || Date().timeIntervalSince(last) > 300 else { return "" }
+        running = true; defer { running = false }
+        last = Date()
+
+        let text: String
+        do {
+            let d = try await c.ok("GET", "/api/mcp", timeout: 45)
+            if let o = J.parse(d) as? [String: Any], let t = o["text"] as? String { text = t } else { text = String(decoding: d, as: UTF8.self) }
+        } catch { return "同步失败：" + HermesClient.explain(error) }
+
+        let cloud = AgentMCPRow.parse(text)
+        let cloudNames = Set(cloud.map { $0.name }), cloudURLs = Set(cloud.map { $0.address })
+        var synced = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        var log: [String] = []
+        var localChanged = false
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s }
+
+        // 1. 本地删了（或不再同步）的 → 云端也删
+        for n in Array(synced) {
+            let local = store.mcpServers.first { $0.name == n }
+            if local == nil || !shouldSync(local!) {
+                if cloudNames.contains(n), (try? await c.ok("DELETE", "/api/mcp?name=\(enc(n))", timeout: 45)) != nil { log.append("云端移除 \(n)") }
+                synced.remove(n)
+            }
+        }
+        // 2. 云端删了的 → 本地也删（云端列表为空多半是读取异常，不动）
+        if !cloud.isEmpty {
+            for s in store.mcpServers where synced.contains(s.name) && !cloudNames.contains(s.name) && !cloudURLs.contains(s.url) {
+                store.mcpServers.removeAll { $0.id == s.id }; synced.remove(s.name); localChanged = true; log.append("本地移除 \(s.name)")
+            }
+        }
+        // 3. 本地 → 云端
+        for s in store.mcpServers where shouldSync(s) && !cloudNames.contains(s.name) && !cloudURLs.contains(s.url) {
+            var body: [String: Any] = ["name": s.name, "url": s.url]
+            let h = headerDict(s)
+            if !h.isEmpty { body["headers"] = h }
+            if (try? await c.ok("POST", "/api/mcp", body: body, timeout: 45)) != nil { synced.insert(s.name); log.append("上传 \(s.name)") }
+            else { log.append("上传失败 \(s.name)") }
+        }
+        // 4. 云端 → 本地
+        for r in cloud where r.address.hasPrefix("http") && !store.mcpServers.contains(where: { $0.name == r.name || $0.url == r.address }) {
+            var s = MCPServer(name: r.name, url: r.address, headers: "", enabled: true)
+            s.logo = SiteLogo.domain(of: r.address)
+            s.cloudSync = true
+            store.mcpServers.append(s); synced.insert(r.name); localChanged = true; log.append("拉取 \(r.name)")
+        }
+        UserDefaults.standard.set(Array(synced), forKey: key)
+        if localChanged { store.save() }
+        return log.isEmpty ? "已是最新" : log.joined(separator: "、")
     }
 }

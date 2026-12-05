@@ -31,6 +31,34 @@ struct SidebarView: View {
         return out
     }
 
+    /// Lunos 智能体的聊天：只有真的聊过才会出现在对话记录里
+    private var lunosThreads: [AgentThread] {
+        guard tagFilter.isEmpty else { return [] }
+        let all = AgentThreads.shared.visible
+        let q = query.trimmingCharacters(in: .whitespaces)
+        if q.isEmpty { return all }
+        return all.filter { t in t.title.localizedCaseInsensitiveContains(q) || t.msgs.contains { $0.text.localizedCaseInsensitiveContains(q) } }
+    }
+
+    private func lunosRow(_ t: AgentThread) -> some View {
+        Button {
+            Haptic.select(); close()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { store.agentThread = t.id; store.hub = .agent }
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "sparkles").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 30)
+                Text(t.title).font(.system(size: 18)).lineLimit(1).foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 13)
+        }
+        .buttonStyle(PressStyle(scale: 0.98))
+        .contextMenu {
+            Button(role: .destructive) { Haptic.warning(); withAnimation(.snappy) { AgentThreads.shared.delete(t.id) } } label: { Label("删除", systemImage: "trash") }
+        }
+    }
+
     private var tags: [String] { Array(Set(store.conversations.map { $0.tag }.filter { !$0.isEmpty })).sorted() }
 
     @State private var searching = false
@@ -71,6 +99,11 @@ struct SidebarView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         navRows
+                        if !lunosThreads.isEmpty {
+                            Text("Lunos").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.secondary)
+                                .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
+                            ForEach(lunosThreads) { t in lunosRow(t) }
+                        }
                         ForEach(groups, id: \.0) { name, list in
                             Text(name).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.secondary)
                                 .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)

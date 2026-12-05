@@ -92,6 +92,9 @@ struct RootView: View {
                 store.mcpServers[i] = sv; store.save()
             }
         }
+        .onChange(of: store.mcpServers) { _, _ in MCPSync.schedule(store) }
+        .onChange(of: store.providers) { _, _ in ProviderSync.schedule(store) }
+        .onReceive(NotificationCenter.default.publisher(for: .lunoOpenAgent)) { _ in store.hub = .agent }
         .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
             store.runDueTasks()
             Task { await AgentPoller.poll(store) }

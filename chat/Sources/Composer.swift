@@ -16,8 +16,6 @@ struct ComposerBar: View {
     @State private var showCamera = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var speech = SpeechInput()
-    @State private var recorder = CloudRecorder()
-    @State private var transcribing = false
     @State private var dictationBase = ""
     @State private var holding = false
     @State private var holdCancel = false
@@ -25,43 +23,22 @@ struct ComposerBar: View {
     @State private var holdTimer: Task<Void, Never>?
     @FocusState private var focused: Bool
 
-    private var micOn: Bool { speech.isRecording || recorder.isRecording }
-    private var inCall: Bool { store.showVoiceCall }
+    private var micOn: Bool { speech.isRecording }
 
     // MARK: 语音输入
 
     private func startDictation() {
-        if store.prefs.asrCloud {
-            Task { if let err = await recorder.start() { store.errorText = err; store.voiceIssue = err } }
-        } else {
-            dictationBase = text.isEmpty ? "" : text + " "
-            Task {
-                let err = await speech.start(onDevice: store.prefs.asrOffline) { t in self.text = self.dictationBase + t }
-                if let err { store.errorText = err; store.voiceIssue = err }
-            }
+        dictationBase = text.isEmpty ? "" : text + " "
+        Task {
+            let err = await speech.start(onDevice: store.prefs.asrOffline, onText: { t in self.text = self.dictationBase + t },
+                                         onError: { e in store.errorText = e })
+            if let err { store.errorText = err; store.voiceIssue = err }
         }
     }
 
     private func stopDictation(cancel: Bool = false) {
-        if store.prefs.asrCloud {
-            guard recorder.isRecording else { return }
-            let data = recorder.stop()
-            if cancel { return }
-            guard let data, let pid = store.prefs.asrProviderID, let p = store.providers.first(where: { $0.id == pid }) else {
-                store.errorText = "请先在 设置 › 朗读与语音 里选择识别服务商"; return
-            }
-            transcribing = true
-            Task {
-                do {
-                    let t = try await ChatAPI.transcribe(provider: p, model: store.prefs.asrModel, audio: data)
-                    text += (text.isEmpty ? "" : " ") + t
-                } catch { store.errorText = "识别失败：\(error.localizedDescription)" }
-                transcribing = false
-            }
-        } else {
-            speech.stop()
-            if cancel { text = String(dictationBase.dropLast(dictationBase.isEmpty ? 0 : 1)) }
-        }
+        speech.stop()
+        if cancel { text = String(dictationBase.dropLast(dictationBase.isEmpty ? 0 : 1)) }
     }
 
     private func toggleMic() {
@@ -70,7 +47,7 @@ struct ComposerBar: View {
     }
 
     private func beginHold() {
-        guard !holding, !inCall, !store.isStreaming else { return }
+        guard !holding, !store.isStreaming else { return }
         holding = true; holdCancel = false
         focused = false
         Haptic.press()
@@ -107,9 +84,6 @@ struct ComposerBar: View {
                 guard let v else { return }
                 text = v; pending = store.draftAttachments
                 store.draftText = nil; store.draftAttachments = []
-            }
-            .onChange(of: store.showVoiceCall) { _, on in
-                if on { holding = false; if micOn { stopDictation(cancel: true) } }
             }
             .onChange(of: scenePhase) { _, p in if p != .active { endHold() } }
             .onAppear { Haptic.prepare() }
@@ -229,7 +203,7 @@ struct ComposerBar: View {
                 .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
                 .transition(.opacity)
             } else {
-                TextField(transcribing ? "正在识别…" : "询问 LunoX 或长按说话", text: $text, axis: .vertical)
+                TextField("询问 LunoX 或长按说话", text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .focused($focused)
                     .foregroundStyle(Theme.text)
@@ -281,10 +255,9 @@ struct ComposerBar: View {
         }.buttonStyle(PressStyle(scale: 0.9))
     }
 
-    /// “＋”在发送键左边
+    /// 发送 / 停止（“＋”固定在最左边）
     private var actionButtons: some View {
         HStack(spacing: 6) {
-            plusButton
             if store.isStreaming {
                 Button { Haptic.confirm(); store.stop() } label: {
                     Image(systemName: "stop.fill").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.text)
@@ -295,11 +268,6 @@ struct ComposerBar: View {
                 Button { send() } label: {
                     Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
                         .frame(width: 40, height: 40).background(Theme.accent, in: Circle())
-                }.buttonStyle(PressStyle(scale: 0.9)).transition(.scale.combined(with: .opacity))
-            } else if !store.isStreaming {
-                Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { store.showVoiceCall = true } } label: {
-                    Image(systemName: "waveform").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
-                        .frame(width: 40, height: 40).background(Theme.userBubble, in: Circle())
                 }.buttonStyle(PressStyle(scale: 0.9)).transition(.scale.combined(with: .opacity))
             }
         }
@@ -339,11 +307,13 @@ struct ComposerBar: View {
             }
             if !pending.isEmpty { pendingRow.padding(.top, 6) }
             HStack(alignment: .bottom, spacing: 6) {
+                if !expanded { plusButton }
                 inputField.frame(minHeight: 40)
                 if !expanded { actionButtons }
             }
             if expanded {
                 HStack(spacing: 6) {
+                    plusButton
                     modelRow
                     actionButtons
                 }

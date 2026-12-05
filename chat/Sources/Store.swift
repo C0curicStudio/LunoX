@@ -37,7 +37,6 @@ final class AppStore {
     var voiceTick = 0
     var browserLive: Bool { browserStore?.current?.webView != nil && browserStore?.current?.url != nil }
     var showBrowser = false
-    var showVoiceCall = false
     /// 语音 / 通话没法用时的原因（弹窗提示，可一键打开系统设置）
     var voiceIssue: String?
     var voiceMode = false
@@ -71,6 +70,8 @@ final class AppStore {
     /// 侧边栏里的独立功能页
     enum Hub: String, Identifiable { case schedule, workflows, connectors, projects, plugins, collab, agent; var id: String { rawValue } }
     var hub: Hub?
+    /// 侧边栏点了某段 Lunos 对话：打开智能体页并进入它
+    var agentThread: UUID?
     /// 待用户确认安装的技能链接（由模型 / 外部触发）
     var pendingImport: String?
     /// 下一个新对话要归入的项目
@@ -164,7 +165,7 @@ final class AppStore {
 
     func handleAction(_ a: String) {
         switch a {
-        case "voice": newChat(); showVoiceCall = true
+        case "voice": newChat(); voiceTick += 1
         case "new": newChat()
         case "browser": showBrowser = true
         default: break
@@ -180,7 +181,7 @@ final class AppStore {
             newChat()
             if let t = v("text"), !t.isEmpty { if v("send") == "1" { send(t) } else { draftText = t } }
         case "new": newChat()
-        case "voice", "call": newChat(); showVoiceCall = true
+        case "voice", "call": newChat(); voiceTick += 1
         case "browser": showBrowser = true
         case "search":
             showBrowser = true
@@ -216,6 +217,7 @@ final class AppStore {
 
     func flushNow() {
         saveWork?.cancel(); saveWork = nil
+        if let d = try? JSONEncoder().encode(prefs.agent) { UserDefaults.standard.set(d, forKey: "agent.cfg") }
         syncShared()
         let s = Snapshot(providers: providers, presets: presets, conversations: conversations,
                          currentID: currentID, providerID: providerID, model: model, presetID: presetID,
@@ -233,7 +235,9 @@ final class AppStore {
 
     // MARK: 选择
 
-    var provider: Provider? { providers.first { $0.id == providerID } ?? providers.first }
+    var provider: Provider? {
+        providers.first { $0.id == providerID && !isAgentHub($0) } ?? providers.first { !isAgentHub($0) } ?? providers.first
+    }
     var effectiveModel: String? {
         guard let p = provider else { return nil }
         return p.models.contains(model) ? model : (p.shownModels.first ?? p.models.first)
@@ -565,11 +569,13 @@ final class AppStore {
         let lparamsFinal = lparams
         let gp = GenParams(temperature: preset?.temperature, topP: preset?.topP, maxTokens: preset?.maxTokens, reasoning: ModelCatalog.shared.effective(prefs.reasoning, remote, remoteModel))
         errorText = nil
-        let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil
+        // 云端智能体（Hermes）不能调用手机上的内置浏览器和本地工具：这些只有本地 agent 能用
+        let cloudAgent = remote.map { isAgentHub($0) } ?? false
+        let agentOn = (toolsEnabled || showBrowser) && local == nil && browserStore != nil && !cloudAgent
         if agentOn, agent == nil, let b = browserStore { agent = BrowserAgent(store: self, browser: b) }
         let activeAgent: BrowserAgent? = agentOn ? agent : nil
         let browserOpen = showBrowser
-        let useToolsEarly = (toolsEnabled || showBrowser) && local == nil
+        let useToolsEarly = (toolsEnabled || showBrowser) && local == nil && !cloudAgent
         var basePrompt = (preset?.prompt ?? "")
         if let seat { basePrompt += collabIntro(conv, seat) } else { basePrompt += worldBookPrompt(conv.messages) }
         basePrompt += extraSystem(tools: useToolsEarly)
@@ -588,7 +594,7 @@ final class AppStore {
         ctx.ops = AgentOps(store: self, chatID: id)
         let lastUser = conv.messages.last(where: { $0.role == .user })?.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = prefs.autoSearch && !useToolsEarly && (lastUser?.count ?? 0) >= 6 ? lastUser : nil
-        let useTools = (toolsEnabled || showBrowser) && local == nil
+        let useTools = (toolsEnabled || showBrowser) && local == nil && !cloudAgent
         let servers = mcpServers
         let useSandbox = useTools && SandboxManager.shared.installed
         let smart = prefs.smartTools
@@ -791,6 +797,17 @@ final class AppStore {
                                                 prompt: "用户：\(u.text.prefix(300))\n助手：\(a.text.prefix(300))", kind: "标题")
             if let t, !t.isEmpty { self.mutate(id) { $0.title = String(t.prefix(30)) }; self.save() }
         }
+    }
+
+    /// 云端智能体聊天也带上本地的助手提示词、指令注入、记忆、世界书，以及自己安装的技能（内置技能依赖手机工具，不带）。
+    func sharedInstructions(_ texts: [String]) -> String {
+        let msgs = texts.map { ChatMessage(role: .user, text: $0) }
+        var s = (preset?.prompt ?? "") + worldBookPrompt(msgs) + extraSystem(tools: false)
+        let skills = prefs.skills.filter { $0.enabled && !$0.content.isEmpty }.prefix(8)
+        if !skills.isEmpty {
+            s += "\n\n[可用技能]\n" + skills.map { "## \($0.name)\n" + String($0.content.prefix(1500)) }.joined(separator: "\n\n")
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func extraSystem(tools: Bool) -> String {

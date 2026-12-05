@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import UserNotifications
 
 // Lunos 智能体页：消息按主题分组，点开一个主题就展开成普通聊天；
@@ -6,7 +7,10 @@ import UserNotifications
 
 struct AgentRoute: Identifiable, Hashable {
     var id = UUID()
-    var topic: String
+    /// 对应的聊天记录；聊过才会存下来、才会出现在侧边栏
+    var threadID: UUID
+    /// 从收件箱某个主题进来的才有
+    var topic: String?
     var first: String?
 }
 
@@ -18,6 +22,38 @@ private func relative(_ d: Date?) -> String? {
 
 private func inlineMarkdown(_ s: String) -> AttributedString {
     (try? AttributedString(markdown: s, options: .init(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+}
+
+// MARK: 输入框左侧的“＋”：选云端模型、清空对话
+
+struct AgentPlusMenu: View {
+    @Environment(AppStore.self) private var store
+    let model: AgentModel
+    var onClear: (() -> Void)?
+
+    var body: some View {
+        Menu {
+            if model.cloudProviders.isEmpty {
+                Text("云端还没有模型，先在 更多 › 模型供应商 添加")
+            } else {
+                Section("云端模型") {
+                    ForEach(model.cloudProviders) { r in
+                        Button { Task { await model.useProvider(store.prefs.agent, r.id) } } label: {
+                            Label(r.model.isEmpty ? r.name : r.name + " · " + r.model,
+                                  systemImage: model.cloudActive.contains(r.id) ? "checkmark" : "cpu")
+                        }
+                    }
+                }
+            }
+            if let onClear {
+                Button(role: .destructive, action: onClear) { Label("清空这段对话", systemImage: "trash") }
+            }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 18, weight: .regular)).foregroundStyle(Theme.text)
+                .frame(width: 36, height: 36).background(Theme.userBubble, in: Circle())
+        }
+        .task { if model.cloudProviders.isEmpty { await model.refreshProviders(store.prefs.agent) } }
+    }
 }
 
 // MARK: 主页
@@ -46,8 +82,21 @@ struct AgentHome: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $route) { r in AgentChatView(model: model, route: r) }
-        .task { await model.refresh(cfg) }
+        .task {
+            await model.refresh(cfg)
+            await model.refreshProviders(cfg)
+            if cfg.notify { await AgentPoller.requestAuthorization() }
+        }
+        .onAppear { openPending() }
+        .onChange(of: store.agentThread) { _, _ in openPending() }
         .onChange(of: store.prefs.agent) { _, _ in store.save() }
+    }
+
+    /// 侧边栏点了某段对话 → 直接进入
+    private func openPending() {
+        guard let id = store.agentThread else { return }
+        store.agentThread = nil
+        if let t = AgentThreads.shared.thread(id) { route = AgentRoute(threadID: id, topic: t.topic, first: nil) }
     }
 
     // MARK: 对话（消息流）
@@ -69,7 +118,10 @@ struct AgentHome: View {
                             .font(.system(size: 15)).foregroundStyle(Theme.secondary).padding(.horizontal, 6)
                     }
                     ForEach(model.groups) { g in
-                        AgentTopicBlock(group: g) { Haptic.tap(); route = AgentRoute(topic: g.topic, first: nil) }
+                        AgentTopicBlock(group: g) {
+                            Haptic.tap()
+                            route = AgentRoute(threadID: AgentThreads.shared.forTopic(g.topic)?.id ?? UUID(), topic: g.topic, first: nil)
+                        }
                     }
                     ForEach(model.openDrafts) { d in AgentDraftCard(model: model, draft: d) }
                 }
@@ -91,6 +143,17 @@ struct AgentHome: View {
             }
             .frame(width: 72, height: 72).glass(Circle())
             Text("Lunos").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.secondary)
+            if model.claudeSub, !model.claudeRings.isEmpty {
+                HStack(spacing: 14) {
+                    ForEach(model.claudeRings.prefix(3)) { r in
+                        HStack(spacing: 6) {
+                            UsageRing(percent: r.percent, size: 26, line: 4, showText: false)
+                            Text("\(r.label) \(Int(r.percent.rounded()))%").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -125,6 +188,7 @@ struct AgentHome: View {
 
     private var composer: some View {
         HStack(spacing: 10) {
+            AgentPlusMenu(model: model)
             TextField("发消息给 Lunos", text: $input, axis: .vertical)
                 .lineLimit(1...4).focused($focused).font(.system(size: 17))
                 .submitLabel(.send).onSubmit(send)
@@ -134,7 +198,7 @@ struct AgentHome: View {
                     .background(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Theme.secondary.opacity(0.4) : Theme.text, in: Circle())
             }.buttonStyle(PressStyle())
         }
-        .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8)
+        .padding(.leading, 8).padding(.trailing, 8).padding(.vertical, 8)
         .glass(Capsule())
     }
 
@@ -142,7 +206,7 @@ struct AgentHome: View {
         let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         Haptic.confirm(); input = ""; focused = false
-        route = AgentRoute(topic: "对话", first: t)
+        route = AgentRoute(threadID: UUID(), topic: nil, first: t)
     }
 
     private var tabBar: some View {
@@ -447,7 +511,18 @@ struct AgentMoreView: View {
             Section {
                 NavigationLink { AgentSettingsView() } label: { Label("连接设置", systemImage: "link") }
                 NavigationLink { AgentProvidersView() } label: { Label("模型供应商", systemImage: "key") }
-                NavigationLink { AgentMCPView() } label: { Label("MCP 连接", systemImage: "puzzlepiece.extension") }
+                NavigationLink { AgentMCPView() } label: { Label("MCP 连接（本地云端通用）", systemImage: "puzzlepiece.extension") }
+                NavigationLink { AgentDesktopView() } label: { Label("云端桌面", systemImage: "display") }
+                NavigationLink { AgentClaudeView(model: model) } label: {
+                    HStack {
+                        Label("Claude Code", systemImage: "terminal")
+                        Spacer()
+                        if model.claudeSub, let r = model.claudeRings.first {
+                            UsageRing(percent: r.percent, size: 26, line: 4, showText: false)
+                            Text("\(Int(r.percent.rounded()))%").font(.footnote).foregroundStyle(.secondary)
+                        } else if model.claudeSub { Text("订阅").font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
             } footer: { Text(store.prefs.agent.configured ? "已填写服务器地址。" : "还没有填写服务器地址。") }
             Section("智能体") {
                 NavigationLink { AgentJSONPage(title: "账号", path: "/api/hermes/accounts", keys: ["accounts", "items", "data"]) } label: { Label("账号（邮箱、微信、飞书、QQ）", systemImage: "person.crop.circle") }
@@ -478,8 +553,6 @@ struct AgentSettingsView: View {
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField("API 密钥（hk- 开头）", text: $store.prefs.agent.apiKey)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("模型名", text: $store.prefs.agent.model)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
             } header: { Text("服务器") } footer: {
                 Text("服务器只在 tailnet 内可访问，手机需要先连上 Tailscale。管理接口不需要密钥，只有聊天用密钥。")
             }
@@ -490,17 +563,21 @@ struct AgentSettingsView: View {
                 if !result.isEmpty { Text(result).font(.system(size: 13)).foregroundStyle(Theme.secondary).textSelection(.enabled) }
             }
             Section {
-                Toggle("新消息时本地通知", isOn: $store.prefs.agent.notify)
+                Toggle("云端聊天使用本地指令", isOn: $store.prefs.agent.useLocalInstructions)
+            } footer: { Text("把本地的助手提示词、指令注入、记忆、世界书和自己安装的技能一起带给云端智能体，本地和云端用同一套。") }
+            Section {
+                Toggle("Lunos 新消息通知到手机", isOn: $store.prefs.agent.notify)
                     .onChange(of: store.prefs.agent.notify) { _, on in
                         if on { Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) } }
                     }
-            } footer: { Text("服务器没有推送：App 打开或回到前台时才会去拉取，有新的才通知。") }
+            } footer: { Text("Lunos 有新消息或要你确认的事，会发通知到手机。服务器没有推送：App 打开或回到前台时立刻检查，退到后台后由系统隔一段时间（通常十几分钟以上）唤醒检查，保持 Tailscale 在线。") }
             Section {
-                Button("加到普通聊天的服务商里") {
-                    Haptic.confirm()
-                    result = store.registerAgentProvider() ? "已添加并选中「Lunos 智能体」，主聊天里也能直接用。" : "请先填写服务器地址。"
-                }
-            } footer: { Text("在“＋”面板的「连接方式」里也能一键切到 Hermes。") }
+                Toggle("本地 API 自动同步到云端", isOn: $store.prefs.agent.syncAPIs)
+            } footer: { Text("本地连过的 API（OpenAI 兼容 / Claude）会自动加到云端，Hermes 和 Claude Code 直接用同一批；账号登录和 Gemini 不同步。API 密钥只发给你自己的服务器。") }
+            Section {
+                TextField("桌面网页路径", text: $store.prefs.agent.desktopPath)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            } header: { Text("云端 Linux 桌面") } footer: { Text("云端桌面的网页入口（如 noVNC 的 /vnc.html）。在 更多 › 云端桌面 里打开。") }
         }
         .navigationTitle("连接设置").navigationBarTitleDisplayMode(.inline)
         .onChange(of: store.prefs.agent) { _, _ in store.save() }
@@ -654,6 +731,7 @@ struct AgentMCPView: View {
     @State private var name = ""
     @State private var url = ""
     @State private var adding = false
+    @State private var syncMsg = ""
 
     var body: some View {
         List {
@@ -682,20 +760,23 @@ struct AgentMCPView: View {
                 }
                 if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             } header: { Text("已连接的 MCP") } footer: { Text("这里读的是服务器的文字列表，不是用 MCP 协议直连。向左滑可删除。") }
-            if !pushable.isEmpty {
-                Section {
-                    ForEach(pushable) { sv in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(sv.name).font(.system(size: 16, weight: .medium))
-                                Text(sv.url).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer()
-                            Button("加到云端") { Task { await push(sv) } }.font(.system(size: 14)).buttonStyle(.bordered)
+            Section {
+                ForEach(store.mcpServers.indices, id: \.self) { i in
+                    let sv = store.mcpServers[i]
+                    Toggle(isOn: Binding(
+                        get: { MCPSync.shouldSync(store.mcpServers[i]) },
+                        set: { store.mcpServers[i].cloudSync = $0; store.save(); MCPSync.schedule(store) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(sv.name.isEmpty ? "未命名" : sv.name).font(.system(size: 16))
+                            Text(MCPSync.secretFree(sv) ? sv.url : "带令牌或登录态 · 打开才会上传").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                } header: { Text("手机上的 MCP") } footer: { Text("只列出不带令牌、不用账号登录的公开地址；带密钥或登录态的不会上传，云端要用得在云端单独配置。") }
-            }
+                }
+                Button { Task { syncMsg = "同步中…"; syncMsg = await MCPSync.run(store, force: true); await load() } } label: {
+                    HStack { Text("立即同步"); Spacer(); if !syncMsg.isEmpty { Text(syncMsg).font(.footnote).foregroundStyle(.secondary).lineLimit(1) } }
+                }
+            } header: { Text("手机上的 MCP · 同步到云端") } footer: { Text("手机和云端的连接器自动合成一份：任何一边新增、删除，另一边跟着变。账号登录的令牌不会上传。") }
             Section("添加") {
                 TextField("名字", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
                 TextField("地址", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -721,23 +802,6 @@ struct AgentMCPView: View {
         } catch { self.error = HermesClient.explain(error) }
     }
 
-    private var pushable: [MCPServer] {
-        store.mcpServers.filter { s in
-            s.headers.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && s.oauthToken == nil
-                && !s.url.lowercased().contains("key=") && !s.url.contains("{")
-                && !rows.contains { $0.name == s.name || $0.address == s.url }
-        }
-    }
-
-    private func push(_ s: MCPServer) async {
-        guard let c = HermesClient(store.prefs.agent) else { return }
-        do {
-            _ = try await c.ok("POST", "/api/mcp", body: ["name": s.name, "url": s.url], timeout: 45)
-            Haptic.success()
-            await load()
-        } catch { self.error = "添加失败：" + HermesClient.explain(error) }
-    }
-
     private func add() async {
         guard let c = HermesClient(store.prefs.agent) else { return }
         adding = true; defer { adding = false }
@@ -757,6 +821,145 @@ struct AgentMCPView: View {
     }
 }
 
+// MARK: Claude Code：切换订阅 / API，订阅时显示用量圆环
+
+struct AgentClaudeView: View {
+    @Environment(AppStore.self) private var store
+    let model: AgentModel
+    @State private var rows: [AgentProviderRow] = []
+    @State private var msg: String?
+    @State private var busy = false
+
+    var body: some View {
+        List {
+            Section {
+                if model.claudeSub, !model.claudeRings.isEmpty {
+                    HStack(alignment: .top, spacing: 18) {
+                        ForEach(model.claudeRings) { r in
+                            VStack(spacing: 6) {
+                                UsageRing(percent: r.percent, size: 70, line: 8)
+                                Text(r.label).font(.system(size: 13, weight: .medium))
+                                if let d = r.reset, d > Date() {
+                                    Text("\(d, style: .relative)后重置").font(.system(size: 11)).foregroundStyle(.secondary)
+                                }
+                            }.frame(maxWidth: .infinity)
+                        }
+                    }.padding(.vertical, 6)
+                } else if model.claudeSub {
+                    Text(model.claudeNote ?? "暂时读不到用量").font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text("Claude Code 现在没有走订阅，切到「Claude 订阅」后这里显示用量圆环。").font(.footnote).foregroundStyle(.secondary)
+                }
+            } header: { Text("订阅用量") } footer: {
+                Text("用量由服务器提供：把 Claude 订阅的用量（Anthropic 的 /api/oauth/usage 返回）通过 /api/claude/usage 暴露出来即可，字段含 five_hour / seven_day 的 utilization 和 resets_at。")
+            }
+            Section("连接方式") {
+                modeRow("Claude 订阅", "auto", icon: "person.badge.key")
+                ForEach(rows) { r in modeRow(r.name, r.id, icon: "key") }
+                if let msg { Text(msg).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("Claude Code").navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .refreshable { await model.refreshClaude(store.prefs.agent, force: true) }
+    }
+
+    private func isCurrent(_ id: String) -> Bool {
+        let cur = store.prefs.agent.claudeMode
+        return id == "auto" ? model.claudeSub : cur == id
+    }
+
+    private func modeRow(_ title: String, _ id: String, icon: String) -> some View {
+        Button { Task { await use(id) } } label: {
+            HStack {
+                Label(title, systemImage: isCurrent(id) ? "checkmark" : icon).foregroundStyle(Theme.text)
+                Spacer()
+                if busy { ProgressView() }
+            }
+        }.disabled(busy)
+    }
+
+    private func load() async {
+        guard let c = HermesClient(store.prefs.agent) else { msg = "请先在连接设置里填写服务器地址"; return }
+        if let d = try? await c.ok("GET", "/api/providers") {
+            rows = J.list(J.parse(d), keys: ["providers", "items", "data"]).enumerated().map { AgentProviderRow($1, index: $0) }
+        }
+        await model.refreshClaude(store.prefs.agent, force: true)
+    }
+
+    private func use(_ id: String) async {
+        guard let c = HermesClient(store.prefs.agent) else { return }
+        busy = true; defer { busy = false }
+        do {
+            _ = try await c.ok("POST", "/api/switch", body: ["target": "claude", "provider": id])
+            store.prefs.agent.claudeMode = id; store.save(); Haptic.success()
+            msg = id == "auto" ? "Claude Code 已切到订阅" : "Claude Code 已切到「\(id)」"
+        } catch { msg = "切换失败：" + HermesClient.explain(error) }
+        await model.refreshClaude(store.prefs.agent, force: true)
+    }
+}
+
+// MARK: 云端 Linux 桌面（网页渲染，如 noVNC）
+
+struct AgentWebView: UIViewRepresentable {
+    let url: URL
+    let reloadToken: Int
+
+    func makeUIView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.allowsInlineMediaPlayback = true
+        let w = WKWebView(frame: .zero, configuration: cfg)
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.scrollView.backgroundColor = .clear
+        w.scrollView.contentInsetAdjustmentBehavior = .never
+        w.load(URLRequest(url: url))
+        context.coordinator.token = reloadToken
+        return w
+    }
+
+    func updateUIView(_ w: WKWebView, context: Context) {
+        if context.coordinator.token != reloadToken {
+            context.coordinator.token = reloadToken
+            w.load(URLRequest(url: url))
+        }
+    }
+
+    func makeCoordinator() -> Coord { Coord() }
+    final class Coord { var token = 0 }
+}
+
+struct AgentDesktopView: View {
+    @Environment(AppStore.self) private var store
+    @State private var token = 0
+
+    private var url: URL? {
+        let cfg = store.prefs.agent
+        guard cfg.configured else { return nil }
+        var p = cfg.desktopPath.trimmingCharacters(in: .whitespaces)
+        if !p.hasPrefix("/") { p = "/" + p }
+        return URL(string: cfg.root + p)
+    }
+
+    var body: some View {
+        Group {
+            if let url {
+                AgentWebView(url: url, reloadToken: token).ignoresSafeArea(edges: .bottom)
+            } else {
+                Text("先在 更多 › 连接设置 填写服务器地址").foregroundStyle(Theme.secondary)
+            }
+        }
+        .background(Theme.bg)
+        .navigationTitle("云端桌面").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { Haptic.tap(); token += 1 } label: { Image(systemName: "arrow.clockwise") }
+            }
+        }
+    }
+}
+
 // MARK: 诊断
 
 struct AgentDiagView: View {
@@ -764,7 +967,7 @@ struct AgentDiagView: View {
     private struct Probe: Identifiable { let id: String; var out = "" ; var done = false }
     @State private var probes: [Probe] = [
         "/api/health", "/api/providers", "/api/active", "/api/hermes/status", "/api/hermes/inbox", "/api/hermes/drafts",
-        "/api/hermes/accounts", "/api/hermes/connectors", "/api/hermes/cron", "/api/mcp", "/v1/models",
+        "/api/hermes/accounts", "/api/hermes/connectors", "/api/hermes/cron", "/api/mcp", "/api/claude/usage", "/api/usage", "/v1/models",
     ].map { Probe(id: $0) }
     @State private var running = false
 
@@ -826,10 +1029,20 @@ struct AgentChatView: View {
     @FocusState private var focused: Bool
 
     private var topicItems: [AgentInboxItem] {
-        route.topic == "对话" ? [] : (model.groups.first { $0.topic == route.topic }?.items ?? [])
+        guard let t = route.topic else { return [] }
+        return model.groups.first { $0.topic == t }?.items ?? []
     }
     private var topicDrafts: [AgentDraft] {
-        route.topic == "对话" ? [] : model.openDrafts.filter { $0.title == route.topic }
+        guard let t = route.topic else { return [] }
+        return model.openDrafts.filter { $0.title == t }
+    }
+    private var pageTitle: String {
+        route.topic ?? AgentThreads.shared.thread(route.threadID)?.title ?? "Lunos"
+    }
+    private func persist() {
+        var ms = msgs
+        if ms.last?.role == "assistant", ms.last?.text.isEmpty == true { ms.removeLast() }
+        AgentThreads.shared.put(AgentThread(id: route.threadID, topic: route.topic, msgs: ms))
     }
 
     var body: some View {
@@ -858,14 +1071,14 @@ struct AgentChatView: View {
         }
         .background(Theme.bg)
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-        .navigationTitle(route.topic).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(pageTitle).navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard !started else { return }
             started = true
-            msgs = model.threads[route.topic] ?? []
+            msgs = AgentThreads.shared.thread(route.threadID)?.msgs ?? []
             if let f = route.first { send(f) }
         }
-        .onDisappear { task?.cancel() }
+        .onDisappear { task?.cancel(); persist() }
     }
 
     @ViewBuilder
@@ -885,6 +1098,7 @@ struct AgentChatView: View {
 
     private var composer: some View {
         HStack(spacing: 10) {
+            AgentPlusMenu(model: model, onClear: msgs.isEmpty ? nil : { task?.cancel(); streaming = false; msgs = []; AgentThreads.shared.delete(route.threadID) })
             TextField("发消息", text: $input, axis: .vertical)
                 .lineLimit(1...5).focused($focused).font(.system(size: 17))
             Button {
@@ -896,7 +1110,7 @@ struct AgentChatView: View {
                     .background(!streaming && input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Theme.secondary.opacity(0.4) : Theme.text, in: Circle())
             }.buttonStyle(PressStyle())
         }
-        .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 8)
+        .padding(.leading, 8).padding(.trailing, 8).padding(.vertical, 8)
         .glass(Capsule())
         .frame(maxWidth: Theme.maxWidth)
         .padding(.horizontal, 16).padding(.bottom, 6).padding(.top, 6)
@@ -914,10 +1128,14 @@ struct AgentChatView: View {
         msgs.append(AgentMsg(role: "user", text: t))
         msgs.append(AgentMsg(role: "assistant", text: ""))
         var payload: [[String: String]] = []
-        if !topicItems.isEmpty {
+        var sys = ""
+        // 本地的指令（助手提示词、指令注入、记忆、世界书、技能）云端也用同一套
+        if store.prefs.agent.useLocalInstructions { sys = store.sharedInstructions(msgs.map { $0.text }) }
+        if let topic = route.topic, !topicItems.isEmpty {
             let ctx = topicItems.map { "- " + $0.text }.joined(separator: "\n")
-            payload.append(["role": "system", "content": "用户正在查看你发给他的主题「\(route.topic)」，相关消息如下：\n\(ctx)"])
+            sys += (sys.isEmpty ? "" : "\n\n") + "用户正在查看你发给他的主题「\(topic)」，相关消息如下：\n\(ctx)"
         }
+        if !sys.isEmpty { payload.append(["role": "system", "content": sys]) }
         for m in msgs.dropLast() { payload.append(["role": m.role, "content": m.text]) }
         let modelName = store.prefs.agent.model.trimmingCharacters(in: .whitespaces).isEmpty ? "hermes-agent" : store.prefs.agent.model
         streaming = true; err = nil
@@ -931,7 +1149,7 @@ struct AgentChatView: View {
             }
             if msgs.last?.role == "assistant", msgs.last?.text.isEmpty == true { msgs.removeLast() }
             streaming = false
-            model.threads[route.topic] = msgs
+            persist()
         }
     }
 }

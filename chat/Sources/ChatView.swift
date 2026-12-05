@@ -6,10 +6,6 @@ struct ChatView: View {
     @Environment(AppStore.self) private var store
     let openSidebar: () -> Void
     @State private var showExport = false
-    @State private var call = VoiceCall()
-    @State private var callLive = false
-
-    private var inCall: Bool { store.showVoiceCall }
 
     // MARK: 主体
 
@@ -33,31 +29,11 @@ struct ChatView: View {
         .safeAreaInset(edge: .top, spacing: 0) { topBar }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .animation(.easeInOut(duration: 0.25), value: store.current?.messages.isEmpty)
-        .onChange(of: store.showVoiceCall) { _, on in
-            if on { startCall() } else { endCall() }
-        }
-        .onAppear {
-            Haptic.prepare()
-            if store.showVoiceCall { startCall() }
-        }
+        .onAppear { Haptic.prepare() }
         .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet().popup() }
         .sheet(isPresented: $store.showTools) { ToolsSheet().popup() }
         .sheet(isPresented: $store.showMiniMap) { MiniMapSheet().popup() }
         .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c).popup() } }
-    }
-
-    private func startCall() {
-        guard !callLive else { return }
-        callLive = true
-        Haptic.press()
-        Task { await call.start(store: store) }
-    }
-
-    private func endCall() {
-        guard callLive else { return }
-        callLive = false
-        call.end()
-        Haptic.confirm()
     }
 
     // MARK: 空状态
@@ -154,15 +130,11 @@ struct ChatView: View {
                 .onTapGesture { store.errorText = nil }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if let plan = store.current?.plan, !plan.isEmpty, !inCall {
+            if let plan = store.current?.plan, !plan.isEmpty {
                 PlanCard(items: plan).transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !(store.current?.seats.isEmpty ?? true), !inCall { CollabBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
-            if inCall {
-                CallBar(call: call).transition(.move(edge: .bottom).combined(with: .opacity))
-            } else {
-                ComposerBar(onExport: { showExport = true }).transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            if !(store.current?.seats.isEmpty ?? true) { CollabBar().transition(.move(edge: .bottom).combined(with: .opacity)) }
+            ComposerBar(onExport: { showExport = true }).transition(.move(edge: .bottom).combined(with: .opacity))
         }
         .frame(maxWidth: Theme.maxWidth)
         .padding(.horizontal, 14).padding(.bottom, 6)
@@ -173,7 +145,6 @@ struct ChatView: View {
         }
         .animation(.snappy(duration: 0.3), value: store.errorText)
         .animation(.snappy(duration: 0.3), value: store.approval?.id)
-        .animation(.spring(response: 0.45, dampingFraction: 0.86), value: inCall)
         .animation(.snappy, value: store.current?.plan)
     }
 

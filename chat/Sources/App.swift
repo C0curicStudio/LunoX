@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import BackgroundTasks
 
 extension Notification.Name {
     static let lunoRunPrompt = Notification.Name("lunoRunPrompt")
@@ -8,7 +9,14 @@ extension Notification.Name {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        AgentBG.register()
         return true
+    }
+
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        if let d = UserDefaults.standard.data(forKey: "agent.cfg"), let cfg = try? JSONDecoder().decode(AgentConfig.self, from: d), cfg.configured, cfg.notify {
+            AgentBG.schedule()
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -16,6 +24,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.notification.request.content.userInfo["agent"] as? Bool == true {
+            await MainActor.run { NotificationCenter.default.post(name: .lunoOpenAgent, object: nil) }
+        }
         if let p = response.notification.request.content.userInfo["prompt"] as? String {
             await MainActor.run { NotificationCenter.default.post(name: .lunoRunPrompt, object: p) }
         }

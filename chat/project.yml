@@ -51,7 +51,8 @@ targets:
           UIColorName: LaunchBG
         UIRequiresFullScreen: false
         UIFileSharingEnabled: true
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [app.lunox.agent.poll]
         LSSupportsOpeningDocumentsInPlace: true
         NSCameraUsageDescription: 用于拍照发送给模型
         NSMicrophoneUsageDescription: 用于语音输入

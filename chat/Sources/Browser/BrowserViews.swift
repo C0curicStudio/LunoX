@@ -396,7 +396,6 @@ struct StartPageView: View {
                 HStack(spacing: 12) {
                     action("bubble.left", "问 AI", askAI)
                     action("bubble.left.and.bubble.right", "对话") { store.showBrowser = false }
-                    action("waveform", "语音通话") { store.showVoiceCall = true }
                 }.padding(.horizontal, 20)
 
                 if !browser.bookmarks.isEmpty {
@@ -492,7 +491,6 @@ struct BrowserMenu: View {
                 Section {
                     row("books.vertical", "书签、历史与下载") { close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showLibrary = true } }
                     row("bubble.left.and.bubble.right", "对话") { close(); store.showBrowser = false }
-                    row("waveform", "语音通话") { close(); store.showVoiceCall = true }
                     row("gearshape", "浏览器设置") { close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { showSettings = true } }
                     row("slider.horizontal.3", "应用设置") { close(); store.showSettings = true }
                 }
