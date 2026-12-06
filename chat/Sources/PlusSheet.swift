@@ -88,6 +88,11 @@ struct PlusSheet: View {
                             }
                         }
                     } else {
+                    if store.cloudMode && store.cloudAgent == "cc" {
+                        card {
+                            navRow("point.3.connected.trianglepath.dotted", "仓库与环境", value: Workspace.shared.summary) { path.append("ws") }
+                        }
+                    }
                     card {
                         navRow("arrow.left.arrow.right", "连接方式", value: store.cloudMode ? (store.cloudAgent == "hermes" ? "Hermes" : "订阅账号") : "API") { path.append("conn") }
                     }
@@ -141,7 +146,7 @@ struct PlusSheet: View {
                     else { Button("添加 \(chosen.count) 张") { attach() }.fontWeight(.semibold) }
                 }
             }
-            .navigationDestination(for: String.self) { k in if k == "conn" { ConnectionPage(done: { dismiss() }) } else { permPage } }
+            .navigationDestination(for: String.self) { k in if k == "conn" { ConnectionPage(done: { dismiss() }) } else if k == "ws" { WorkspacePage() } else { permPage } }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

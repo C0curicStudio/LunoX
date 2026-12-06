@@ -49,7 +49,10 @@ extension AppStore {
             var sawOutput = false
             do {
                 await Tailscale.shared.ensureRunning()
-                _ = try await dev.run(["op": "cc_run", "rid": rid, "prompt": prompt, "session": session, "perm": perm, "fork": fork, "system": system])
+                let ws = Workspace.shared
+                let cwd = try await ws.prepare() ?? ""
+                _ = try await dev.run(["op": "cc_run", "rid": rid, "prompt": prompt, "session": session, "perm": perm, "fork": fork, "system": system,
+                                       "cwd": cwd, "env": ws.envVars])
                 var off = 0
                 while !Task.isCancelled {
                     do {

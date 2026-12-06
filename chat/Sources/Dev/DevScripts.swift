@@ -306,6 +306,7 @@ elif op == "cc_run":
     with open(d + "/" + rid + ".in", "w") as f:
         f.write(P["prompt"])
     args = "claude -p --output-format stream-json --verbose --permission-mode " + shlex.quote(P.get("perm", "acceptEdits"))
+    envs = "".join("export %s=%s; " % (k, shlex.quote(str(v))) for k, v in (P.get("env") or {}).items() if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", k))
     if P.get("system"):
         with open(d + "/" + rid + ".sys", "w") as f:
             f.write(P["system"])
@@ -314,6 +315,7 @@ elif op == "cc_run":
         args += " --resume " + shlex.quote(P["session"])
         if P.get("fork"):
             args += " --fork-session"
+    args = envs + args
     sh_cmd = "cd %s && %s < %s.in > %s.out 2> %s.err; echo $? > %s.done" % (shlex.quote(cwd), args, shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid), shlex.quote(d + "/" + rid))
     proc = subprocess.Popen(["sh", "-c", sh_cmd], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     open(d + "/" + rid + ".pid", "w").write(str(proc.pid))
@@ -377,6 +379,54 @@ elif op == "cc_usage":
             out["error"] = "用量接口返回 HTTP %s" % e.code
         except Exception as e:
             out["error"] = str(e)[:120]
+
+elif op == "gh_api":
+    hd = {"Accept": "application/vnd.github+json", "User-Agent": "luno", "X-GitHub-Api-Version": "2022-11-28"}
+    if P.get("token"):
+        hd["Authorization"] = "Bearer " + P["token"]
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://api.github.com" + P["path"], headers=hd), timeout=20) as r:
+            out["body"] = r.read().decode()
+    except urllib.error.HTTPError as e:
+        out["error"] = "GitHub 返回 HTTP %s%s" % (e.code, "（令牌无效或没有权限）" if e.code in (401, 403) else "")
+    except Exception as e:
+        out["error"] = str(e)[:120]
+
+elif op == "repo_prepare":
+    import base64, hashlib
+    repo, branch, tok = P.get("repo", ""), P.get("branch") or "", P.get("token") or ""
+    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo) or (branch and not re.match(r"^[A-Za-z0-9_./-]+$", branch)):
+        out["error"] = "仓库或分支名不合法"
+    else:
+        dirn = HOME + "/work/" + repo.replace("/", "__")
+        hdr = ""
+        if tok:
+            hdr = "-c http.extraHeader=" + shlex.quote("Authorization: Basic " + base64.b64encode(("x-access-token:" + tok).encode()).decode())
+        os.makedirs(HOME + "/work", exist_ok=True)
+        if not os.path.isdir(dirn + "/.git"):
+            r = subprocess.run("git %s clone %s %s" % (hdr, shlex.quote("https://github.com/" + repo + ".git"), shlex.quote(dirn)), shell=True, capture_output=True, text=True, timeout=240)
+            if r.returncode != 0:
+                out["error"] = "克隆失败：" + (r.stderr or "")[-200:]
+        if "error" not in out:
+            if branch:
+                bq = shlex.quote(branch)
+                subprocess.run("cd %s && git %s fetch --all --prune && (git checkout %s || git checkout -b %s origin/%s) && (git %s pull --ff-only || true)" % (shlex.quote(dirn), hdr, bq, bq, bq, hdr), shell=True, capture_output=True, text=True, timeout=120)
+            else:
+                subprocess.run("cd %s && git %s pull --ff-only || true" % (shlex.quote(dirn), hdr), shell=True, capture_output=True, text=True, timeout=120)
+            out["cwd"] = dirn
+            script = P.get("script") or ""
+            if script.strip():
+                mk = dirn + "/.git/luno_setup_" + hashlib.md5(script.encode()).hexdigest()[:10]
+                if not os.path.exists(mk):
+                    open(mk, "w").write("1")
+                    envv = dict(os.environ)
+                    for k, v in (P.get("vars") or {}).items():
+                        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", k):
+                            envv[k] = str(v)
+                    os.makedirs(HOME + "/.luno", exist_ok=True)
+                    lg = open(HOME + "/.luno/setup.log", "a")
+                    subprocess.Popen(["bash", "-c", script], cwd=dirn, env=envv, stdout=lg, stderr=lg, stdin=subprocess.DEVNULL, start_new_session=True)
+                    out["note"] = "设置脚本已在后台运行"
 
 elif op == "skills_sync":
     # 本地安装的技能同步到云端：Claude Code（~/.claude/skills）和 Hermes（~/.hermes/skills）共用同一份 SKILL.md
