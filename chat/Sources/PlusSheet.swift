@@ -43,6 +43,13 @@ final class RecentPhotos {
     }
 }
 
+struct PlusAction: Identifiable {
+    var icon: String
+    var title: String
+    var run: () -> Void
+    var id: String { title }
+}
+
 struct PlusSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -52,6 +59,9 @@ struct PlusSheet: View {
     var allPhotos: () -> Void
     var export: () -> Void
     var insertText: (String) -> Void
+    /// Lunos 用：给了就换成这几项（模型、待确认、桌面…），并隐藏本地才有的连接方式 / 权限 / 插件等
+    var lunosActions: [PlusAction] = []
+    private var isLunos: Bool { !lunosActions.isEmpty }
 
     @State private var recent = RecentPhotos()
     @State private var chosen: [String] = []
@@ -65,9 +75,19 @@ struct PlusSheet: View {
                     photoStrip
                     card {
                         row("camera", "相机") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { camera() } }
-                        divider
-                        row("doc.badge.arrow.up", "添加文件") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { files() } }
+                        if !isLunos {
+                            divider
+                            row("doc.badge.arrow.up", "添加文件") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { files() } }
+                        }
                     }
+                    if isLunos {
+                        card {
+                            ForEach(Array(lunosActions.enumerated()), id: \.element.id) { i, a in
+                                if i > 0 { divider }
+                                row(a.icon, a.title) { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { a.run() } }
+                            }
+                        }
+                    } else {
                     card {
                         navRow("arrow.left.arrow.right", "连接方式", value: store.cloudMode ? (store.cloudAgent == "hermes" ? "Hermes" : "订阅账号") : "API") { path.append("conn") }
                     }
@@ -88,6 +108,7 @@ struct PlusSheet: View {
                             dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.showTools = true }
                         }
                     }
+                    }
                     card {
                         if !store.presets.isEmpty {
                             Menu {
@@ -104,7 +125,7 @@ struct PlusSheet: View {
                             } label: { rowLabel("text.badge.plus", "快捷短语", value: nil, chevron: true) }
                             divider
                         }
-                        if !(store.current?.messages.isEmpty ?? true) {
+                        if !isLunos, !(store.current?.messages.isEmpty ?? true) {
                             row("square.and.arrow.up", "导出对话") { dismiss(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { export() } }
                         }
                     }

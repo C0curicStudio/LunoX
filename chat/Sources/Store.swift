@@ -338,12 +338,27 @@ final class AppStore {
 
     /// 确保有一个 Lunos 对话（置顶，图标不同，和其它云端对话放一起）
     @discardableResult func ensureLunos() -> UUID {
-        if let c = conversations.first(where: { $0.lunos && $0.parent == nil }) { return c.id }
+        // 收件箱、草稿都进置顶的那一个主 Lunos 对话；“新对话”另开的 Lunos 页不置顶
+        if let c = conversations.first(where: { $0.lunos && $0.parent == nil && $0.pinned }) ?? conversations.first(where: { $0.lunos && $0.parent == nil }) { return c.id }
         var c = Conversation()
         c.cloud = true; c.agent = "hermes"; c.lunos = true; c.pinned = true; c.title = "Lunos"
         conversations.insert(c, at: 0)
         save()
         return c.id
+    }
+
+    /// 在 Lunos 里新开一个对话：还是 Lunos 的聊天页（Hermes），不是普通聊天页
+    func newLunosChat() {
+        let main = ensureLunos()
+        if let cur = current, cur.lunos, cur.parent == nil, cur.messages.isEmpty { return }
+        if let e = conversations.first(where: { $0.lunos && $0.parent == nil && $0.messages.isEmpty && $0.id != main }) {
+            currentID = e.id; errorText = nil; return
+        }
+        var c = Conversation()
+        c.cloud = true; c.agent = "hermes"; c.lunos = true; c.title = "新对话"
+        conversations.insert(c, at: 0)
+        currentID = c.id; errorText = nil
+        save()
     }
 
     func openLunos() {

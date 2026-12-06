@@ -293,6 +293,36 @@ final class CloudSync {
         await HubModel.shared.refresh(store.hubProvider)
     }
 
+    /// 反过来：把云端 Hermes 上已有的 MCP 连接器拉到本地（按地址去重）
+    static func pullMCP(_ store: AppStore, _ c: HubClient) async -> String {
+        guard let d = try? await c.ok("GET", "/api/mcp", timeout: 30) else { return "读取云端连接器失败" }
+        var found: [(name: String, url: String)] = []
+        let root = J.parse(d)
+        let rows = J.list(root, keys: ["servers", "mcp", "items", "data", "list"])
+        if !rows.isEmpty {
+            for r in rows { if let u = J.pick(r, ["url", "endpoint", "address"]), u.hasPrefix("http") { found.append((J.pick(r, ["name", "id", "title"]) ?? (URL(string: u)?.host ?? "连接器"), u)) } }
+        } else {
+            var text = String(decoding: d, as: UTF8.self)
+            if let o = root as? [String: Any], let t = o["text"] as? String { text = t }
+            let re = try? NSRegularExpression(pattern: "https?://[^\\s,)\"'>\\]]+")
+            for line in text.components(separatedBy: "\n") {
+                let ns = line as NSString
+                guard let m = re?.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
+                let u = ns.substring(with: m.range)
+                var n = ns.substring(to: m.range.location)
+                n = n.trimmingCharacters(in: CharacterSet(charactersIn: " -*•:：=[]()·\t"))
+                found.append((n.isEmpty ? (URL(string: u)?.host ?? "连接器") : n, u))
+            }
+        }
+        var added = 0
+        for f in found where !store.mcpServers.contains(where: { $0.url == f.url }) {
+            var s = MCPServer(); s.name = f.name; s.url = f.url; s.enabled = true
+            store.mcpServers.append(s); added += 1
+        }
+        if added > 0 { store.save() }
+        return found.isEmpty ? "云端还没有连接器" : (added > 0 ? "已从云端拉取 \(added) 个连接器到本地" : "本地已经有云端的全部连接器")
+    }
+
     /// Hermes 的 MCP：POST /api/mcp（云端按名字/地址去重）
     static func pushMCP(_ store: AppStore, _ c: HubClient) async -> String {
         var text = ""
@@ -877,6 +907,14 @@ struct CloudModelPicker: View {
                         Task { await sync.run(store, force: true) }
                     } label: {
                         HStack { Label("同步本地 API / 连接器 / 技能到云端", systemImage: "arrow.triangle.2.circlepath"); Spacer(); if sync.running { ProgressView() } }
+                            .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.accent).padding(.horizontal, 16).frame(height: 48)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }.buttonStyle(PressStyle(scale: 0.97))
+                    Button {
+                        Haptic.tap()
+                        Task { if let c = store.hubClient { sync.note = await CloudSync.pullMCP(store, c) } }
+                    } label: {
+                        HStack { Label("从云端拉取连接器（MCP）到本地", systemImage: "arrow.down.circle"); Spacer() }
                             .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.accent).padding(.horizontal, 16).frame(height: 48)
                             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }.buttonStyle(PressStyle(scale: 0.97))

@@ -162,6 +162,8 @@ struct CloudChatView: View {
     @State private var showRuns = false
     @State private var study: StudyKind?
     @State private var tick = 0
+    @State private var showPlus = false
+    @State private var sum = StudySummary()
     @State private var pending: [Attachment] = []
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -186,6 +188,15 @@ struct CloudChatView: View {
         .sheet(isPresented: $showModels) { CloudModelPicker(lunos: true).popup() }
         .sheet(isPresented: $showDrafts) { DraftsSheet() }
         .sheet(isPresented: $showRuns) { RunsSheet() }
+        .sheet(isPresented: $showPlus) {
+            PlusSheet(
+                addImages: { list in
+                    for d in list { if let a = Attachments.makeImage(d, name: "作业") { withAnimation(.snappy) { pending.append(a) } } }
+                },
+                camera: { showCamera = true }, files: { }, allPhotos: { showPhotos = true },
+                export: { }, insertText: { text += (text.isEmpty ? "" : " ") + $0 },
+                lunosActions: lunosActions)
+        }
         .sheet(item: $study) { k in
             StudyHub(initial: k) { q in text = q; focused = true }.presentationDetents([.large]).presentationDragIndicator(.visible)
         }
@@ -210,49 +221,48 @@ struct CloudChatView: View {
     // MARK: 顶栏：菜单 · 当前 agent · 更多
 
     private var topBar: some View {
-        Group {
+        HStack {
+            if conv?.parent != nil { circle("chevron.left") { withAnimation(.snappy) { store.closeBranch() } } }
+            else { circle("line.3.horizontal") { openSidebar() } }
+            Spacer()
             if let cv = conv, cv.parent != nil {
-                HStack {
-                    circle("chevron.left") { withAnimation(.snappy) { store.closeBranch() } }
-                    Spacer()
-                    Text(cv.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                        .padding(.horizontal, 16).frame(height: 44).glass(Capsule(), interactive: false)
-                    Spacer()
-                    Color.clear.frame(width: 44, height: 44)
-                }
-                .padding(.horizontal, 14).padding(.vertical, 4).background(Theme.bg)
+                Text(cv.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    .padding(.horizontal, 16).frame(height: 44).glass(Capsule(), interactive: false)
             } else {
-                Color.clear.frame(height: 6).background(Theme.bg)
+                LunosMark(size: 36).frame(width: 64, height: 64).glass(Circle(), interactive: false)
+            }
+            Spacer()
+            HStack(spacing: 8) {
+                circle("desktopcomputer") { store.openCloudDesktop() }
+                circle("square.and.pencil") { withAnimation(.snappy) { store.newLunosChat() } }
             }
         }
+        .padding(.horizontal, 14).padding(.vertical, 4).background(Theme.bg)
     }
 
-    // MARK: 底部导航：对话 · Lunos · 云电脑 · 新对话（浮动玻璃条）
+    // MARK: 底部导航：待办 · 错题 · 周小结 · 文件 · 定时（浮动玻璃条）
 
     private var tabBar: some View {
         HStack(spacing: 2) {
-            tab("line.3.horizontal", "对话", selected: false) { openSidebar() }
-            tab(nil, "Lunos", selected: true) { }
-            tab("desktopcomputer", "云电脑", selected: false) { store.openCloudDesktop() }
-            tab("square.and.pencil", "新对话", selected: false) { withAnimation(.snappy) { store.newChat() } }
+            ForEach(StudyKind.allCases) { k in
+                tab(k.icon, k.title, tint: k.color, badge: k == .todo && sum.urgent) { study = k }
+            }
         }
         .padding(.horizontal, 6).padding(.vertical, 6)
         .glass(Capsule(), interactive: false)
-        .padding(.horizontal, 20).padding(.bottom, 2)
+        .padding(.horizontal, 16).padding(.bottom, 2)
         .transition(.move(edge: .bottom).combined(with: .opacity))
+        .task { await sum.refresh(store) }
     }
 
-    private func tab(_ icon: String?, _ label: String, selected: Bool, _ act: @escaping () -> Void) -> some View {
+    private func tab(_ icon: String, _ label: String, tint: Color, badge: Bool, _ act: @escaping () -> Void) -> some View {
         Button { Haptic.tap(); act() } label: {
             VStack(spacing: 3) {
-                Group {
-                    if let icon { Image(systemName: icon).font(.system(size: 21, weight: .medium)) } else { LunosMark(size: 24) }
-                }.frame(height: 26)
-                Text(label).font(.system(size: 11, weight: .medium))
+                Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundStyle(tint).frame(height: 26)
+                    .overlay(alignment: .topTrailing) { if badge { Circle().fill(Color.red).frame(width: 9, height: 9).offset(x: 6, y: -1) } }
+                Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text)
             }
-            .foregroundStyle(selected ? Theme.accent : Theme.text)
             .frame(maxWidth: .infinity).frame(height: 52)
-            .background(selected ? Theme.accent.opacity(0.16) : Color.clear, in: Capsule())
             .contentShape(Capsule())
         }.buttonStyle(PressStyle(scale: 0.92))
     }
@@ -270,7 +280,6 @@ struct CloudChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 6) {
-                    StudyStrip { study = $0 }.padding(.bottom, 8)
                     ForEach(conv?.messages.filter { !$0.hidden } ?? []) { m in
                         bubble(m).id(m.id)
                     }
@@ -394,22 +403,26 @@ struct CloudChatView: View {
     private var canSend: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty || !pending.isEmpty }
 
     private var plusMenu: some View {
-        Menu {
-            Button { showPhotos = true } label: { Label("相册（作业照片）", systemImage: "photo") }
-            Button { showCamera = true } label: { Label("拍照", systemImage: "camera") }
-            Button { showModels = true } label: { Label("模型与供应商", systemImage: "cpu") }
-            Button { showDrafts = true } label: { Label("待确认", systemImage: "checkmark.circle") }
-            Button { showRuns = true } label: { Label("任务与提问", systemImage: "questionmark.bubble") }
-            Button { study = .todo } label: { Label("学习笔记", systemImage: "checklist") }
-            Button { store.showCloudConnect = true } label: { Label("连接设置", systemImage: "cloud") }
-            Button { store.openCloudDesktop() } label: { Label("云端桌面", systemImage: "desktopcomputer") }
-            if let id = conv?.id, !(conv?.messages.isEmpty ?? true) {
-                Button(role: .destructive) { store.mutate(id) { $0.messages = [] }; store.save() } label: { Label("清空这段对话", systemImage: "trash") }
-            }
-        } label: {
+        Button { Haptic.tap(); focused = false; showPlus = true } label: {
             Image(systemName: "plus").font(.system(size: 20)).foregroundStyle(Theme.text)
                 .frame(width: 40, height: 40).background(Theme.userBubble, in: Circle()).contentShape(Circle())
+        }.buttonStyle(PressStyle())
+    }
+
+    /// 底部抽屉里 Lunos 专用的几项
+    private var lunosActions: [PlusAction] {
+        var a: [PlusAction] = [
+            PlusAction(icon: "cpu", title: "模型与供应商") { showModels = true },
+            PlusAction(icon: "checkmark.circle", title: "待确认") { showDrafts = true },
+            PlusAction(icon: "questionmark.bubble", title: "任务与提问") { showRuns = true },
+            PlusAction(icon: "checklist", title: "学习笔记") { study = .todo },
+            PlusAction(icon: "desktopcomputer", title: "云端桌面") { store.openCloudDesktop() },
+            PlusAction(icon: "cloud", title: "连接设置") { store.showCloudConnect = true },
+        ]
+        if let id = conv?.id, !(conv?.messages.isEmpty ?? true) {
+            a.append(PlusAction(icon: "trash", title: "清空这段对话") { store.mutate(id) { $0.messages = [] }; store.save() })
         }
+        return a
     }
 
     private var sendButton: some View {
