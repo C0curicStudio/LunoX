@@ -298,6 +298,10 @@ struct CloudChatView: View {
             .onChange(of: conv?.messages.count) { _, _ in withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) } }
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: tick) { _, _ in DispatchQueue.main.async { withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) } } }
+            .defaultScrollAnchor(.bottom)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                for d in [0.05, 0.25, 0.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { proxy.scrollTo("end", anchor: .bottom) } }
+            }
             .onChange(of: focused) { _, f in
                 guard f else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) } }

@@ -356,6 +356,9 @@ struct MCPCatalogEntry: Identifiable {
               url: "https://mcp.exa.ai/mcp?exaApiKey={token}", tokenHint: "Exa API Key（可留空）", header: nil),
         .init(name: "Tavily", summary: "面向 AI 的搜索与网页提取", domain: "tavily.com", url: "https://mcp.tavily.com/mcp/", tokenHint: "Tavily API Key", tokenRequired: true),
         .init(name: "高德地图", summary: "地点搜索、路线规划、天气", domain: "amap.com", url: "https://mcp.amap.com/mcp?key={token}", tokenHint: "高德 Web 服务 Key", tokenRequired: true, header: nil),
+        .init(name: "百度地图", summary: "地点检索、路线规划、天气、地理编码", domain: "map.baidu.com", url: "https://mcp.map.baidu.com/mcp?ak={token}", tokenHint: "百度地图开放平台 AK", tokenRequired: true, header: nil),
+        .init(name: "智谱联网搜索", summary: "国内可用的网页搜索（智谱 Web Search）", domain: "bigmodel.cn", url: "https://open.bigmodel.cn/api/mcp/web_search_prime/mcp", tokenHint: "智谱 API Key", tokenRequired: true),
+        .init(name: "智谱网页读取", summary: "读取网页正文（智谱 Web Reader）", domain: "bigmodel.cn", url: "https://open.bigmodel.cn/api/mcp/web_reader/mcp", tokenHint: "智谱 API Key", tokenRequired: true),
     ]
 }
 
