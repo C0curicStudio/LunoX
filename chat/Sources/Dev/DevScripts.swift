@@ -323,12 +323,17 @@ elif op == "cc_poll":
     d = HOME + "/.luno/run/" + P["rid"]
     off = int(P.get("offset", 0))
     chunk = b""
-    try:
-        with open(d + ".out", "rb") as f:
-            f.seek(off)
-            chunk = f.read()
-    except Exception:
-        pass
+    t_end = time.time() + min(float(P.get("wait", 0)), 20)
+    while True:
+        try:
+            with open(d + ".out", "rb") as f:
+                f.seek(off)
+                chunk = f.read()
+        except Exception:
+            chunk = b""
+        if chunk.rfind(b"\n") >= 0 or os.path.exists(d + ".done") or time.time() >= t_end:
+            break
+        time.sleep(0.15)
     cut = chunk.rfind(b"\n") + 1
     done = os.path.exists(d + ".done")
     if done and cut < len(chunk):

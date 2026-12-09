@@ -48,7 +48,7 @@ extension AppStore {
                 var off = 0
                 while !Task.isCancelled {
                     do {
-                        let r = try await dev.run(["op": "cc_poll", "rid": rid, "offset": off])
+                        let r = try await dev.run(["op": "cc_poll", "rid": rid, "offset": off, "wait": 8])
                         failures = 0
                         off = r["offset"] as? Int ?? off
                         for line in (r["text"] as? String ?? "").split(separator: "\n") { sawOutput = true; self.applyCC(id, String(line)) }
@@ -65,7 +65,7 @@ extension AppStore {
                         try await Task.sleep(nanoseconds: 2_000_000_000)
                         continue
                     }
-                    try await Task.sleep(nanoseconds: 800_000_000)
+                    try await Task.sleep(nanoseconds: 80_000_000)
                 }
                 if Task.isCancelled { _ = try? await dev.run(["op": "cc_stop", "rid": rid]) }
             } catch {
