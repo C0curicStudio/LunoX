@@ -115,6 +115,11 @@ final class DesktopSession {
     var phase = Phase.idle
     var frame: CGImage?
     var viewOnly = true
+    /// 走 agent-hub 管理接口（不用填 VNC 地址）；此时“接管”会向云端申请桌面的操作权
+    var hubMode = false
+    private var hub: HubClient?
+    private var viewerID: String?
+    private var holding = false
     private var link: DesktopLink?
     private var task: Task<Void, Never>?
     private var buttons: UInt8 = 0
@@ -138,7 +143,52 @@ final class DesktopSession {
         }
     }
 
+    /// 云端 agent-hub：没开桌面就先开，再申请一次性令牌，经 WebSocket 看 RFB 画面。
+    func connectHub(_ c: HubClient) {
+        disconnect()
+        hubMode = true; hub = c; viewOnly = true
+        phase = .connecting
+        task = Task { [weak self] in
+            do {
+                let st = try? await c.ok("GET", "/api/hermes/desktop")
+                if let st, let o = J.parse(st) as? [String: Any], (o["running"] as? Bool) == false {
+                    _ = try await c.ok("POST", "/api/hermes/desktop/start", body: [String: String](), timeout: 60)
+                }
+                let d = try await c.ok("POST", "/api/hermes/desktop/observe", body: [String: String](), timeout: 30)
+                guard let o = J.parse(d) as? [String: Any], let path = o["wsPath"] as? String else { throw DesktopError.bad("桌面接口返回异常") }
+                self?.viewerID = o["viewerId"] as? String
+                var base = c.root
+                if base.hasPrefix("https://") { base = "wss://" + String(base.dropFirst(8)) }
+                else if base.hasPrefix("http://") { base = "ws://" + String(base.dropFirst(7)) }
+                let t = try await Self.open(base + path)
+                let link = DesktopLink(transport: t, password: "")
+                self?.link = link
+                self?.phase = .live
+                try await link.run { img in await MainActor.run { self?.frame = img } }
+            } catch is CancellationError {
+            } catch {
+                self?.phase = .failed((error as? HubError)?.message ?? Self.explain(error))
+            }
+        }
+    }
+
+    /// 接管（true）或还给 agent（false）。失败（比如 agent 正在操作）时保持原状并返回原因。
+    @discardableResult
+    func setControl(_ on: Bool) async -> String? {
+        guard hubMode, let hub, let id = viewerID else { viewOnly = !on; return nil }
+        do {
+            if on { _ = try await hub.ok("POST", "/api/hermes/desktop/takeover", body: ["viewerId": id, "reason": "用户在手机上接管"]) }
+            else { _ = try await hub.ok("POST", "/api/hermes/desktop/handback", body: ["viewerId": id]) }
+            holding = on; viewOnly = !on
+            return nil
+        } catch { return (error as? HubError)?.message ?? error.localizedDescription }
+    }
+
     func disconnect() {
+        if holding, let hub, let id = viewerID {
+            Task { _ = try? await hub.ok("POST", "/api/hermes/desktop/handback", body: ["viewerId": id]) }
+        }
+        holding = false; viewerID = nil
         task?.cancel(); task = nil
         if let l = link { Task { await l.close() } }
         link = nil; frame = nil; buttons = 0

@@ -10,6 +10,7 @@ struct DesktopView: View {
     @FocusState private var kb: Bool
     @State private var dragging = false
     @State private var pulse = false
+    @State private var warn = ""
 
     private var provider: Provider? { store.provider }
 
@@ -75,9 +76,23 @@ struct DesktopView: View {
         }
     }
 
+    /// 手动填了 VNC 地址就用它；否则走 agent-hub 管理接口（开桌面、令牌、接管/归还）
+    private var hubClient: HubClient? { HubClient(provider) }
+    private var canConnect: Bool { provider?.desktopURL.isEmpty == false || hubClient != nil }
+
     private func connect() {
-        guard let p = provider, !p.desktopURL.isEmpty else { return }
-        session.connect(address: p.desktopURL, password: p.desktopPass)
+        warn = ""
+        guard let p = provider else { return }
+        if !p.desktopURL.isEmpty { session.connect(address: p.desktopURL, password: p.desktopPass) }
+        else if let c = hubClient { session.connectHub(c) }
+    }
+
+    private func toggleControl() {
+        let want = session.viewOnly
+        Task {
+            if let err = await session.setControl(want) { warn = err; Haptic.error() }
+            else { warn = ""; if !want { kb = false } }
+        }
     }
 
     private var topBar: some View {
@@ -92,7 +107,11 @@ struct DesktopView: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                Button { Haptic.tap(); withAnimation(.snappy) { session.viewOnly.toggle(); if session.viewOnly { kb = false } } } label: {
+                Button {
+                    Haptic.tap()
+                    if session.hubMode { toggleControl() }
+                    else { withAnimation(.snappy) { session.viewOnly.toggle(); if session.viewOnly { kb = false } } }
+                } label: {
                     Image(systemName: session.viewOnly ? "eye" : "hand.tap").font(.system(size: 19))
                         .foregroundStyle(session.viewOnly ? Theme.text : Theme.accent).frame(width: 40, height: 40)
                 }.buttonStyle(PressStyle())
@@ -107,9 +126,12 @@ struct DesktopView: View {
 
     private var statusText: String {
         switch session.phase {
-        case .idle: return provider?.desktopURL.isEmpty == false ? "未连接" : "还没设置桌面地址"
+        case .idle: return canConnect ? "未连接" : "还没连接云端"
         case .connecting: return "连接中…"
-        case .live: return session.viewOnly ? "只看（点右上角手势图标可接管）" : "接管中"
+        case .live:
+            if !warn.isEmpty { return warn }
+            if session.hubMode { return session.viewOnly ? "只看（点右上角手势图标接管，agent 会暂停操作）" : "接管中（再点一次还给 agent）" }
+            return session.viewOnly ? "只看（点右上角手势图标可接管）" : "接管中"
         case .failed: return "连接失败"
         }
     }
@@ -132,7 +154,7 @@ struct DesktopView: View {
                     Button("重试") { connect() }.buttonStyle(.borderedProminent)
                 default:
                     Image(systemName: "display").font(.system(size: 30)).foregroundStyle(Theme.secondary)
-                    Text(provider?.desktopURL.isEmpty == false ? "未连接" : "在 云端连接 › 高级设置 里填桌面（VNC）地址")
+                    Text(canConnect ? "未连接" : "先在 云端连接 里添加 agent-hub 地址")
                         .font(.system(size: 14)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
                 }
             }

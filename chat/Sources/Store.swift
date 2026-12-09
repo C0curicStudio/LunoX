@@ -872,8 +872,8 @@ final class AppStore {
 
     /// 打开云端桌面；没设置桌面地址就先去设置
     func openCloudDesktop() {
-        if hubProvider?.desktopURL.isEmpty == false { showDesktop = true }
-        else { notice = "先在 云端连接 › 高级设置 里填桌面地址（VNC）"; showCloudConnect = true }
+        if hubProvider?.desktopURL.isEmpty == false || HubClient(hubProvider) != nil { showDesktop = true }
+        else { notice = "先在 云端连接 里添加 agent-hub 地址"; showCloudConnect = true }
     }
 
     private func extraSystem(tools: Bool) -> String {
