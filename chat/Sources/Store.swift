@@ -24,6 +24,7 @@ final class AppStore {
     }
     var showCloudConnect = false
     var showDesktop = false
+    let desktop = DesktopSession()
     var showDev = false
     var searching = false
     var webSearch = false
