@@ -55,6 +55,9 @@ struct Provider: Codable, Identifiable, Hashable {
     var desktopPass = ""
     /// 云端管理接口地址（空 = 和对话同一台服务器）
     var hubURL = ""
+    /// 局域网直连（不经 Tailscale）：agent-hub 的局域网地址（如 http://192.168.x.x:8788）和令牌。在同一局域网时自动优先用它。
+    var lanURL = ""
+    var lanToken = ""
     /// 0 轮询  1 随机
     var keyStrategy = 0
     var disabledKeys: [String] = []
@@ -93,7 +96,7 @@ struct Provider: Codable, Identifiable, Hashable {
         case id, name, kind, baseURL, apiKey, models, imageModel, showUsage, oauth, creds, hidden, accountToken, accountUserID, videoModel
         case enabled, group, multiKey, keyStrategy, disabledKeys, useResponses, cacheKey, claudeCache, cacheLong, apiPath
         case balancePath, balanceField, imageMaxSide, proxyOn, proxyType, proxyHost, proxyPort, proxyUser, proxyPass
-        case customHeaders, customBody, priceIn, priceOut, modelType, cloud, desktopURL, desktopPass, hubURL
+        case customHeaders, customBody, priceIn, priceOut, modelType, cloud, desktopURL, desktopPass, hubURL, lanURL, lanToken
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -105,6 +108,7 @@ struct Provider: Codable, Identifiable, Hashable {
         hidden = c.get(.hidden, [])
         accountToken = c.get(.accountToken, ""); accountUserID = c.get(.accountUserID, ""); videoModel = c.get(.videoModel, "")
         cloud = c.get(.cloud, false); desktopURL = c.get(.desktopURL, ""); desktopPass = c.get(.desktopPass, ""); hubURL = c.get(.hubURL, "")
+        lanURL = c.get(.lanURL, ""); lanToken = c.get(.lanToken, "")
         enabled = c.get(.enabled, true); group = c.get(.group, ""); multiKey = c.get(.multiKey, true); keyStrategy = c.get(.keyStrategy, 0)
         disabledKeys = c.get(.disabledKeys, []); useResponses = c.get(.useResponses, false); cacheKey = c.get(.cacheKey, false)
         claudeCache = c.get(.claudeCache, false); cacheLong = c.get(.cacheLong, false); apiPath = c.get(.apiPath, "")

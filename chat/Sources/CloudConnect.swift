@@ -85,6 +85,8 @@ struct CloudConnectView: View {
             } header: { Text("云端桌面（VNC）") }
             Section {
                 LabeledField("管理地址", "留空 = 同上方服务器", $draft.hubURL, url: true)
+                LabeledField("局域网地址", "http://192.168.x.x:8788（可选）", $draft.lanURL, url: true)
+                LabeledField("局域网令牌", "机器上 config/lan-token 的内容", $draft.lanToken, secure: true)
             } header: { Text("管理接口（/api）") } footer: { Text("供应商、连接器同步和 Lunos 收件箱用。管理接口和对话接口不在同一个端口时才需要填，如 http://100.x.x.x:8080") }
             Section {
                 TextField("每行一个  名称: 值", text: $draft.customHeaders, axis: .vertical).lineLimit(2...5)

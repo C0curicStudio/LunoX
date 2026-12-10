@@ -1,6 +1,7 @@
 import SwiftUI
 import UserNotifications
 import BackgroundTasks
+import CryptoKit
 
 // 云端 agent-hub（Hermes）：管理接口客户端、API 同步、MCP / 技能同步、Claude 订阅用量、主动消息通知。
 // 服务器只在 tailnet 内可访问；/api/* 管理接口不需要密钥，/v1 对话接口需要 Bearer 密钥。
@@ -69,9 +70,53 @@ struct HubError: LocalizedError {
 
 // MARK: 管理接口客户端
 
+// MARK: 局域网直连（不经 Tailscale）
+
+/// 云端连接填了局域网地址和令牌时：在同一局域网就直连 agent-hub 的局域网端口（对话 /v1 也经它转给 Hermes），
+/// 不在就照常走 Tailscale。探测结果缓存 60 秒，探测只用 1.5 秒超时，不会拖慢对话。
+final class LANRoute: @unchecked Sendable {
+    static let shared = LANRoute()
+    private let lock = NSLock()
+    private var cache: [String: (ok: Bool, at: Date)] = [:]
+
+    static func root(_ raw: String) -> String? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if !s.contains("://") { s = "http://" + s }
+        guard var c = URLComponents(string: s), c.host != nil else { return nil }
+        if c.port == nil { c.port = 8788 }
+        c.path = ""; c.query = nil
+        return c.string
+    }
+
+    func reachable(_ root: String, _ token: String) async -> Bool {
+        lock.lock(); let c = cache[root]; lock.unlock()
+        if let c, Date().timeIntervalSince(c.at) < 60 { return c.ok }
+        var ok = false
+        if let u = URL(string: root + "/api/active") {
+            var req = URLRequest(url: u); req.timeoutInterval = 1.5
+            req.setValue(token, forHTTPHeaderField: "X-Agenthub-Token")
+            if let res = try? await URLSession.shared.data(for: req) { ok = (res.1 as? HTTPURLResponse)?.statusCode == 200 }
+        }
+        lock.lock(); cache[root] = (ok, Date()); lock.unlock()
+        return ok
+    }
+
+    /// 对话请求：云端连接 + 局域网可达 → 改走局域网地址并带上令牌
+    func route(_ p: Provider) async -> Provider {
+        guard p.cloud, !p.lanToken.isEmpty, let root = Self.root(p.lanURL), await reachable(root, p.lanToken) else { return p }
+        var q = p
+        q.baseURL = root + "/v1"
+        q.customHeaders = (p.customHeaders.isEmpty ? "" : p.customHeaders + "\n") + "X-Agenthub-Token: " + p.lanToken
+        return q
+    }
+}
+
 struct HubClient {
     let root: String
     let key: String
+    var lanRoot: String?
+    var lanToken = ""
 
     /// 云端连接（Provider.cloud）→ 管理接口。管理地址没填就用对话地址去掉 /v1。
     init?(_ p: Provider?) {
@@ -81,6 +126,7 @@ struct HubClient {
         for tail in ["/chat/completions", "/v1", "/"] { while s.hasSuffix(tail) { s.removeLast(tail.count) } }
         guard URL(string: s)?.host != nil else { return nil }
         root = s; key = p.keys.first ?? ""
+        if !p.lanToken.isEmpty, let l = LANRoute.root(p.lanURL) { lanRoot = l; lanToken = p.lanToken }
     }
 
     init?(root: String, key: String) {
@@ -103,10 +149,14 @@ struct HubClient {
 
     @discardableResult
     func send(_ method: String, _ path: String, body: Any? = nil, timeout: TimeInterval = 20) async throws -> (data: Data, status: Int) {
-        guard let u = URL(string: root + path) else { throw HubError("地址无效") }
+        var base = root
+        var lan = false
+        if let l = lanRoot, await LANRoute.shared.reachable(l, lanToken) { base = l; lan = true }
+        guard let u = URL(string: base + path) else { throw HubError("地址无效") }
         var req = URLRequest(url: u)
         req.httpMethod = method; req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if lan { req.setValue(lanToken, forHTTPHeaderField: "X-Agenthub-Token") }
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -256,8 +306,13 @@ final class CloudSync {
         running = true; defer { running = false }
         var notes: [String] = []
         if let hub {
-            notes.append(await ProviderSync.run(store, hub))
-            notes.append(await Self.pushMCP(store, hub))
+            // 新接口：一次 PUT /api/sync 把 API 和连接器都交给云端（增删改都同步、云端校验、不会反复重启服务）；
+            // 老服务器没有这个接口（404）就退回逐个上传。
+            if let n = await Self.pushAll(store, hub, applyNow: force) { notes.append(n) }
+            else {
+                notes.append(await ProviderSync.run(store, hub))
+                notes.append(await Self.pushMCP(store, hub))
+            }
         }
         if DevServer.shared.configured {
             notes.append(await DevServer.shared.syncConnectors(store.mcpServers))
@@ -266,6 +321,72 @@ final class CloudSync {
         note = notes.filter { !$0.isEmpty }.joined(separator: "；")
         if !notes.contains(where: { $0.contains("失败") }) { UserDefaults.standard.set(sig, forKey: sigKey) }
         await HubModel.shared.refresh(store.hubProvider)
+    }
+
+    /// 稳定的云端 id：同一个地址每次都一样（Swift 的 Hasher 每次启动会变，不能用）
+    static func stableID(_ prefix: String, _ s: String) -> String {
+        let d = SHA256.hash(data: Data(s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().utf8))
+        return prefix + d.prefix(4).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 云端连接器名字只能是字母数字 - _；中文名就用 地址 生成
+    static func mcpName(_ s: MCPServer) -> String {
+        let ok = s.name.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "-" || $0 == "_" ? Character($0) : "-" }
+        var n = String(ok).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        while n.contains("--") { n = n.replacingOccurrences(of: "--", with: "-") }
+        if n.count < 2 || n.count > 40 { n = stableID("mcp-", s.url) }
+        return n
+    }
+
+    /// PUT /api/sync。返回 nil = 服务器太旧，没有这个接口。
+    static func pushAll(_ store: AppStore, _ c: HubClient, applyNow: Bool) async -> String? {
+        var provs: [[String: Any]] = [], noModel: [String] = []
+        for p in store.providers where p.enabled && !p.cloud && p.oauth == nil && p.kind != .gemini {
+            let base = p.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !base.isEmpty, let key = p.keys.first, !key.isEmpty else { continue }
+            guard let m = p.shownModels.first ?? p.models.first, !m.isEmpty else { noModel.append(p.name.isEmpty ? base : p.name); continue }
+            var b: [String: Any] = ["id": stableID("lx-", base + "|" + key.suffix(6)), "name": p.name.isEmpty ? base : p.name, "apiKey": key, "model": m]
+            b[p.kind == .anthropic ? "anthropicBaseUrl" : "openaiBaseUrl"] = base
+            provs.append(b)
+        }
+        var mcp: [[String: Any]] = []
+        for s in store.mcpServers where s.enabled && s.url.hasPrefix("http") {
+            var h: [String: String] = [:]
+            for line in s.headers.split(separator: "\n") {
+                let p = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                if p.count == 2, !p[0].isEmpty { h[p[0]] = p[1] }
+            }
+            if let t = s.oauthToken, h["Authorization"] == nil { h["Authorization"] = "Bearer " + t }
+            mcp.append(["name": mcpName(s), "url": s.url, "headers": h])
+        }
+        // 本地一个都没有时不发（防止数据还没加载完就把云端的全删了）
+        var body: [String: Any] = ["applyNow": applyNow]
+        if !provs.isEmpty { body["providers"] = provs }
+        if !mcp.isEmpty { body["mcp"] = mcp }
+        let r: (data: Data, status: Int)
+        do { r = try await c.send("PUT", "/api/sync", body: body, timeout: 240) }
+        catch { return "同步失败：" + HubClient.explain(error) }
+        if r.status == 404 { return nil }
+        guard (200..<300).contains(r.status), let o = J.parse(r.data) as? [String: Any] else {
+            return "同步失败：HTTP \(r.status) " + String(String(decoding: r.data, as: UTF8.self).prefix(120))
+        }
+        var out: [String] = []
+        if let p = o["providers"] as? [String: Any] {
+            let a = (p["added"] as? [Any])?.count ?? 0, d = (p["removed"] as? [Any])?.count ?? 0
+            if a + d > 0 { out.append("API +\(a) −\(d)") }
+        }
+        if let m = o["mcp"] as? [String: Any] {
+            let a = ((m["added"] as? [Any])?.count ?? 0) + ((m["updated"] as? [Any])?.count ?? 0), d = (m["removed"] as? [Any])?.count ?? 0
+            if a + d > 0 { out.append("连接器 +\(a) −\(d)") }
+            if let f = m["failed"] as? [[String: Any]], !f.isEmpty { out.append("连接器失败：" + f.compactMap { J.str($0["name"]) }.joined(separator: "、")) }
+        }
+        if let h = J.str(o["hermesProvider"]) { out.append("Hermes 已改用 \(h)") }
+        if J.str(o["hermesRestart"]) == "on next start" { out.append("Hermes 下次重启加载新连接器（手动同步会立即生效）") }
+        if let sk = o["skipped"] as? [[String: Any]], !sk.isEmpty {
+            out.append("跳过：" + sk.prefix(4).map { (J.str($0["id"]) ?? "?") + "（" + (J.str($0["reason"]) ?? "") + "）" }.joined(separator: "、"))
+        }
+        if !noModel.isEmpty { out.append("没选模型、未同步：" + noModel.joined(separator: "、")) }
+        return out.isEmpty ? "云端已是最新" : out.joined(separator: "；")
     }
 
     /// Hermes 的 MCP：POST /api/mcp（云端按名字/地址去重）

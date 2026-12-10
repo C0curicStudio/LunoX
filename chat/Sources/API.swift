@@ -229,7 +229,7 @@ enum ChatAPI {
         AsyncThrowingStream { cont in
             let work = Task {
                 do {
-                    let rp = try await OAuthService.shared.resolve(provider)
+                    let rp = await LANRoute.shared.route(try await OAuthService.shared.resolve(provider))
                     if rp.oauth?.usesResponses == true || (rp.kind == .openai && rp.useResponses && rp.oauth == nil) {
                         try await responses(rp, model, system, messages, tools, params, cont)
                         cont.finish(); return
@@ -605,7 +605,7 @@ enum ChatAPI {
     // MARK: 模型列表
 
     static func fetchModels(_ p0: Provider) async throws -> [String] {
-        let p = try await OAuthService.shared.resolve(p0)
+        let p = await LANRoute.shared.route(try await OAuthService.shared.resolve(p0))
         var req: URLRequest
         if let k = p.oauth {
             let suffix = k == .chatgpt ? "/models?client_version=\(OAuthService.codexVersion)" : "/models"
