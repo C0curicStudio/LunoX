@@ -1,0 +1,173 @@
+From 243c94d89e45f19bda7c4729e0ef8b60165c8b6f Mon Sep 17 00:00:00 2001
+From: agent <agent@localhost>
+Date: Thu, 10 Dec 2026 14:52:46 +0000
+Subject: [PATCH] =?UTF-8?q?=E4=BA=91=E6=A1=8C=E9=9D=A2=E6=A8=AA=E5=B1=8F?=
+ =?UTF-8?q?=EF=BC=9A=E6=8C=89=E9=92=AE=E7=A7=BB=E5=88=B0=E5=8F=B3=E4=BE=A7?=
+ =?UTF-8?q?=E7=AB=96=E6=A0=8F=EF=BC=8C=E4=B8=8D=E5=86=8D=E9=81=AE=E6=8C=A1?=
+ =?UTF-8?q?=E6=A1=8C=E9=9D=A2=E9=A1=B6=E9=83=A8=EF=BC=9B=E6=8C=89=E9=92=AE?=
+ =?UTF-8?q?=E9=80=82=E5=BD=93=E6=94=BE=E5=A4=A7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/Desktop/DesktopView.swift | 75 ++++++++++++++++----------
+ 1 file changed, 47 insertions(+), 28 deletions(-)
+
+diff --git a/chat/Sources/Desktop/DesktopView.swift b/chat/Sources/Desktop/DesktopView.swift
+index ed952eb..3fea9b0 100644
+--- a/chat/Sources/Desktop/DesktopView.swift
++++ b/chat/Sources/Desktop/DesktopView.swift
+@@ -69,39 +69,56 @@ struct DesktopView: View {
+         .background(Theme.bg.ignoresSafeArea())
+     }
+ 
++    // 横屏：画面占满左侧，所有按钮放右侧竖栏，不再盖住桌面顶部
+     private var landscapeBody: some View {
+         HStack(spacing: 0) {
+             screen
+                 .overlay { glow }
+                 .overlay(alignment: .top) { hud }
+-                .overlay(alignment: .topLeading) { landscapeBar }
+-            if canControl && chrome { controls(vertical: true) }
++                .overlay(alignment: .trailing) {
++                    if !chrome {
++                        Button { Haptic.tap(); withAnimation(.snappy) { chrome = true } } label: {
++                            Image(systemName: "chevron.compact.left").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
++                                .frame(width: 26, height: 64).glass(Capsule(), interactive: true).contentShape(Rectangle())
++                        }.buttonStyle(PressStyle()).opacity(0.55).padding(.trailing, 2)
++                    }
++                }
++            if chrome { landscapeRail }
+         }
+         .background(Color.black.ignoresSafeArea())
+         .statusBarHidden(true)
+         .persistentSystemOverlays(.hidden)
+     }
+ 
+-    private var landscapeBar: some View {
+-        HStack(spacing: 8) {
+-            if chrome {
++    private var landscapeRail: some View {
++        HStack(spacing: 4) {
++            if canControl { controls(vertical: true) }
++            VStack(spacing: 6) {
+                 circleButton("chevron.down") { close() }
+-                Text(statusText).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+-                    .padding(.horizontal, 12).frame(height: 36).glass(Capsule())
+-                    .frame(maxWidth: 260, alignment: .leading)
+-                actionButtons
+-                circleButton("eye.slash") { withAnimation(.snappy) { chrome = false } }
+-            } else {
+-                circleButton("chevron.right") { withAnimation(.snappy) { chrome = true } }.opacity(0.6)
++                Text(shortStatus).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.secondary).lineLimit(1).minimumScaleFactor(0.7)
++                actionButtons(vertical: true)
++                Spacer(minLength: 0)
++                circleButton("chevron.compact.right") { withAnimation(.snappy) { chrome = false } }
+             }
++            .frame(width: 52)
++        }
++        .padding(.vertical, 6).padding(.horizontal, 4)
++        .transition(.move(edge: .trailing).combined(with: .opacity))
++    }
++
++    private var shortStatus: String {
++        switch session.phase {
++        case .idle: return "未连接"
++        case .connecting: return "连接中"
++        case .live: return warn.isEmpty ? (session.viewOnly ? "只看" : "接管中") : "提示"
++        case .failed: return "已断开"
+         }
+-        .padding(8)
+     }
+ 
+     private func circleButton(_ icon: String, _ act: @escaping () -> Void) -> some View {
+         Button { Haptic.tap(); act() } label: {
+-            Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+-                .frame(width: 36, height: 36).glass(Circle(), interactive: true).contentShape(Circle())
++            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
++                .frame(width: 44, height: 44).glass(Circle(), interactive: true).contentShape(Circle())
+         }.buttonStyle(PressStyle())
+     }
+ 
+@@ -131,7 +148,7 @@ struct DesktopView: View {
+                 Text(agentLine.isEmpty ? "agent 正在操作…" : agentLine).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+             }
+             .padding(.horizontal, 12).frame(height: 32).glass(Capsule())
+-            .padding(.top, landscape ? 52 : 8).padding(.horizontal, 12)
++            .padding(.top, 8).padding(.horizontal, 12)
+             .transition(.move(edge: .top).combined(with: .opacity))
+             .allowsHitTesting(false)
+         }
+@@ -181,24 +198,26 @@ struct DesktopView: View {
+ 
+     // MARK: 顶栏
+ 
+-    private var actionButtons: some View {
+-        HStack(spacing: 0) {
++    private func actionButtons(vertical: Bool = false) -> some View {
++        let layout = vertical ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
++        return layout {
+             Button {
+                 Haptic.tap()
+                 if session.hubMode { toggleControl() }
+                 else { withAnimation(.snappy) { session.viewOnly.toggle(); if session.viewOnly { kb = false } } }
+             } label: {
+-                Image(systemName: session.viewOnly ? "eye" : "hand.tap").font(.system(size: 18))
+-                    .foregroundStyle(session.viewOnly ? Theme.text : Theme.accent).frame(width: 38, height: 38)
++                Image(systemName: session.viewOnly ? "eye" : "hand.tap").font(.system(size: 19))
++                    .foregroundStyle(session.viewOnly ? Theme.text : Theme.accent).frame(width: 44, height: 42)
+             }.buttonStyle(PressStyle())
+             Button { Haptic.tap(); rotate() } label: {
+-                Image(systemName: landscape ? "iphone" : "iphone.landscape").font(.system(size: 18)).foregroundStyle(Theme.text).frame(width: 38, height: 38)
++                Image(systemName: landscape ? "iphone" : "iphone.landscape").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 44, height: 42)
+             }.buttonStyle(PressStyle())
+             Button { Haptic.tap(); reconnect() } label: {
+-                Image(systemName: "arrow.clockwise").font(.system(size: 18)).foregroundStyle(Theme.text).frame(width: 38, height: 38)
++                Image(systemName: "arrow.clockwise").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 44, height: 42)
+             }.buttonStyle(PressStyle())
+         }
+-        .padding(.horizontal, 4).frame(height: landscape ? 36 : 42).glass(Capsule(), interactive: true)
++        .padding(vertical ? .vertical : .horizontal, 4)
++        .glass(vertical ? AnyShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) : AnyShape(Capsule()), interactive: true)
+     }
+ 
+     private var topBar: some View {
+@@ -212,7 +231,7 @@ struct DesktopView: View {
+                 Text(statusText).font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
+             }
+             Spacer(minLength: 0)
+-            actionButtons
++            actionButtons()
+         }
+         .padding(.horizontal, 14).padding(.vertical, 6)
+     }
+@@ -370,7 +389,7 @@ struct DesktopView: View {
+         }
+         .padding(6)
+         .glass(vertical ? AnyShape(RoundedRectangle(cornerRadius: 22, style: .continuous)) : AnyShape(Capsule()), interactive: true)
+-        .padding(.horizontal, vertical ? 6 : 12).padding(.vertical, 8)
++        .padding(.horizontal, vertical ? 0 : 12).padding(.vertical, vertical ? 0 : 8)
+     }
+ 
+     private var center: CGPoint { CGPoint(x: session.pixelSize.width / 2, y: session.pixelSize.height / 2) }
+@@ -378,12 +397,12 @@ struct DesktopView: View {
+     private func ctl(_ icon: String, _ title: String, _ vertical: Bool, _ act: @escaping () -> Void) -> some View {
+         Button { Haptic.tap(); act() } label: {
+             VStack(spacing: 2) {
+-                Image(systemName: icon).font(.system(size: 18))
+-                Text(title).font(.system(size: 10))
++                Image(systemName: icon).font(.system(size: 18))
++                Text(title).font(.system(size: 11))
+             }
+             .foregroundStyle(Theme.text)
+             .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil)
+-            .frame(width: vertical ? 50 : nil, height: vertical ? nil : 40)
++            .frame(width: vertical ? 54 : nil, height: vertical ? nil : 46)
+         }.buttonStyle(PressStyle())
+     }
+ }
+-- 
+2.43.0
+
