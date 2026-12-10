@@ -156,7 +156,7 @@ index ed952eb..3fea9b0 100644
      private func ctl(_ icon: String, _ title: String, _ vertical: Bool, _ act: @escaping () -> Void) -> some View {
          Button { Haptic.tap(); act() } label: {
              VStack(spacing: 2) {
--                Image(systemName: icon).font(.system(size: 18))
+-                Image(systemName: icon).font(.system(size: vertical ? 15 : 17))
 -                Text(title).font(.system(size: 10))
 +                Image(systemName: icon).font(.system(size: 18))
 +                Text(title).font(.system(size: 11))
