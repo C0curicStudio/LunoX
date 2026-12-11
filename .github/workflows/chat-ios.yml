@@ -11,7 +11,7 @@ on:
         required: false
         default: ''
   push:
-    branches: [claude/focused-thompson-xklcuw]
+    branches: [claude/focused-thompson-xklcuw, agent-hub-desktop]
     paths: ['chat/**', '.github/workflows/chat-ios.yml']
 
 jobs:
@@ -21,6 +21,12 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Apply pending patches (patches/)
+        run: |
+          if [ -f patches/agent-hub-desktop.patch ]; then
+            git -c user.name=ci -c user.email=ci@localhost am patches/agent-hub-desktop.patch patches/0005-landscape-rail.patch patches/0006-claude-session-sync.patch
+            git log --oneline -6
+          fi
       - uses: actions/checkout@v4
         with:
           repository: OpenMinis/OpenMinis
