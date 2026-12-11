@@ -1,13 +1,13 @@
 From 4093bcff9ac472728b5ad3195d8c5710ad24f24c Mon Sep 17 00:00:00 2001
 From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
 Date: Fri, 11 Dec 2026 10:39:15 +0000
-Subject: [PATCH] =?UTF-8?q?Claude=20=E4=BC=9A=E8=AF=9D=E5=90=8C=E6=AD=A5?=
- =?UTF-8?q?=EF=BC=9A=E6=9C=8D=E5=8A=A1=E5=99=A8=E4=B8=8A=E7=9A=84=20Claude?=
- =?UTF-8?q?=20Code=20=E4=BC=9A=E8=AF=9D=EF=BC=88=E5=90=AB=20Claude=20App?=
- =?UTF-8?q?=20=E8=BF=9C=E7=A8=8B=E6=8E=A7=E5=88=B6=E7=9A=84=EF=BC=89?=
- =?UTF-8?q?=E5=8F=AF=E5=9C=A8=20App=20=E5=86=85=E6=89=93=E5=BC=80=E3=80=81?=
- =?UTF-8?q?=E6=98=BE=E7=A4=BA=E5=8E=86=E5=8F=B2=E5=B9=B6=E6=8E=A5=E7=9D=80?=
- =?UTF-8?q?=E8=81=8A?=
+Subject: [PATCH 1/6] =?UTF-8?q?Claude=20=E4=BC=9A=E8=AF=9D=E5=90=8C?=
+ =?UTF-8?q?=E6=AD=A5=EF=BC=9A=E6=9C=8D=E5=8A=A1=E5=99=A8=E4=B8=8A=E7=9A=84?=
+ =?UTF-8?q?=20Claude=20Code=20=E4=BC=9A=E8=AF=9D=EF=BC=88=E5=90=AB=20Claud?=
+ =?UTF-8?q?e=20App=20=E8=BF=9C=E7=A8=8B=E6=8E=A7=E5=88=B6=E7=9A=84?=
+ =?UTF-8?q?=EF=BC=89=E5=8F=AF=E5=9C=A8=20App=20=E5=86=85=E6=89=93=E5=BC=80?=
+ =?UTF-8?q?=E3=80=81=E6=98=BE=E7=A4=BA=E5=8E=86=E5=8F=B2=E5=B9=B6=E6=8E=A5?=
+ =?UTF-8?q?=E7=9D=80=E8=81=8A?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -275,6 +275,1632 @@ index 5baa0dc..ff0f1b8 100644
          parent = try? c.decodeIfPresent(UUID.self, forKey: .parent); branches = c.get(.branches, [:]); fork = c.get(.fork, false)
      }
  }
+-- 
+2.43.0
+
+
+From 618c4ccef56837faf751de6fc6dfddb0de850fde Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Fri, 11 Dec 2026 16:40:29 +0000
+Subject: [PATCH 2/6] =?UTF-8?q?=E4=BA=91=E7=AB=AF=E8=BF=9E=E6=8E=A5?=
+ =?UTF-8?q?=EF=BC=9A=E4=B8=BB=E9=A1=B5=E9=9D=A2=E5=8E=BB=E6=8E=89=20API=20?=
+ =?UTF-8?q?=E5=AF=86=E9=92=A5=E6=A0=8F=EF=BC=8C=E7=A7=BB=E5=88=B0=E9=AB=98?=
+ =?UTF-8?q?=E7=BA=A7=E8=AE=BE=E7=BD=AE=E5=B9=B6=E6=A0=87=E6=98=8E=E4=B8=8D?=
+ =?UTF-8?q?=E7=94=A8=E5=A1=AB?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/CloudConnect.swift | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/chat/Sources/CloudConnect.swift b/chat/Sources/CloudConnect.swift
+index 6daf9cc..5492794 100644
+--- a/chat/Sources/CloudConnect.swift
++++ b/chat/Sources/CloudConnect.swift
+@@ -47,7 +47,6 @@ struct CloudConnectView: View {
+                 } label: { Label("连接模式", systemImage: "cloud") }
+                 LabeledField("名称", "Hermes Agent", $draft.name)
+                 LabeledField("服务器", "100.x.x.x 或 http://主机:8642", $server, url: true)
+-                LabeledField("API 密钥", "输入 API 密钥", $draft.apiKey, secure: true)
+             }
+             Section {
+                 NavigationLink { advanced } label: { Label("高级设置", systemImage: "gearshape") }
+@@ -86,7 +85,8 @@ struct CloudConnectView: View {
+             Section {
+                 LabeledField("管理地址", "留空 = 同上方服务器", $draft.hubURL, url: true)
+                 LabeledField("局域网地址", "http://192.168.x.x:8788（可选）", $draft.lanURL, url: true)
+-                LabeledField("局域网令牌", "机器上 config/lan-token 的内容", $draft.lanToken, secure: true)
++                LabeledField("局域网令牌", "不用填（服务器已免密）", $draft.lanToken, secure: true)
++                LabeledField("API 密钥", "不用填（服务器已免密）", $draft.apiKey, secure: true)
+             } header: { Text("管理接口（/api）") } footer: { Text("供应商、连接器同步和 Lunos 收件箱用。管理接口和对话接口不在同一个端口时才需要填，如 http://100.x.x.x:8080") }
+             Section {
+                 TextField("每行一个  名称: 值", text: $draft.customHeaders, axis: .vertical).lineLimit(2...5)
+-- 
+2.43.0
+
+
+From b3d4e6096fa1a746bd8147b6734acfc3b9a09df7 Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Fri, 11 Dec 2026 18:26:01 +0000
+Subject: [PATCH 3/6] =?UTF-8?q?=E4=BA=91=E6=A1=8C=E9=9D=A2=E6=80=A7?=
+ =?UTF-8?q?=E8=83=BD=EF=BC=9A=E8=AF=B7=E6=B1=82=E6=B5=81=E6=B0=B4=E7=BA=BF?=
+ =?UTF-8?q?(=E4=B8=8D=E5=86=8D=E6=AF=8F=E5=B8=A7=E7=AD=89=E5=BE=80?=
+ =?UTF-8?q?=E8=BF=94)=E3=80=81=E7=94=BB=E8=B4=A8=E8=87=AA=E9=80=82?=
+ =?UTF-8?q?=E5=BA=94(=E9=BB=98=E8=AE=A4=E6=9C=80=E9=AB=98q9)=E3=80=81WebSo?=
+ =?UTF-8?q?cket=20=E5=BF=83=E8=B7=B3=E3=80=81=E6=8E=89=E7=BA=BF=E8=87=AA?=
+ =?UTF-8?q?=E5=8A=A8=E9=87=8D=E8=BF=9E?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/Desktop/DesktopSession.swift | 94 +++++++++++++++++++++--
+ chat/Sources/Desktop/RFBDecoder.swift     | 10 ++-
+ 2 files changed, 93 insertions(+), 11 deletions(-)
+
+diff --git a/chat/Sources/Desktop/DesktopSession.swift b/chat/Sources/Desktop/DesktopSession.swift
+index 94d61a2..bdd1d1f 100644
+--- a/chat/Sources/Desktop/DesktopSession.swift
++++ b/chat/Sources/Desktop/DesktopSession.swift
+@@ -17,7 +17,10 @@ protocol DesktopTransport: AnyObject, Sendable {
+     func receive() async throws -> Data
+     func send(_ data: Data) async throws
+     func close()
++    /// 心跳：失败即视为断线（只有 WebSocket 实现；TCP 靠系统 keepalive）
++    func ping() async throws
+ }
++extension DesktopTransport { func ping() async throws {} }
+ 
+ /// 原始 TCP（VNC 默认 5900）
+ final class TCPTransport: DesktopTransport, @unchecked Sendable {
+@@ -74,33 +77,90 @@ final class WSTransport: DesktopTransport, @unchecked Sendable {
+     }
+     func send(_ data: Data) async throws { try await task.send(.data(data)) }
+     func close() { task.cancel(with: .goingAway, reason: nil) }
++    func ping() async throws {
++        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
++            task.sendPing { e in if let e { c.resume(throwing: e) } else { c.resume() } }
++        }
++    }
+ }
+ 
+ /// 在后台解码，避免 Tight/JPEG 解码卡住界面
+ actor DesktopLink {
++    /// 前台两次画面请求的最小间隔（约 40 帧/秒上限）；离开页面时放慢省流量
++    static let activeInterval = 0.025
+     private let transport: DesktopTransport
+     private let decoder = RFBDecoder()
+     private var lastRequest = Date.distantPast
+-    /// 两次画面请求的最小间隔：前台 66ms（约 15 帧），离开页面时放慢省流量
+-    private var interval = 0.066
++    private var interval = DesktopLink.activeInterval
+     func setInterval(_ s: Double) { interval = s }
+ 
++    // 画质自适应：默认最高（9）；大更新还跑不满帧率说明链路吃紧，每次降 1 级（最低 4）；连续小更新再逐级升回 9
++    private var quality = 9
++    private var bytesInUpdate = 0
++    private var calm = 0
++    private var lastComplete = Date.distantPast
++    private var primed = false
++
+     init(transport: DesktopTransport, password: String) { self.transport = transport; decoder.password = password }
+ 
+     func run(onFrame: @escaping @Sendable (CGImage) async -> Void) async throws {
++        try await withThrowingTaskGroup(of: Void.self) { g in
++            g.addTask { try await self.pump(onFrame: onFrame) }
++            g.addTask { try await self.keepAlive() }
++            _ = try await g.next()
++            g.cancelAll()
++        }
++    }
++
++    private func pump(onFrame: @escaping @Sendable (CGImage) async -> Void) async throws {
+         while true {
+             try Task.checkCancellation()
+             let chunk = try await transport.receive()
++            bytesInUpdate += chunk.count
+             for out in try decoder.feed(chunk) {
+                 switch out {
+                 case .send(let d): try await transport.send(d)
+                 case .updateComplete:
+                     if let img = decoder.snapshot() { await onFrame(img) }
++                    try await adaptQuality()
+                     let wait = interval - Date().timeIntervalSince(lastRequest)
+                     if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                     lastRequest = Date()
+                     try await transport.send(decoder.updateRequest())
++                    // 流水线：始终保持 2 个请求在途，不再每帧白等一个往返（走中转时往返 150ms+）
++                    if !primed { primed = true; try await transport.send(decoder.updateRequest()) }
++                }
++            }
++        }
++    }
++
++    private func adaptQuality() async throws {
++        let bytes = bytesInUpdate; bytesInUpdate = 0
++        let now = Date(); let dt = now.timeIntervalSince(lastComplete); lastComplete = now
++        var target = quality
++        if bytes > 100_000 && dt > 0.08 { target = max(4, quality - 1); calm = 0 }
++        else if bytes < 60_000 { calm += 1; if calm >= 12 { target = min(9, quality + 1); calm = 0 } }
++        else { calm = 0 }
++        if target != quality {
++            quality = target
++            try await transport.send(RFBMessage.encodings(quality: target))
++        }
++    }
++
++    /// 每 10 秒一次心跳，8 秒没回应就关掉连接（让上层自动重连），防止手机切网后卡在假连接上
++    private func keepAlive() async throws {
++        while true {
++            try await Task.sleep(nanoseconds: 10_000_000_000)
++            let t = transport
++            try await withThrowingTaskGroup(of: Void.self) { g in
++                g.addTask { try await t.ping() }
++                g.addTask {
++                    try await Task.sleep(nanoseconds: 8_000_000_000)
++                    t.close()
++                    throw DesktopError.bad("连接超时")
+                 }
++                _ = try await g.next()
++                g.cancelAll()
+             }
+         }
+     }
+@@ -130,6 +190,8 @@ final class DesktopSession {
+     /// 上次的连接方式，自动重连用
+     private enum Target { case direct(String, String), hub(HubClient) }
+     private var target: Target?
++    /// 掉线后自动重连的次数（连上画面后清零）；指数退避 0.5/1/2/4/8 秒，最多 6 次
++    private var retries = 0
+ 
+     /// 正在连或已连上：再次打开页面时直接复用，不重连
+     var isActive: Bool { phase == .live || phase == .connecting }
+@@ -146,10 +208,10 @@ final class DesktopSession {
+                 let link = DesktopLink(transport: t, password: password)
+                 self?.link = link
+                 self?.phase = .live
+-                try await link.run { img in await MainActor.run { self?.frame = img } }
++                try await link.run { img in await MainActor.run { self?.retries = 0; self?.frame = img } }
+             } catch is CancellationError {
+             } catch {
+-                self?.phase = .failed(Self.explain(error))
++                self?.failed(Self.explain(error), error)
+             }
+         }
+     }
+@@ -181,10 +243,10 @@ final class DesktopSession {
+                 let link = DesktopLink(transport: t, password: "")
+                 self?.link = link
+                 self?.phase = .live
+-                try await link.run { img in await MainActor.run { self?.frame = img } }
++                try await link.run { img in await MainActor.run { self?.retries = 0; self?.frame = img } }
+             } catch is CancellationError {
+             } catch {
+-                self?.phase = .failed((error as? HubError)?.message ?? Self.explain(error))
++                self?.failed((error as? HubError)?.message ?? Self.explain(error), error)
+             }
+         }
+     }
+@@ -201,16 +263,34 @@ final class DesktopSession {
+         } catch { return (error as? HubError)?.message ?? error.localizedDescription }
+     }
+ 
++    /// 掉线处理：网络类错误自动重连（保留最后一帧不闪屏）；协议/认证类错误直接报错
++    private func failed(_ message: String, _ error: Error) {
++        guard !Task.isCancelled else { return }   // 用户主动断开/已被新连接取代：不重连
++        if error is RFBFailure || retries >= 6 || target == nil { retries = 0; phase = .failed(message); return }
++        let delay = min(8.0, 0.5 * Double(1 << retries))
++        retries += 1
++        phase = .connecting
++        task = Task { [weak self] in
++            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
++            guard !Task.isCancelled, let self, let t = self.target else { return }
++            switch t {
++            case .direct(let a, let p): self.connect(address: a, password: p)
++            case .hub(let c): self.connectHub(c)
++            }
++        }
++    }
++
+     /// 页面打开：已连上就直接用，断了才重连
+     func ensureConnected(start: () -> Void) {
+         idleTimer?.cancel(); idleTimer = nil
+-        if isActive { if let link { Task { await link.setInterval(0.066) } }; return }
++        if isActive { if let link { Task { await link.setInterval(DesktopLink.activeInterval) } }; return }
+         start()
+     }
+ 
+     /// 断线后按上次的方式重连（回到前台时用）
+     func reconnectIfNeeded() {
+         guard case .failed = phase, let target else { return }
++        retries = 0
+         switch target {
+         case .direct(let a, let p): connect(address: a, password: p)
+         case .hub(let c): connectHub(c)
+diff --git a/chat/Sources/Desktop/RFBDecoder.swift b/chat/Sources/Desktop/RFBDecoder.swift
+index e7da85e..84c5708 100644
+--- a/chat/Sources/Desktop/RFBDecoder.swift
++++ b/chat/Sources/Desktop/RFBDecoder.swift
+@@ -26,13 +26,15 @@ enum RFBMessage {
+         return Data(bytes)
+     }()
+ 
+-    static let encodings: Data = {
+-        let list: [Int32] = [7, 1, 0, -223, -25, -254]
++    /// Tight 画质 0-9（9=JPEG 100，最清晰）；压缩级别 2 省手机 CPU。拥塞时由 DesktopLink 动态调整并重发。
++    static func encodings(quality: Int = 9) -> Data {
++        let q = Int32(max(0, min(9, quality)))
++        let list: [Int32] = [7, 1, 0, -223, -32 + q, -254]
+         var data = Data([2, 0])
+         data.appendBigEndian(UInt16(list.count))
+         for encoding in list { data.appendBigEndian(UInt32(bitPattern: encoding)) }
+         return data
+-    }()
++    }
+ 
+     static func updateRequest(incremental: Bool, width: Int, height: Int) -> Data {
+         var data = Data([3, incremental ? 1 : 0])
+@@ -165,7 +167,7 @@ final class RFBDecoder {
+             _ = try read(nameLength)
+             framebuffer = try makeFramebuffer(width: width, height: height)
+             output.append(.send(RFBMessage.pixelFormat))
+-            output.append(.send(RFBMessage.encodings))
++            output.append(.send(RFBMessage.encodings(quality: 9)))
+             output.append(.send(RFBMessage.updateRequest(incremental: false, width: width, height: height)))
+             stage = .message
+         case .message:
+-- 
+2.43.0
+
+
+From be92e2cdaefce6c3af57fd8603ab7d146a10b877 Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Fri, 11 Dec 2026 18:37:25 +0000
+Subject: [PATCH 4/6] =?UTF-8?q?Lunos=20=E6=96=B0=E7=95=8C=E9=9D=A2?=
+ =?UTF-8?q?=EF=BC=9A=E5=BA=95=E9=83=A8=E6=82=AC=E6=B5=AE=E6=A0=87=E7=AD=BE?=
+ =?UTF-8?q?=E6=A0=8F=EF=BC=88=E8=81=8A=E5=A4=A9/=E4=BB=BB=E5=8A=A1/?=
+ =?UTF-8?q?=E5=88=9B=E5=BB=BA=EF=BC=89=E3=80=81=E5=8A=A0=E5=8F=B7=E6=94=B9?=
+ =?UTF-8?q?=E5=BA=95=E9=83=A8=E6=8A=BD=E5=B1=89=EF=BC=88=E7=9B=B8=E5=86=8C?=
+ =?UTF-8?q?/=E7=9B=B8=E6=9C=BA/=E6=96=87=E4=BB=B6/=E8=BF=9E=E6=8E=A5/?=
+ =?UTF-8?q?=E6=9D=83=E9=99=90=EF=BC=89=E3=80=81=E5=AF=8C=E5=8D=A1=E7=89=87?=
+ =?UTF-8?q?=20card=20=E4=B8=8E=E8=8B=B9=E6=9E=9C=E5=8E=9F=E7=94=9F?=
+ =?UTF-8?q?=E5=9C=B0=E5=9B=BE=20map=E3=80=81Lunos=20=E4=B8=8D=E5=86=8D?=
+ =?UTF-8?q?=E9=80=90=E6=AC=A1=E6=89=B9=E5=87=86=E5=B7=A5=E5=85=B7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/CloudChat.swift   | 130 ++++++--
+ chat/Sources/LunosShell.swift  | 528 +++++++++++++++++++++++++++++++++
+ chat/Sources/PlusSheet.swift   |   2 +-
+ chat/Sources/StoreExtras.swift |   2 +-
+ 4 files changed, 640 insertions(+), 22 deletions(-)
+ create mode 100644 chat/Sources/LunosShell.swift
+
+diff --git a/chat/Sources/CloudChat.swift b/chat/Sources/CloudChat.swift
+index 838af7b..e4d31ef 100644
+--- a/chat/Sources/CloudChat.swift
++++ b/chat/Sources/CloudChat.swift
+@@ -1,4 +1,5 @@
+ import SwiftUI
++import PhotosUI
+ 
+ /// 云端聊天：iMessage 风格。Claude Code 经 SSH 无头运行（claude -p，流式 JSON），Hermes 走 API。
+ extension AppStore {
+@@ -187,18 +188,76 @@ struct CloudChatView: View {
+     @State private var showModels = false
+     @State private var showConn = false
+     @State private var showDrafts = false
++    @State private var tab: LunosTab = .chat
++    @State private var pending: [Attachment] = []
++    @State private var showPlus = false
++    @State private var showCamera = false
++    @State private var showFiles = false
++    @State private var showPhotos = false
++    @State private var showExport = false
++    @State private var photoItems: [PhotosPickerItem] = []
+     @FocusState private var focused: Bool
+ 
+     private var conv: Conversation? { store.current }
+     private var ready: Bool { store.provider != nil }
++    /// 主 Lunos 对话有底部标签栏；分支聊天（从卡片点进去的）只有聊天
++    private var tabbed: Bool { conv?.parent == nil }
+ 
+     var body: some View {
+         ZStack {
+             Theme.bg.ignoresSafeArea()
+-            if !ready { notConnected } else { messages }
++            if !ready { notConnected }
++            else if !tabbed || tab == .chat { messages }
++            else if tab == .tasks { LunosTasksView(go: { withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { tab = .chat } }).transition(.opacity) }
++            else { LunosCreateView(go: { withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { tab = .chat } }).transition(.opacity) }
+         }
++        .animation(.easeInOut(duration: 0.2), value: tab)
+         .safeAreaInset(edge: .top, spacing: 0) { topBar }
+-        .safeAreaInset(edge: .bottom, spacing: 0) { if ready { composer } }
++        .safeAreaInset(edge: .bottom, spacing: 0) {
++            if ready {
++                VStack(spacing: 0) {
++                    if !tabbed || tab == .chat { composer }
++                    if tabbed && !focused { LunosTabBar(tab: $tab).transition(.move(edge: .bottom).combined(with: .opacity)) }
++                }
++                .animation(.spring(response: 0.38, dampingFraction: 0.86), value: focused)
++            }
++        }
++        .sheet(isPresented: $showPlus) {
++            PlusSheet(
++                addImages: { list in
++                    for d in list { if let a = Attachments.makeImage(d, name: "图片") { withAnimation(.snappy) { pending.append(a) } } }
++                },
++                camera: { showCamera = true }, files: { showFiles = true }, allPhotos: { showPhotos = true },
++                export: { showExport = true },
++                insertText: { text += (text.isEmpty ? "" : " ") + $0 })
++        }
++        .sheet(isPresented: $showExport) { if let c = store.current { ExportSheet(conv: c).popup() } }
++        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 4, matching: .images)
++        .onChange(of: photoItems) { _, items in
++            guard !items.isEmpty else { return }
++            Task {
++                for it in items {
++                    if let d = try? await it.loadTransferable(type: Data.self), let a = Attachments.makeImage(d, name: "图片") {
++                        withAnimation(.snappy) { pending.append(a) }
++                    }
++                }
++                photoItems = []
++            }
++        }
++        .fullScreenCover(isPresented: $showCamera) {
++            CameraPicker { img in
++                if let d = img.jpegData(compressionQuality: 0.9), let a = Attachments.makeImage(d, name: "照片") {
++                    withAnimation(.snappy) { pending.append(a) }
++                }
++            }.ignoresSafeArea()
++        }
++        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
++            guard case .success(let urls) = result else { return }
++            for u in urls {
++                if let a = Attachments.makeFile(url: u) { withAnimation(.snappy) { pending.append(a) } }
++                else { store.errorText = "无法读取：\(u.lastPathComponent)" }
++            }
++        }
+         .sheet(isPresented: $showModels) { CloudModelPicker().popup() }
+         .sheet(isPresented: $showConn) { NavigationStack { ConnectionPage(done: { showConn = false }) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+         .sheet(isPresented: $showDrafts) { DraftsSheet() }
+@@ -215,6 +274,9 @@ struct CloudChatView: View {
+             if let c = conv, c.parent != nil {
+                 Text(c.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                     .padding(.horizontal, 16).frame(height: 44).glass(Capsule(), interactive: false)
++            } else if tabbed && tab != .chat {
++                Text(tab.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
++                    .padding(.horizontal, 22).frame(height: 44).glass(Capsule(), interactive: false)
+             } else {
+             LunosMark(size: 32).frame(width: 58, height: 58).glass(Circle(), interactive: false)
+             }
+@@ -269,6 +331,7 @@ struct CloudChatView: View {
+ 
+     @ViewBuilder private func bubble(_ m: ChatMessage) -> some View {
+         let mine = m.role == .user
++        let cardOnly = !mine && LunosCards.onlyCards(m.text)
+         let live = store.isStreaming && m.id == conv?.messages.last?.id
+         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+             if !mine, !m.reasoning.isEmpty {
+@@ -296,9 +359,9 @@ struct CloudChatView: View {
+                     if mine { Text(m.text).foregroundStyle(Theme.onAccent) } else { BriefCard(text: m.text, live: live, branches: conv?.branches ?? [:], msgID: m.id) { t, l in if let pid = conv?.id { store.openBranch(parent: pid, msgID: m.id, title: t, line: l) } } }
+                 }
+                 .font(.system(size: 17))
+-                .padding(.horizontal, 14).padding(.vertical, 9)
+-                .background(mine ? Theme.selection : Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+-                .frame(maxWidth: UIScreen.main.bounds.width * 0.82, alignment: mine ? .trailing : .leading)
++                .padding(.horizontal, cardOnly ? 0 : 14).padding(.vertical, cardOnly ? 0 : 9)
++                .background(cardOnly ? Color.clear : (mine ? Theme.selection : Theme.userBubble), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++                .frame(maxWidth: UIScreen.main.bounds.width * (cardOnly ? 0.92 : 0.82), alignment: mine ? .trailing : .leading)
+             }
+         }
+         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+@@ -306,28 +369,21 @@ struct CloudChatView: View {
+ 
+     // MARK: 输入
+ 
+-    private var isOpen: Bool { focused || !text.trimmingCharacters(in: .whitespaces).isEmpty }
+-    private var canSend: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
++    private var isOpen: Bool { focused || !text.trimmingCharacters(in: .whitespaces).isEmpty || !pending.isEmpty }
++    private var canSend: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty || !pending.isEmpty }
+ 
+     private var plusMenu: some View {
+-        Menu {
+-            Button { showConn = true } label: { Label("连接方式（API / 订阅 / Hermes）", systemImage: "arrow.left.arrow.right") }
+-            Button { showModels = true } label: { Label("模型与供应商", systemImage: "cpu") }
+-            Button { store.openCloudDesktop() } label: { Label("云端桌面", systemImage: "desktopcomputer") }
+-            if let id = conv?.id, !(conv?.messages.isEmpty ?? true) {
+-                Button(role: .destructive) { store.mutate(id) { $0.messages = [] }; store.save() } label: { Label("清空这段对话", systemImage: "trash") }
+-            }
+-        } label: {
++        Button { Haptic.tap(); focused = false; showPlus = true } label: {
+             Image(systemName: "plus").font(.system(size: 20)).foregroundStyle(Theme.text)
+                 .frame(width: 40, height: 40).background(Theme.userBubble, in: Circle()).contentShape(Circle())
+-        }
++        }.buttonStyle(PressStyle(scale: 0.9))
+     }
+ 
+     private var sendButton: some View {
+         Button {
+             Haptic.confirm()
+             if store.isStreaming { store.stop() }
+-            else { let t = text; text = ""; store.sendCloud(t) }
++            else { let t = text, att = pending; text = ""; pending = []; store.send(t, attachments: att) }
+         } label: {
+             Image(systemName: store.isStreaming ? "stop.fill" : "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
+                 .frame(width: 40, height: 40).background(Circle().fill(Theme.text.opacity(!canSend && !store.isStreaming ? 0.25 : 1)))
+@@ -349,6 +405,20 @@ struct CloudChatView: View {
+     /// 和普通聊天的输入栏一致：“＋”在最左边；点开输入框就展开，可以选模型
+     private var composer: some View {
+         VStack(alignment: .leading, spacing: 0) {
++            if !pending.isEmpty {
++                ScrollView(.horizontal, showsIndicators: false) {
++                    HStack(spacing: 8) {
++                        ForEach(pending) { a in
++                            AttachmentChip(att: a, size: 64)
++                                .overlay(alignment: .topTrailing) {
++                                    Button { withAnimation(.snappy) { pending.removeAll { $0.id == a.id } } } label: {
++                                        Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(.white, .black.opacity(0.55))
++                                    }.offset(x: 5, y: -5)
++                                }
++                        }
++                    }.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
++                }
++            }
+             HStack(alignment: .bottom, spacing: 6) {
+                 if !isOpen { plusMenu }
+                 TextField("Message", text: $text, axis: .vertical).lineLimit(1...6).focused($focused)
+@@ -395,7 +465,8 @@ struct BriefCard: View {
+     private enum Block: Identifiable {
+         case text(Int, String)
+         case item(Int, String?, String)
+-        var id: Int { switch self { case .text(let i, _), .item(let i, _, _): return i } }
++        case card(Int, String, String, Bool)
++        var id: Int { switch self { case .text(let i, _), .item(let i, _, _), .card(let i, _, _, _): return i } }
+     }
+ 
+     private var blocks: [Block] {
+@@ -403,14 +474,32 @@ struct BriefCard: View {
+         var para: [String] = []
+         var fence = false
+         func flush() { if !para.isEmpty { out.append(.text(out.count, para.joined(separator: "\n"))); para = [] } }
+-        for raw in text.components(separatedBy: "\n") {
++        let lines = text.components(separatedBy: "\n")
++        var i = 0
++        while i < lines.count {
++            let raw = lines[i]
+             let line = raw.trimmingCharacters(in: .whitespaces)
+-            if line.hasPrefix("```") { fence.toggle(); para.append(raw); continue }
++            // 卡片围栏块（card / map）：整块收集，渲染成原生卡片
++            if !fence, line.hasPrefix("```") {
++                let lang = line.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased()
++                if LunosCards.langs.contains(lang) {
++                    var j = i + 1
++                    var body: [String] = []
++                    while j < lines.count, !lines[j].trimmingCharacters(in: .whitespaces).hasPrefix("```") { body.append(lines[j]); j += 1 }
++                    let closed = j < lines.count
++                    flush()
++                    out.append(.card(out.count, lang, body.joined(separator: "\n"), !closed && live))
++                    i = j + 1
++                    continue
++                }
++            }
++            if line.hasPrefix("```") { fence.toggle(); para.append(raw); i += 1; continue }
+             if !fence, let body = Self.bullet(line) {
+                 flush()
+                 let (t, r) = Self.split(body)
+                 out.append(.item(out.count, t, r))
+             } else { para.append(raw) }
++            i += 1
+         }
+         flush()
+         return out
+@@ -438,6 +527,7 @@ struct BriefCard: View {
+             ForEach(blocks) { b in
+                 switch b {
+                 case .text(_, let t): MarkdownView(text: t, live: live)
++                case .card(_, let lang, let json, let pending): LunosCardBlock(lang: lang, json: json, pending: pending)
+                 case .item(_, let title, let rest):
+                     HStack(alignment: .firstTextBaseline, spacing: 6) {
+                         Text("•").foregroundStyle(Theme.secondary)
+diff --git a/chat/Sources/LunosShell.swift b/chat/Sources/LunosShell.swift
+new file mode 100644
+index 0000000..3b395bb
+--- /dev/null
++++ b/chat/Sources/LunosShell.swift
+@@ -0,0 +1,528 @@
++import SwiftUI
++import MapKit
++import CoreLocation
++
++// Lunos 页面外壳：底部悬浮胶囊标签栏（聊天 / 任务 / 创建），任务页，创建页，
++// 以及聊天里的富卡片（```card）和苹果原生地图卡片（```map）。
++
++enum LunosTab: Int, CaseIterable {
++    case chat, tasks, create
++    var title: String {
++        switch self { case .chat: return "聊天"; case .tasks: return "任务"; case .create: return "创建" }
++    }
++    var icon: String {
++        switch self { case .chat: return "bubble.left"; case .tasks: return "checklist"; case .create: return "square.and.pencil" }
++    }
++    var fillIcon: String {
++        switch self { case .chat: return "bubble.left.fill"; case .tasks: return "checklist.checked"; case .create: return "square.and.pencil" }
++    }
++}
++
++/// 悬浮胶囊标签栏：液态玻璃底，选中项有一块会滑动的高亮
++struct LunosTabBar: View {
++    @Binding var tab: LunosTab
++    @Namespace private var ns
++
++    var body: some View {
++        HStack(spacing: 0) {
++            ForEach(LunosTab.allCases, id: \.self) { t in
++                Button {
++                    guard tab != t else { return }
++                    Haptic.select()
++                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { tab = t }
++                } label: {
++                    Image(systemName: t == tab ? t.fillIcon : t.icon)
++                        .font(.system(size: 22, weight: .medium))
++                        .foregroundStyle(Theme.text.opacity(t == tab ? 1 : 0.6))
++                        .frame(maxWidth: .infinity)
++                        .frame(height: 52)
++                        .background {
++                            if t == tab {
++                                Capsule().fill(Theme.text.opacity(0.13)).matchedGeometryEffect(id: "sel", in: ns)
++                            }
++                        }
++                        .contentShape(Capsule())
++                }
++                .buttonStyle(PressStyle(scale: 0.94))
++                .accessibilityLabel(t.title)
++            }
++        }
++        .padding(5)
++        .glass(Capsule(), interactive: true)
++        .frame(maxWidth: 420)
++        .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 6)
++    }
++}
++
++// MARK: 任务页
++
++struct LunosTasksView: View {
++    @Environment(AppStore.self) private var store
++    @State private var drafts = HubDrafts.shared
++    @State private var scope = 0
++    @State private var input = ""
++    let go: () -> Void
++
++    private var tasks: [ScheduledTask] {
++        let all = store.prefs.scheduled
++        return scope == 0 ? all.filter { isToday($0) && $0.enabled } : all
++    }
++
++    var body: some View {
++        VStack(spacing: 0) {
++            HStack(spacing: 20) {
++                scopeButton("今天", 0)
++                scopeButton("全部", 1)
++                Spacer()
++            }
++            .padding(.horizontal, 20).padding(.top, 6).padding(.bottom, 4)
++            ScrollView {
++                LazyVStack(alignment: .leading, spacing: 12) {
++                    if !drafts.open.isEmpty {
++                        Text("待你确认").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.secondary).padding(.leading, 4)
++                        ForEach(drafts.open) { d in draftCard(d) }
++                    }
++                    if !tasks.isEmpty {
++                        Text("定时任务").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.secondary).padding(.leading, 4).padding(.top, 6)
++                        ForEach(tasks) { t in taskRow(t) }
++                    }
++                    if drafts.open.isEmpty && tasks.isEmpty { empty }
++                }
++                .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 12)
++            }
++            .scrollDismissesKeyboard(.interactively)
++            addBar
++        }
++        .task { await drafts.refresh(store.hubProvider) }
++        .refreshable { await drafts.refresh(store.hubProvider) }
++    }
++
++    private func scopeButton(_ t: String, _ i: Int) -> some View {
++        Button { Haptic.select(); withAnimation(.snappy) { scope = i } } label: {
++            Text(t).font(.system(size: 26, weight: .semibold)).foregroundStyle(Theme.text.opacity(scope == i ? 1 : 0.4))
++        }.buttonStyle(.plain)
++    }
++
++    private var empty: some View {
++        VStack(spacing: 10) {
++            Image(systemName: "checklist").font(.system(size: 34)).foregroundStyle(Theme.secondary)
++            Text(scope == 0 ? "今天没有任务" : "还没有任务").font(.system(size: 16)).foregroundStyle(Theme.secondary)
++            Text("在下面说一句，Lunos 帮你加").font(.system(size: 13)).foregroundStyle(Theme.secondary.opacity(0.8))
++        }
++        .frame(maxWidth: .infinity).padding(.top, 70)
++    }
++
++    private func draftCard(_ d: HubDraft) -> some View {
++        VStack(alignment: .leading, spacing: 8) {
++            Text(d.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
++            if !d.body.isEmpty { Text(d.body).font(.system(size: 14)).foregroundStyle(Theme.secondary) }
++            HStack(spacing: 10) {
++                Button("批准") { Task { await drafts.act(store.hubProvider, d, "approve") } }.buttonStyle(.borderedProminent)
++                Button("拒绝") { Task { await drafts.act(store.hubProvider, d, "reject") } }.buttonStyle(.bordered)
++                Button("稍后") { Task { await drafts.act(store.hubProvider, d, "snooze") } }.buttonStyle(.bordered)
++            }.controlSize(.small)
++        }
++        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++    }
++
++    private func taskRow(_ t: ScheduledTask) -> some View {
++        HStack(spacing: 12) {
++            Image(systemName: "bell").font(.system(size: 18)).foregroundStyle(Theme.accent).frame(width: 28)
++            VStack(alignment: .leading, spacing: 2) {
++                Text(t.title.isEmpty ? String(t.prompt.prefix(20)) : t.title).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
++                Text(when(t)).font(.system(size: 13)).foregroundStyle(Theme.secondary)
++            }
++            Spacer(minLength: 0)
++            Toggle("", isOn: Binding(
++                get: { t.enabled },
++                set: { v in
++                    if let i = store.prefs.scheduled.firstIndex(where: { $0.id == t.id }) {
++                        store.prefs.scheduled[i].enabled = v
++                        store.save(); Scheduler.sync(store.prefs.scheduled)
++                    }
++                })).labelsHidden()
++        }
++        .padding(14)
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++    }
++
++    private var addBar: some View {
++        HStack(spacing: 8) {
++            TextField("添加任务…", text: $input, axis: .vertical).lineLimit(1...3)
++                .font(.system(size: 17)).padding(.leading, 12).padding(.vertical, 10)
++            Button {
++                let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
++                guard !t.isEmpty else { return }
++                Haptic.confirm(); input = ""
++                store.send("帮我添加一个任务：" + t)
++                go()
++            } label: {
++                Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
++                    .frame(width: 38, height: 38)
++                    .background(Circle().fill(Theme.text.opacity(input.trimmingCharacters(in: .whitespaces).isEmpty ? 0.25 : 1)))
++            }.buttonStyle(PressStyle(scale: 0.9))
++        }
++        .padding(5)
++        .background(Theme.surface.opacity(0.94), in: Capsule())
++        .glass(Capsule())
++        .padding(.horizontal, 14).padding(.vertical, 6)
++    }
++
++    private func when(_ t: ScheduledTask) -> String {
++        let hm = String(format: "%02d:%02d", t.hour, t.minute)
++        switch t.repeatKind {
++        case 0: return t.once.formatted(date: .abbreviated, time: .shortened)
++        case 2: return "每周" + ["日", "一", "二", "三", "四", "五", "六"][max(0, min(6, t.weekday - 1))] + " " + hm
++        default: return "每天 " + hm
++        }
++    }
++
++    private func isToday(_ t: ScheduledTask) -> Bool {
++        switch t.repeatKind {
++        case 0: return Calendar.current.isDateInToday(t.once)
++        case 2: return Calendar.current.component(.weekday, from: Date()) == t.weekday
++        default: return true
++        }
++    }
++}
++
++// MARK: 创建页
++
++struct LunosCreateView: View {
++    @Environment(AppStore.self) private var store
++    @State private var kind = 0
++    @State private var text = ""
++    @FocusState private var focused: Bool
++    let go: () -> Void
++
++    private let kinds: [(String, String)] = [
++        ("网页", "globe"), ("文档", "doc.text"), ("演示文稿", "rectangle.on.rectangle"),
++        ("表格", "tablecells"), ("图表", "chart.xyaxis.line"), ("设计", "paintpalette"),
++    ]
++    private let ideas: [(String, String, String)] = [
++        ("map", "把附近好吃的发我（地图卡片）", "帮我找附近评价好的餐厅，用地图卡片发给我，每家一张。"),
++        ("checklist", "今天的复习清单做成卡片", "把我今天要做的事做成一张卡片，带“完成”按钮。"),
++        ("bell.badge", "每天早上给我发简报卡片", "帮我设一个每天早上 7:30 的定时任务：用卡片发今天的待办和天气。"),
++    ]
++
++    var body: some View {
++        ScrollView {
++            VStack(alignment: .leading, spacing: 18) {
++                promptCard
++                Text("试试让 Lunos").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.secondary).padding(.leading, 6)
++                ForEach(Array(ideas.enumerated()), id: \.offset) { _, idea in
++                    Button { Haptic.tap(); store.send(idea.2); go() } label: {
++                        HStack(spacing: 12) {
++                            Image(systemName: idea.0).font(.system(size: 18)).foregroundStyle(Theme.accent).frame(width: 28)
++                            Text(idea.1).font(.system(size: 16)).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
++                            Spacer(minLength: 0)
++                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.secondary)
++                        }
++                        .padding(14)
++                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++                    }.buttonStyle(PressStyle(scale: 0.97))
++                }
++            }
++            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
++        }
++        .scrollDismissesKeyboard(.interactively)
++    }
++
++    private var promptCard: some View {
++        VStack(alignment: .leading, spacing: 10) {
++            ScrollView(.horizontal, showsIndicators: false) {
++                HStack(spacing: 8) {
++                    ForEach(Array(kinds.enumerated()), id: \.offset) { i, k in
++                        Button { Haptic.select(); withAnimation(.snappy) { kind = i } } label: {
++                            HStack(spacing: 6) {
++                                Image(systemName: k.1).font(.system(size: 13, weight: .medium))
++                                Text(k.0).font(.system(size: 14, weight: .medium))
++                            }
++                            .foregroundStyle(kind == i ? Theme.onAccent : Theme.text)
++                            .padding(.horizontal, 12).frame(height: 32)
++                            .background(kind == i ? Theme.text : Theme.userBubble, in: Capsule())
++                        }.buttonStyle(PressStyle(scale: 0.95))
++                    }
++                }
++            }
++            HStack(alignment: .bottom, spacing: 8) {
++                TextField("想做个什么？", text: $text, axis: .vertical).lineLimit(2...6).focused($focused)
++                    .font(.system(size: 17)).padding(.vertical, 8)
++                Button {
++                    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
++                    guard !t.isEmpty else { return }
++                    Haptic.confirm(); text = ""; focused = false
++                    store.send("帮我做一个\(kinds[kind].0)：" + t)
++                    go()
++                } label: {
++                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
++                        .frame(width: 38, height: 38)
++                        .background(Circle().fill(Theme.text.opacity(text.trimmingCharacters(in: .whitespaces).isEmpty ? 0.25 : 1)))
++                }.buttonStyle(PressStyle(scale: 0.9))
++            }
++        }
++        .padding(14)
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
++    }
++}
++
++// MARK: 卡片协议（Lunos 在回复或主动消息里写围栏代码块即可）
++//
++// ```card
++// {"title":"今天的复习","subtitle":"3 项","icon":"checklist","tint":"success",
++//  "body":"化学方程式第 4 轮","fields":[{"label":"时间","value":"19:30"}],
++//  "buttons":[{"label":"开始","send":"开始复习"},{"label":"打开","url":"https://example.com"}]}
++// ```
++// ```map
++// {"name":"星巴克","address":"成都市锦江区春熙路","query":"星巴克 春熙路","note":"步行 6 分钟"}
++// ```
++// card 可以是一个对象或对象数组；map 可以给 lat/lng（WGS-84），没给就用 query/address 让苹果地图搜索。
++
++struct LunosCardSpec: Decodable {
++    struct Field: Decodable { var label: String?; var value: String? }
++    struct Action: Decodable { var label: String?; var url: String?; var send: String?; var map: String? }
++    var title: String?
++    var subtitle: String?
++    var body: String?
++    var icon: String?
++    var image: String?
++    var tint: String?
++    var fields: [Field]?
++    var buttons: [Action]?
++}
++
++struct LunosMapSpec: Decodable {
++    var name: String?
++    var address: String?
++    var lat: Double?
++    var lng: Double?
++    var query: String?
++    var note: String?
++}
++
++enum LunosCards {
++    static let langs: Set<String> = ["card", "cards", "map", "place"]
++
++    /// 去掉卡片围栏块后，是不是已经没有别的文字（纯卡片消息不画气泡）
++    static func onlyCards(_ text: String) -> Bool {
++        var seen = false
++        var fence = false
++        var inCard = false
++        for raw in text.components(separatedBy: "\n") {
++            let line = raw.trimmingCharacters(in: .whitespaces)
++            if line.hasPrefix("```") {
++                if fence { fence = false; inCard = false; continue }
++                let lang = line.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased()
++                fence = true
++                inCard = langs.contains(lang)
++                if inCard { seen = true } else { return false }
++                continue
++            }
++            if fence { if !inCard { return false }; continue }
++            if !line.isEmpty { return false }
++        }
++        return seen
++    }
++
++    static func decodeCards(_ json: String) -> [LunosCardSpec]? {
++        guard let d = json.data(using: .utf8) else { return nil }
++        if let one = try? JSONDecoder().decode(LunosCardSpec.self, from: d) { return [one] }
++        if let many = try? JSONDecoder().decode([LunosCardSpec].self, from: d) { return many }
++        return nil
++    }
++
++    static func decodeMap(_ json: String) -> LunosMapSpec? {
++        guard let d = json.data(using: .utf8) else { return nil }
++        return try? JSONDecoder().decode(LunosMapSpec.self, from: d)
++    }
++}
++
++/// 一个卡片围栏块（流式还没写完时显示占位）
++struct LunosCardBlock: View {
++    let lang: String
++    let json: String
++    let pending: Bool
++
++    var body: some View {
++        if pending {
++            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在生成卡片…").font(.system(size: 14)).foregroundStyle(Theme.secondary) }
++                .padding(.horizontal, 14).frame(height: 44)
++                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
++        } else if lang == "map" || lang == "place" {
++            if let m = LunosCards.decodeMap(json) { LunosMapCard(spec: m) } else { raw }
++        } else if let cards = LunosCards.decodeCards(json) {
++            VStack(spacing: 10) { ForEach(Array(cards.enumerated()), id: \.offset) { _, c in LunosInfoCard(spec: c) } }
++        } else { raw }
++    }
++
++    private var raw: some View {
++        Text(json).font(.system(size: 13, design: .monospaced)).foregroundStyle(Theme.secondary)
++            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
++            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
++    }
++}
++
++struct LunosInfoCard: View {
++    @Environment(AppStore.self) private var store
++    let spec: LunosCardSpec
++
++    private var tint: Color {
++        switch (spec.tint ?? "").lowercased() {
++        case "warn", "orange": return .orange
++        case "success", "green": return .green
++        case "danger", "red": return .red
++        case "blue": return .blue
++        default: return Theme.accent
++        }
++    }
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 10) {
++            if let s = spec.image, let u = URL(string: s) {
++                AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Theme.userBubble }
++                    .frame(height: 140).frame(maxWidth: .infinity).clipped()
++            }
++            VStack(alignment: .leading, spacing: 8) {
++                HStack(alignment: .top, spacing: 10) {
++                    Image(systemName: spec.icon ?? "sparkles").font(.system(size: 17, weight: .semibold)).foregroundStyle(tint)
++                        .frame(width: 34, height: 34).background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
++                    VStack(alignment: .leading, spacing: 2) {
++                        if let t = spec.title, !t.isEmpty { Text(t).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text) }
++                        if let s = spec.subtitle, !s.isEmpty { Text(s).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
++                    }
++                    Spacer(minLength: 0)
++                }
++                if let b = spec.body, !b.isEmpty { Text(b).font(.system(size: 15)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true) }
++                if let f = spec.fields, !f.isEmpty {
++                    VStack(spacing: 6) {
++                        ForEach(Array(f.enumerated()), id: \.offset) { _, x in
++                            HStack(alignment: .firstTextBaseline) {
++                                Text(x.label ?? "").font(.system(size: 14)).foregroundStyle(Theme.secondary)
++                                Spacer(minLength: 12)
++                                Text(x.value ?? "").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).multilineTextAlignment(.trailing)
++                            }
++                        }
++                    }
++                }
++                if let bs = spec.buttons, !bs.isEmpty {
++                    HStack(spacing: 8) {
++                        ForEach(Array(bs.prefix(3).enumerated()), id: \.offset) { i, a in
++                            Button { run(a) } label: {
++                                Text(a.label ?? "打开").font(.system(size: 15, weight: .semibold)).lineLimit(1)
++                                    .foregroundStyle(i == 0 ? Theme.onAccent : Theme.text)
++                                    .frame(maxWidth: .infinity).frame(height: 38)
++                                    .background(i == 0 ? Theme.text : Theme.userBubble, in: Capsule())
++                            }.buttonStyle(PressStyle(scale: 0.96))
++                        }
++                    }.padding(.top, 2)
++                }
++            }
++            .padding(.horizontal, 14).padding(.top, spec.image == nil ? 14 : 0).padding(.bottom, 14)
++        }
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
++    }
++
++    private func run(_ a: LunosCardSpec.Action) {
++        Haptic.tap()
++        if let t = a.send, !t.isEmpty { store.send(t); return }
++        if let q = a.map, !q.isEmpty { LunosMaps.openSearch(q); return }
++        if let s = a.url, let u = URL(string: s) {
++            if u.scheme == "http" || u.scheme == "https", u.host?.contains("maps.apple.com") != true {
++                store.browserStore?.open(s, newTab: true)
++                withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { store.showBrowser = true }
++            } else { UIApplication.shared.open(u) }
++        }
++    }
++}
++
++// MARK: 苹果原生地图
++
++@MainActor enum LunosMaps {
++    static func openSearch(_ q: String) {
++        var c = URLComponents(string: "https://maps.apple.com/")
++        c?.queryItems = [URLQueryItem(name: "q", value: q)]
++        if let u = c?.url { UIApplication.shared.open(u) }
++    }
++}
++
++struct LunosMapCard: View {
++    let spec: LunosMapSpec
++    @State private var item: MKMapItem?
++    @State private var failed = false
++
++    private var title: String { spec.name ?? item?.name ?? spec.query ?? "地点" }
++    private var query: String { spec.query ?? [spec.name, spec.address].compactMap { $0 }.joined(separator: " ") }
++    private var coord: CLLocationCoordinate2D? {
++        if let la = spec.lat, let ln = spec.lng { return CLLocationCoordinate2D(latitude: la, longitude: ln) }
++        return item?.placemark.coordinate
++    }
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 0) {
++            ZStack {
++                if let c = coord {
++                    Map(initialPosition: .region(MKCoordinateRegion(center: c, latitudinalMeters: 800, longitudinalMeters: 800)), interactionModes: []) {
++                        Marker(title, coordinate: c)
++                    }
++                    .allowsHitTesting(false)
++                } else {
++                    Theme.userBubble.overlay {
++                        if failed { Image(systemName: "mappin.slash").font(.system(size: 24)).foregroundStyle(Theme.secondary) }
++                        else { ProgressView() }
++                    }
++                }
++            }
++            .frame(height: 160)
++            VStack(alignment: .leading, spacing: 8) {
++                VStack(alignment: .leading, spacing: 2) {
++                    Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
++                    if let a = spec.address, !a.isEmpty { Text(a).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
++                    if let n = spec.note, !n.isEmpty { Text(n).font(.system(size: 13)).foregroundStyle(Theme.secondary) }
++                }
++                HStack(spacing: 8) {
++                    button("在地图中打开", "map", primary: true) { open(directions: false) }
++                    button("导航", "arrow.triangle.turn.up.right.diamond", primary: false) { open(directions: true) }
++                }
++            }
++            .padding(14)
++        }
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.hairline, lineWidth: 0.5))
++        .task { await resolve() }
++    }
++
++    private func button(_ t: String, _ icon: String, primary: Bool, _ act: @escaping () -> Void) -> some View {
++        Button { Haptic.tap(); act() } label: {
++            HStack(spacing: 6) {
++                Image(systemName: icon).font(.system(size: 14, weight: .semibold))
++                Text(t).font(.system(size: 15, weight: .semibold)).lineLimit(1)
++            }
++            .foregroundStyle(primary ? Theme.onAccent : Theme.text)
++            .frame(maxWidth: .infinity).frame(height: 38)
++            .background(primary ? Theme.text : Theme.userBubble, in: Capsule())
++        }.buttonStyle(PressStyle(scale: 0.96))
++    }
++
++    /// 没给坐标就让苹果地图搜索（国内坐标由苹果自己处理偏移）
++    private func resolve() async {
++        guard spec.lat == nil || spec.lng == nil, item == nil, !query.isEmpty else { return }
++        let req = MKLocalSearch.Request()
++        req.naturalLanguageQuery = query
++        if let r = try? await MKLocalSearch(request: req).start(), let first = r.mapItems.first { item = first } else { failed = true }
++    }
++
++    private func open(directions: Bool) {
++        let opts: [String: Any]? = directions ? [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving] : nil
++        if let it = item { it.openInMaps(launchOptions: opts); return }
++        if let c = coord {
++            let it = MKMapItem(placemark: MKPlacemark(coordinate: c))
++            it.name = title
++            it.openInMaps(launchOptions: opts); return
++        }
++        LunosMaps.openSearch(query.isEmpty ? title : query)
++    }
++}
+diff --git a/chat/Sources/PlusSheet.swift b/chat/Sources/PlusSheet.swift
+index 555c44d..80d0b1a 100644
+--- a/chat/Sources/PlusSheet.swift
++++ b/chat/Sources/PlusSheet.swift
+@@ -112,7 +112,7 @@ struct PlusSheet: View {
+                 .padding(.horizontal, 16).padding(.vertical, 10)
+             }
+             .background(Theme.bg)
+-            .navigationTitle("添加上下文").navigationBarTitleDisplayMode(.inline)
++            .navigationTitle("添加到对话").navigationBarTitleDisplayMode(.inline)
+             .toolbar {
+                 ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") } }
+                 ToolbarItem(placement: .topBarTrailing) {
+diff --git a/chat/Sources/StoreExtras.swift b/chat/Sources/StoreExtras.swift
+index a9232d7..efbe966 100644
+--- a/chat/Sources/StoreExtras.swift
++++ b/chat/Sources/StoreExtras.swift
+@@ -18,7 +18,7 @@ extension AppStore {
+                                               "schedule_notification", "schedule_task", "scheduled_tasks", "run_workflow", "home_set_power", "open_url"]
+ 
+     func authorize(_ tc: ToolCall) async -> Bool {
+-        guard prefs.askBeforeRun, Self.sensitiveTools.contains(tc.name), !alwaysAllow.contains(tc.name), !voiceMode else { return true }
++        guard prefs.askBeforeRun, current?.lunos != true, Self.sensitiveTools.contains(tc.name), !alwaysAllow.contains(tc.name), !voiceMode else { return true }
+         Haptic.warning()
+         return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+             let once = Once()
+-- 
+2.43.0
+
+
+From b06ff6a72de7212922407a95d532286a52e22b3c Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Fri, 11 Dec 2026 18:40:41 +0000
+Subject: [PATCH 5/6] =?UTF-8?q?=E4=BA=91=E7=AB=AF=E5=AF=B9=E8=AF=9D?=
+ =?UTF-8?q?=EF=BC=9A=E6=98=BE=E7=A4=BA=E6=80=9D=E8=80=83=E8=BF=87=E7=A8=8B?=
+ =?UTF-8?q?=EF=BC=88=E5=90=AB=20Claude=20Code=20thinking=EF=BC=89=E3=80=81?=
+ =?UTF-8?q?=E5=88=87=E6=8D=A2=20API=20=E5=90=8E=E8=87=AA=E5=8A=A8=E5=8E=8B?=
+ =?UTF-8?q?=E7=BC=A9=E4=B8=8A=E4=B8=8B=E6=96=87=E3=80=81=E4=BA=91=E7=AB=AF?=
+ =?UTF-8?q?=E5=AF=86=E9=92=A5=E6=8B=89=E5=9B=9E=E6=9C=AC=E5=9C=B0=EF=BC=88?=
+ =?UTF-8?q?=E4=B8=A4=E7=AB=AF=E4=BA=92=E7=9B=B8=E5=90=8C=E6=AD=A5=EF=BC=89?=
+ =?UTF-8?q?=E3=80=81=E7=A9=BA=E5=AF=B9=E8=AF=9D/=E9=99=84=E4=BB=B6/?=
+ =?UTF-8?q?=E6=8B=B7=E8=B4=9D/=E9=94=99=E8=AF=AF=E5=8F=AF=E7=82=B9?=
+ =?UTF-8?q?=E6=8E=89=E7=AD=89=E5=B0=8F=E4=BF=AE?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/API.swift            |  2 +-
+ chat/Sources/CloudChat.swift      | 43 ++++++++++++++++++++------
+ chat/Sources/Dev/DevScripts.swift |  4 ++-
+ chat/Sources/Hub.swift            | 28 +++++++++++++++++
+ chat/Sources/LunosShell.swift     | 51 +++++++++++++++++++++++++++++++
+ chat/Sources/Store.swift          | 15 +++++++++
+ chat/Sources/StoreExtras.swift    | 24 ++++++++++++---
+ 7 files changed, 150 insertions(+), 17 deletions(-)
+
+diff --git a/chat/Sources/API.swift b/chat/Sources/API.swift
+index 0521268..0cd0dea 100644
+--- a/chat/Sources/API.swift
++++ b/chat/Sources/API.swift
+@@ -330,7 +330,7 @@ enum ChatAPI {
+             // 云端 Agent 的工具进度事件（Hermes 的 hermes.tool.progress）：显示在思考里，不在本地执行
+             if p.cloud, obj["choices"] == nil, let tool = obj["tool"] as? String {
+                 let tag = (obj["emoji"] as? String) ?? "🔧"
+-                cont.yield(.reasoning("\(tag) \(tool) \((obj["label"] as? String) ?? "")\n"))
++                cont.yield(.reasoning("\n• \(tag) \(tool) \((obj["label"] as? String) ?? "")\n"))
+                 continue
+             }
+             guard let choices = obj["choices"] as? [[String: Any]], let delta = choices.first?["delta"] as? [String: Any] else { continue }
+diff --git a/chat/Sources/CloudChat.swift b/chat/Sources/CloudChat.swift
+index e4d31ef..33436aa 100644
+--- a/chat/Sources/CloudChat.swift
++++ b/chat/Sources/CloudChat.swift
+@@ -85,6 +85,9 @@ extension AppStore {
+             let blocks = ((o["message"] as? [String: Any])?["content"] as? [[String: Any]]) ?? []
+             for b in blocks {
+                 switch b["type"] as? String {
++                case "thinking":
++                    guard let t = b["thinking"] as? String, !t.isEmpty else { continue }
++                    mutate(id) { c in if let i = c.messages.indices.last { c.messages[i].reasoning += t + "\n" } }
+                 case "text":
+                     guard let t = b["text"] as? String, !t.isEmpty else { continue }
+                     mutate(id) { c in
+@@ -308,8 +311,25 @@ struct CloudChatView: View {
+ 
+     // MARK: 消息
+ 
++    private var emptyHint: some View {
++        VStack(spacing: 14) {
++            LunosMark(size: 44)
++            Text("有什么要我做的？").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
++            VStack(spacing: 8) {
++                ForEach(["把今天要做的事做成卡片", "附近有什么好吃的？用地图发我", "帮我设个明早 7:30 的提醒"], id: \.self) { s in
++                    Button { Haptic.tap(); store.send(s) } label: {
++                        Text(s).font(.system(size: 15)).foregroundStyle(Theme.text)
++                            .padding(.horizontal, 16).frame(height: 40).background(Theme.userBubble, in: Capsule())
++                    }.buttonStyle(PressStyle(scale: 0.96))
++                }
++            }
++        }
++        .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 60)
++    }
++
+     private var messages: some View {
+         ScrollViewReader { proxy in
++            if (conv?.messages.filter { !$0.hidden }.isEmpty ?? true) && !store.isStreaming { emptyHint } else {
+             ScrollView {
+                 LazyVStack(spacing: 6) {
+                     ForEach(conv?.messages.filter { !$0.hidden } ?? []) { m in
+@@ -317,15 +337,19 @@ struct CloudChatView: View {
+                     }
+                     if let e = store.errorText {
+                         Text(e).font(.system(size: 13)).foregroundStyle(.red).padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading)
++                            .onTapGesture { store.errorText = nil }
+                     }
+                     Color.clear.frame(height: 1).id("end")
+                 }
+                 .padding(.horizontal, 12).padding(.top, 8)
+             }
++            .defaultScrollAnchor(.bottom)
+             .scrollDismissesKeyboard(.interactively)
+             .onChange(of: conv?.messages.last?.text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
++            .onChange(of: conv?.messages.last?.reasoning) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+             .onChange(of: conv?.messages.count) { _, _ in withAnimation(.snappy) { proxy.scrollTo("end", anchor: .bottom) } }
+-            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
++            .onAppear { DispatchQueue.main.async { proxy.scrollTo("end", anchor: .bottom) } }
++            }
+         }
+     }
+ 
+@@ -335,17 +359,13 @@ struct CloudChatView: View {
+         let live = store.isStreaming && m.id == conv?.messages.last?.id
+         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+             if !mine, !m.reasoning.isEmpty {
+-                let lines = m.reasoning.split(separator: "\n").map(String.init)
+-                let shown = expanded.contains(m.id) ? lines : (live ? Array(lines.suffix(2)) : [])
+-                if !live {
+-                    Button { withAnimation(.snappy) { if expanded.contains(m.id) { expanded.remove(m.id) } else { expanded.insert(m.id) } } } label: {
+-                        Text("\(lines.count) 步操作").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+-                    }.buttonStyle(.plain).padding(.leading, 6)
+-                }
+-                ForEach(Array(shown.enumerated()), id: \.offset) { _, l in
+-                    Text(l).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1).padding(.leading, 6)
++                LunosThinking(reasoning: m.reasoning, live: live && m.text.isEmpty, open: expanded.contains(m.id)) {
++                    withAnimation(.snappy) { if expanded.contains(m.id) { expanded.remove(m.id) } else { expanded.insert(m.id) } }
+                 }
+             }
++            if mine, !m.attachments.isEmpty {
++                HStack(spacing: 6) { ForEach(m.attachments) { a in AttachmentChip(att: a, size: 96) } }
++            }
+             if !mine, !m.speaker.isEmpty {
+                 HStack(spacing: 6) {
+                     Image(systemName: "checkmark.square").font(.system(size: 12))
+@@ -365,6 +385,9 @@ struct CloudChatView: View {
+             }
+         }
+         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
++        .contextMenu {
++            if !m.text.isEmpty { Button { UIPasteboard.general.string = m.text; Haptic.success() } label: { Label("拷贝", systemImage: "doc.on.doc") } }
++        }
+     }
+ 
+     // MARK: 输入
+diff --git a/chat/Sources/Dev/DevScripts.swift b/chat/Sources/Dev/DevScripts.swift
+index 130914e..adc2255 100644
+--- a/chat/Sources/Dev/DevScripts.swift
++++ b/chat/Sources/Dev/DevScripts.swift
+@@ -240,6 +240,8 @@ elif op == "cc_history":
+                             continue
+                         if b.get("type") == "text" and (b.get("text") or "").strip():
+                             cur["text"] = (cur["text"] + "\n\n" if cur["text"] else "") + b["text"]
++                        elif b.get("type") == "thinking" and (b.get("thinking") or "").strip():
++                            cur["tools"] += b["thinking"].strip() + "\n"
+                         elif b.get("type") == "tool_use":
+                             inp = b.get("input") or {}
+                             hint = next((inp[k] for k in ("command", "file_path", "pattern", "path", "url", "description", "query") if isinstance(inp.get(k), str)), "")
+@@ -247,7 +249,7 @@ elif op == "cc_history":
+         msgs = [x for x in msgs if x["text"].strip() or x["tools"]]
+         for x in msgs:
+             x["text"] = x["text"][-12000:]
+-            x["tools"] = x["tools"][-3000:]
++            x["tools"] = x["tools"][-8000:]
+     lim = max(1, min(int(P.get("limit", 200)), 500))
+     out["found"] = bool(fp)
+     out["cwd"] = cwd
+diff --git a/chat/Sources/Hub.swift b/chat/Sources/Hub.swift
+index 8577471..d5c717a 100644
+--- a/chat/Sources/Hub.swift
++++ b/chat/Sources/Hub.swift
+@@ -246,6 +246,33 @@ enum ProviderSync {
+         return t
+     }
+ 
++    /// 反向：云端有、本地没有的供应商（含密钥）拉下来保存到本地；本地同地址没填密钥的补上。两端互相同步。
++    @MainActor
++    static func pull(_ store: AppStore, _ c: HubClient) async -> String {
++        guard let d = try? await c.ok("GET", "/api/providers/keys") else { return "" }
++        var added: [String] = []
++        var changed = false
++        for r in J.list(J.parse(d), keys: ["providers", "items", "data"]) {
++            guard let key = J.str(r["apiKey"]), !key.isEmpty else { continue }
++            let oa = J.str(r["openaiBaseUrl"]) ?? "", an = J.str(r["anthropicBaseUrl"]) ?? ""
++            let kind: ProviderKind = oa.isEmpty ? .anthropic : .openai
++            let base = oa.isEmpty ? an : oa
++            guard !base.isEmpty else { continue }
++            if let i = store.providers.firstIndex(where: { !$0.cloud && norm($0.baseURL) == norm(base) }) {
++                if store.providers[i].apiKey.trimmingCharacters(in: .whitespaces).isEmpty { store.providers[i].apiKey = key; changed = true }
++                continue
++            }
++            var p = Provider()
++            p.name = J.str(r["name"]) ?? base
++            p.kind = kind; p.baseURL = base; p.apiKey = key
++            if let m = J.str(r["model"]), !m.isEmpty { p.models = [m] }
++            store.providers.append(p)
++            added.append(p.name); changed = true
++        }
++        if changed { store.save() }
++        return added.isEmpty ? "" : "已从云端保存到本地：" + added.joined(separator: "、")
++    }
++
+     @MainActor
+     static func run(_ store: AppStore, _ c: HubClient) async -> String {
+         let before: [[String: Any]]
+@@ -314,6 +341,7 @@ final class CloudSync {
+                 notes.append(await Self.pushMCP(store, hub))
+             }
+         }
++        if let hub { notes.append(await ProviderSync.pull(store, hub)) }
+         if DevServer.shared.configured {
+             notes.append(await DevServer.shared.syncConnectors(store.mcpServers))
+             notes.append(await DevServer.shared.syncSkills(store.prefs.skills))
+diff --git a/chat/Sources/LunosShell.swift b/chat/Sources/LunosShell.swift
+index 3b395bb..162bb3c 100644
+--- a/chat/Sources/LunosShell.swift
++++ b/chat/Sources/LunosShell.swift
+@@ -526,3 +526,54 @@ struct LunosMapCard: View {
+         LunosMaps.openSearch(query.isEmpty ? title : query)
+     }
+ }
++
++// MARK: 思考过程（云端 agent 的思考文字 + 操作步骤）
++
++/// reasoning 里：以“• ”开头的行是工具/操作步骤，其余是模型的思考文字
++struct LunosThinking: View {
++    let reasoning: String
++    let live: Bool
++    let open: Bool
++    let toggle: () -> Void
++
++    private var parts: (think: String, steps: [String]) {
++        var th: [String] = [], st: [String] = []
++        for l in reasoning.components(separatedBy: "\n") {
++            let t = l.trimmingCharacters(in: .whitespaces)
++            if t.hasPrefix("• ") { st.append(String(t.dropFirst(2))) } else { th.append(l) }
++        }
++        return (th.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), st)
++    }
++
++    var body: some View {
++        let p = parts
++        VStack(alignment: .leading, spacing: 6) {
++            Button { Haptic.select(); toggle() } label: {
++                HStack(spacing: 6) {
++                    if live { ProgressView().controlSize(.mini) } else { Image(systemName: "brain").font(.system(size: 12)) }
++                    Text(live ? "正在思考…" : "思考过程").font(.system(size: 13, weight: .medium))
++                    if !p.steps.isEmpty { Text("· \(p.steps.count) 步操作").font(.system(size: 13)) }
++                    if !live { Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)) }
++                }
++                .foregroundStyle(Theme.secondary)
++            }.buttonStyle(.plain)
++            if live || open {
++                VStack(alignment: .leading, spacing: 6) {
++                    if !p.think.isEmpty {
++                        Text(live && !open ? String(p.think.suffix(220)) : p.think)
++                            .font(.system(size: 13)).foregroundStyle(Theme.secondary)
++                            .lineLimit(live && !open ? 4 : nil).fixedSize(horizontal: false, vertical: true)
++                    }
++                    ForEach(Array((live && !open ? Array(p.steps.suffix(2)) : p.steps).enumerated()), id: \.offset) { _, s in
++                        Text("• " + s).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1)
++                    }
++                }
++                .padding(.leading, 10)
++                .overlay(alignment: .leading) { Rectangle().fill(Theme.hairline).frame(width: 2) }
++                .transition(.opacity)
++            }
++        }
++        .padding(.leading, 6)
++        .animation(.snappy, value: live)
++    }
++}
+diff --git a/chat/Sources/Store.swift b/chat/Sources/Store.swift
+index 484a3f6..97de25c 100644
+--- a/chat/Sources/Store.swift
++++ b/chat/Sources/Store.swift
+@@ -86,6 +86,8 @@ final class AppStore {
+     var newProjectID: UUID?
+     var showMiniMap = false
+     var compressing = false
++    /// 每个对话上次用的 API+模型；变了且上下文很长就先自动压缩再发
++    var lastModelKey: [UUID: String] = [:]
+     /// 协作对话：还要发言的席位队列（有限，发完就收尾）
+     var collabQueue: [UUID: [CollabStep]] = [:]
+     var collabStopped: Set<UUID> = []
+@@ -416,6 +418,18 @@ final class AppStore {
+             showSettings = true
+             return
+         }
++        // 切换了 API / 模型且上下文已经很长：先自动压缩成摘要，再用新的 API 接着聊
++        let mkey = (provider?.id.uuidString ?? "local") + "|" + (effectiveModel ?? "") + "|" + (cloudMode ? (HubModel.shared.activeName ?? "") : "")
++        if let cid = currentID, let c0 = current, let old = lastModelKey[cid], old != mkey, !compressing, contextChars(c0) > 12_000 {
++            lastModelKey[cid] = mkey
++            notice = "已切换 API，正在压缩上下文…"
++            Task { [weak self] in
++                guard let self else { return }
++                await self.compressAsync(cid)
++                self.send(raw, attachments: attachments)
++            }
++            return
++        }
+         if current == nil {
+             var c = Conversation()
+             c.cloud = cloudMode
+@@ -425,6 +439,7 @@ final class AppStore {
+             currentID = c.id
+         }
+         guard let id = currentID else { return }
++        lastModelKey[id] = mkey
+         mutate(id) { c in
+             c.messages.append(ChatMessage(role: .user, text: text, attachments: attachments))
+             if c.messages.count == 1 { c.title = text.isEmpty ? (attachments.first?.name ?? "新对话") : String(text.prefix(24)) }
+diff --git a/chat/Sources/StoreExtras.swift b/chat/Sources/StoreExtras.swift
+index efbe966..b5f4e96 100644
+--- a/chat/Sources/StoreExtras.swift
++++ b/chat/Sources/StoreExtras.swift
+@@ -41,11 +41,25 @@ extension AppStore {
+ 
+     /// 压缩上下文：让模型把此前的对话写成摘要，之后只带摘要继续（比清除更不丢信息）。
+     func compressContext(focus: String = "") {
+-        guard !isStreaming, !compressing, let id = currentID, let c = current, let p = provider, let m = effectiveModel else { return }
++        guard !isStreaming, !compressing, let id = currentID else { return }
++        Haptic.confirm()
++        Task { await compressAsync(id, focus: focus, quiet: false) }
++    }
++
++    /// 当前上下文字数（最近一次压缩之后的消息）
++    func contextChars(_ c: Conversation) -> Int {
++        var msgs = c.messages
++        if let k = msgs.lastIndex(where: { $0.role == .system }) { msgs = Array(msgs[(k + 1)...]) }
++        return msgs.reduce(0) { $0 + $1.text.count }
++    }
++
++    /// 切换 API 后上下文很长：自动压缩成摘要再继续（quiet = 不弹“太短”之类的提示）
++    func compressAsync(_ id: UUID, focus: String = "", quiet: Bool = true) async {
++        guard !compressing, let c = conversations.first(where: { $0.id == id }), let p = provider, let m = effectiveModel else { return }
+         var msgs = c.messages
+         if let k = msgs.lastIndex(where: { $0.role == .system }) { msgs = Array(msgs[(k + 1)...]) }
+         msgs.removeAll { $0.role == .system || $0.speaker.hasPrefix("§") || ($0.hidden && $0.text.hasPrefix("[页面截图]")) }
+-        guard msgs.count >= 2 else { errorText = "对话太短，不需要压缩"; return }
++        guard msgs.count >= 2 else { if !quiet { errorText = "对话太短，不需要压缩" }; return }
+         var transcript = ""
+         for x in msgs {
+             let who = x.role == .user ? (x.hidden ? "摘要" : "用户") : (x.speaker.isEmpty ? "助手" : x.speaker)
+@@ -55,9 +69,9 @@ extension AppStore {
+             transcript += "\(who)：\(t)" + (tools.isEmpty ? "" : "（调用了 \(tools)）") + "\n\n"
+             if transcript.count > 30000 { break }
+         }
+-        compressing = true; Haptic.confirm()
+-        Task {
+-            defer { compressing = false }
++        compressing = true
++        defer { compressing = false }
++        do {
+             do {
+                 let sum = try await ChatAPI.complete(provider: p, model: m,
+                     system: "你是对话压缩器。把下面的对话压缩成给同一个助手继续对话用的摘要：保留用户的目标、已确定的事实和结论、做过的决定、用户偏好、关键数据 / 代码 / 链接、尚未完成的事项。去掉寒暄和过程。用条目写，尽量短。只输出摘要。" + (focus.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : "\n用户特别要求保留 / 侧重：" + focus),
+-- 
+2.43.0
+
+
+From 676a7a03aa4d107019472ed9fd278bae40effda2 Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Fri, 11 Dec 2026 18:41:19 +0000
+Subject: [PATCH 6/6] =?UTF-8?q?=E4=BA=91=E7=AB=AF=20agent=20=E4=B8=8D?=
+ =?UTF-8?q?=E6=98=BE=E7=A4=BA=E6=80=9D=E8=80=83=EF=BC=9A=E4=B8=A2=E5=BC=83?=
+ =?UTF-8?q?=20reasoning/thinking/<think>=EF=BC=8C=E5=8F=AA=E7=95=99?=
+ =?UTF-8?q?=E2=80=9CN=20=E6=AD=A5=E6=93=8D=E4=BD=9C=E2=80=9D?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/API.swift            |  2 +-
+ chat/Sources/CloudChat.swift      | 10 +++----
+ chat/Sources/Dev/DevScripts.swift |  2 --
+ chat/Sources/LunosShell.swift     | 49 ++++++++++---------------------
+ chat/Sources/MessageViews.swift   |  6 +++-
+ 5 files changed, 26 insertions(+), 43 deletions(-)
+
+diff --git a/chat/Sources/API.swift b/chat/Sources/API.swift
+index 0cd0dea..8b9e108 100644
+--- a/chat/Sources/API.swift
++++ b/chat/Sources/API.swift
+@@ -335,7 +335,7 @@ enum ChatAPI {
+             }
+             guard let choices = obj["choices"] as? [[String: Any]], let delta = choices.first?["delta"] as? [String: Any] else { continue }
+             if let s = delta["content"] as? String, !s.isEmpty { cont.yield(.text(s)) }
+-            if let r = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String), !r.isEmpty { cont.yield(.reasoning(r)) }
++            if !p.cloud, let r = (delta["reasoning_content"] as? String) ?? (delta["reasoning"] as? String), !r.isEmpty { cont.yield(.reasoning(r)) }   // 云端 agent 不显示思考
+             if let tcs = delta["tool_calls"] as? [[String: Any]] {
+                 for tc in tcs {
+                     let fn = tc["function"] as? [String: Any]
+diff --git a/chat/Sources/CloudChat.swift b/chat/Sources/CloudChat.swift
+index 33436aa..aa78870 100644
+--- a/chat/Sources/CloudChat.swift
++++ b/chat/Sources/CloudChat.swift
+@@ -85,9 +85,6 @@ extension AppStore {
+             let blocks = ((o["message"] as? [String: Any])?["content"] as? [[String: Any]]) ?? []
+             for b in blocks {
+                 switch b["type"] as? String {
+-                case "thinking":
+-                    guard let t = b["thinking"] as? String, !t.isEmpty else { continue }
+-                    mutate(id) { c in if let i = c.messages.indices.last { c.messages[i].reasoning += t + "\n" } }
+                 case "text":
+                     guard let t = b["text"] as? String, !t.isEmpty else { continue }
+                     mutate(id) { c in
+@@ -355,7 +352,8 @@ struct CloudChatView: View {
+ 
+     @ViewBuilder private func bubble(_ m: ChatMessage) -> some View {
+         let mine = m.role == .user
+-        let cardOnly = !mine && LunosCards.onlyCards(m.text)
++        let shown = mine ? m.text : ThinkSplit.split(m.text).body   // 不显示 <think> 思考
++        let cardOnly = !mine && LunosCards.onlyCards(shown)
+         let live = store.isStreaming && m.id == conv?.messages.last?.id
+         VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+             if !mine, !m.reasoning.isEmpty {
+@@ -372,11 +370,11 @@ struct CloudChatView: View {
+                     Text(m.speaker).font(.system(size: 13))
+                 }.foregroundStyle(Theme.secondary).padding(.leading, 8)
+             }
+-            if m.text.isEmpty {
++            if shown.isEmpty {
+                 if live { ProgressView().controlSize(.small).padding(.horizontal, 16).padding(.vertical, 12).background(Theme.userBubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous)) }
+             } else {
+                 Group {
+-                    if mine { Text(m.text).foregroundStyle(Theme.onAccent) } else { BriefCard(text: m.text, live: live, branches: conv?.branches ?? [:], msgID: m.id) { t, l in if let pid = conv?.id { store.openBranch(parent: pid, msgID: m.id, title: t, line: l) } } }
++                    if mine { Text(m.text).foregroundStyle(Theme.onAccent) } else { BriefCard(text: shown, live: live, branches: conv?.branches ?? [:], msgID: m.id) { t, l in if let pid = conv?.id { store.openBranch(parent: pid, msgID: m.id, title: t, line: l) } } }
+                 }
+                 .font(.system(size: 17))
+                 .padding(.horizontal, cardOnly ? 0 : 14).padding(.vertical, cardOnly ? 0 : 9)
+diff --git a/chat/Sources/Dev/DevScripts.swift b/chat/Sources/Dev/DevScripts.swift
+index adc2255..2e3508c 100644
+--- a/chat/Sources/Dev/DevScripts.swift
++++ b/chat/Sources/Dev/DevScripts.swift
+@@ -240,8 +240,6 @@ elif op == "cc_history":
+                             continue
+                         if b.get("type") == "text" and (b.get("text") or "").strip():
+                             cur["text"] = (cur["text"] + "\n\n" if cur["text"] else "") + b["text"]
+-                        elif b.get("type") == "thinking" and (b.get("thinking") or "").strip():
+-                            cur["tools"] += b["thinking"].strip() + "\n"
+                         elif b.get("type") == "tool_use":
+                             inp = b.get("input") or {}
+                             hint = next((inp[k] for k in ("command", "file_path", "pattern", "path", "url", "description", "query") if isinstance(inp.get(k), str)), "")
+diff --git a/chat/Sources/LunosShell.swift b/chat/Sources/LunosShell.swift
+index 162bb3c..b65f6f2 100644
+--- a/chat/Sources/LunosShell.swift
++++ b/chat/Sources/LunosShell.swift
+@@ -527,53 +527,36 @@ struct LunosMapCard: View {
+     }
+ }
+ 
+-// MARK: 思考过程（云端 agent 的思考文字 + 操作步骤）
++// MARK: 操作步骤（云端 agent 不显示思考，只留“N 步操作”）
+ 
+-/// reasoning 里：以“• ”开头的行是工具/操作步骤，其余是模型的思考文字
++/// reasoning 里只取以“• ”开头的行（工具 / 操作步骤）；思考文字一律不显示
+ struct LunosThinking: View {
+     let reasoning: String
+     let live: Bool
+     let open: Bool
+     let toggle: () -> Void
+ 
+-    private var parts: (think: String, steps: [String]) {
+-        var th: [String] = [], st: [String] = []
+-        for l in reasoning.components(separatedBy: "\n") {
+-            let t = l.trimmingCharacters(in: .whitespaces)
+-            if t.hasPrefix("• ") { st.append(String(t.dropFirst(2))) } else { th.append(l) }
++    private var steps: [String] {
++        reasoning.components(separatedBy: "\n").compactMap {
++            let t = $0.trimmingCharacters(in: .whitespaces)
++            return t.hasPrefix("• ") ? String(t.dropFirst(2)) : nil
+         }
+-        return (th.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), st)
+     }
+ 
+     var body: some View {
+-        let p = parts
+-        VStack(alignment: .leading, spacing: 6) {
+-            Button { Haptic.select(); toggle() } label: {
+-                HStack(spacing: 6) {
+-                    if live { ProgressView().controlSize(.mini) } else { Image(systemName: "brain").font(.system(size: 12)) }
+-                    Text(live ? "正在思考…" : "思考过程").font(.system(size: 13, weight: .medium))
+-                    if !p.steps.isEmpty { Text("· \(p.steps.count) 步操作").font(.system(size: 13)) }
+-                    if !live { Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)) }
++        let st = steps
++        if !st.isEmpty {
++            VStack(alignment: .leading, spacing: 4) {
++                if !live {
++                    Button { Haptic.select(); toggle() } label: {
++                        Text("\(st.count) 步操作").font(.system(size: 12)).foregroundStyle(Theme.secondary)
++                    }.buttonStyle(.plain)
+                 }
+-                .foregroundStyle(Theme.secondary)
+-            }.buttonStyle(.plain)
+-            if live || open {
+-                VStack(alignment: .leading, spacing: 6) {
+-                    if !p.think.isEmpty {
+-                        Text(live && !open ? String(p.think.suffix(220)) : p.think)
+-                            .font(.system(size: 13)).foregroundStyle(Theme.secondary)
+-                            .lineLimit(live && !open ? 4 : nil).fixedSize(horizontal: false, vertical: true)
+-                    }
+-                    ForEach(Array((live && !open ? Array(p.steps.suffix(2)) : p.steps).enumerated()), id: \.offset) { _, s in
+-                        Text("• " + s).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1)
+-                    }
++                ForEach(Array((open ? st : (live ? Array(st.suffix(2)) : [])).enumerated()), id: \.offset) { _, l in
++                    Text("• " + l).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1)
+                 }
+-                .padding(.leading, 10)
+-                .overlay(alignment: .leading) { Rectangle().fill(Theme.hairline).frame(width: 2) }
+-                .transition(.opacity)
+             }
++            .padding(.leading, 6)
+         }
+-        .padding(.leading, 6)
+-        .animation(.snappy, value: live)
+     }
+ }
+diff --git a/chat/Sources/MessageViews.swift b/chat/Sources/MessageViews.swift
+index 67c28ef..4e856b2 100644
+--- a/chat/Sources/MessageViews.swift
++++ b/chat/Sources/MessageViews.swift
+@@ -549,7 +549,11 @@ struct TurnView: View {
+         func flush() { if !cur.isEmpty { out.append(.steps("s\(out.count)\(msgs[0].id)", cur)); cur = [] } }
+         for (mi, m) in msgs.enumerated() {
+             let split = ThinkSplit.split(m.text)
+-            let think = m.reasoning.isEmpty ? split.think : m.reasoning
++            var think = m.reasoning.isEmpty ? split.think : m.reasoning
++            // 云端 agent 不显示思考：只保留“• ”开头的操作步骤
++            if store.current?.cloud == true {
++                think = think.components(separatedBy: "\n").filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("• ") }.joined(separator: "\n")
++            }
+             var body = store.applyRegex(split.body, user: false)
+             if streaming, m.info.hasPrefix("§gen:") { body = "" }
+             if !streaming, store.prefs.entityLinks, !store.voiceMode, !body.contains("[[") { body = Entity.annotate(body) }
 -- 
 2.43.0
 
