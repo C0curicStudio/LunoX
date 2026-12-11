@@ -1,0 +1,280 @@
+From 4093bcff9ac472728b5ad3195d8c5710ad24f24c Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Fri, 11 Dec 2026 10:39:15 +0000
+Subject: [PATCH] =?UTF-8?q?Claude=20=E4=BC=9A=E8=AF=9D=E5=90=8C=E6=AD=A5?=
+ =?UTF-8?q?=EF=BC=9A=E6=9C=8D=E5=8A=A1=E5=99=A8=E4=B8=8A=E7=9A=84=20Claude?=
+ =?UTF-8?q?=20Code=20=E4=BC=9A=E8=AF=9D=EF=BC=88=E5=90=AB=20Claude=20App?=
+ =?UTF-8?q?=20=E8=BF=9C=E7=A8=8B=E6=8E=A7=E5=88=B6=E7=9A=84=EF=BC=89?=
+ =?UTF-8?q?=E5=8F=AF=E5=9C=A8=20App=20=E5=86=85=E6=89=93=E5=BC=80=E3=80=81?=
+ =?UTF-8?q?=E6=98=BE=E7=A4=BA=E5=8E=86=E5=8F=B2=E5=B9=B6=E6=8E=A5=E7=9D=80?=
+ =?UTF-8?q?=E8=81=8A?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 服务器脚本新增 cc_history：读会话 jsonl，返回用户/助手文字和工具摘要
+- cc_run 续接时自动进入会话原目录（--resume 需要），Conversation 记住 ccCwd
+- 会话列表点开即导入成云端对话；长按保留“在终端（tmux）里接着”
+- 打开 Claude Code 对话时自动拉取最新历史（在 Claude App 里聊的也会出现）
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/ChatView.swift       |  1 +
+ chat/Sources/CloudChat.swift      | 36 ++++++++++++++-
+ chat/Sources/Dev/DevScripts.swift | 77 ++++++++++++++++++++++++++++++-
+ chat/Sources/Dev/DevViews.swift   | 20 ++++++--
+ chat/Sources/Models.swift         |  6 ++-
+ 5 files changed, 132 insertions(+), 8 deletions(-)
+
+diff --git a/chat/Sources/ChatView.swift b/chat/Sources/ChatView.swift
+index 4baeb09..16085a3 100644
+--- a/chat/Sources/ChatView.swift
++++ b/chat/Sources/ChatView.swift
+@@ -28,6 +28,7 @@ struct ChatView: View {
+         }
+         .safeAreaInset(edge: .top, spacing: 0) { topBar }
+         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
++        .task(id: store.currentID) { if let id = store.currentID { await store.syncCC(id) } }
+         .animation(.easeInOut(duration: 0.25), value: store.current?.messages.isEmpty)
+         .onAppear { Haptic.prepare() }
+         .sheet(isPresented: $store.showModelPicker) { ModelPickerSheet().popup() }
+diff --git a/chat/Sources/CloudChat.swift b/chat/Sources/CloudChat.swift
+index 4e26cda..838af7b 100644
+--- a/chat/Sources/CloudChat.swift
++++ b/chat/Sources/CloudChat.swift
+@@ -44,7 +44,7 @@ extension AppStore {
+             var sawOutput = false
+             do {
+                 await Tailscale.shared.ensureRunning()
+-                _ = try await dev.run(["op": "cc_run", "rid": rid, "prompt": prompt, "session": session, "perm": perm, "fork": fork, "system": system])
++                _ = try await dev.run(["op": "cc_run", "rid": rid, "prompt": prompt, "session": session, "cwd": conv.ccCwd, "perm": perm, "fork": fork, "system": system])
+                 var off = 0
+                 while !Task.isCancelled {
+                     do {
+@@ -111,6 +111,40 @@ extension AppStore {
+         }
+     }
+ 
++    /// 把服务器上的 Claude Code 会话（包括 Claude App 远程控制里聊的）导进来：显示历史，之后用 --resume 接着聊
++    func importCC(session: String, cwd: String, title: String) async {
++        if let c = conversations.first(where: { $0.cloud && $0.parent == nil && $0.ccSession == session }) {
++            self.open(c.id); await syncCC(c.id); return
++        }
++        var c = Conversation()
++        c.cloud = true; c.agent = "cc"; c.ccSession = session; c.ccCwd = cwd
++        c.title = title.isEmpty ? "Claude 会话" : String(title.prefix(24))
++        conversations.insert(c, at: 0)
++        self.open(c.id)
++        await syncCC(c.id)
++    }
++
++    /// 拉这条 Claude Code 会话在服务器上的最新历史（在 Claude App 里接着聊的内容也会同步过来）
++    func syncCC(_ id: UUID) async {
++        guard let conv = conversations.first(where: { $0.id == id }), conv.cloud, conv.agent == "cc", !conv.ccSession.isEmpty,
++              !streamingIDs.contains(id), DevServer.shared.configured else { return }
++        guard let r = try? await DevServer.shared.run(["op": "cc_history", "id": conv.ccSession, "limit": 200]),
++              r["found"] as? Bool == true else { return }
++        let msgs: [ChatMessage] = (r["messages"] as? [[String: Any]] ?? []).map { o in
++            var m = ChatMessage(role: (o["role"] as? String) == "user" ? .user : .assistant, text: o["text"] as? String ?? "")
++            m.reasoning = o["tools"] as? String ?? ""
++            return m
++        }
++        let cwd = r["cwd"] as? String ?? ""
++        guard !msgs.isEmpty, !streamingIDs.contains(id) else { return }
++        mutate(id) { c in
++            // 服务器上的条数不少于本地才替换，不会冲掉本地刚发、还没落盘的消息
++            if msgs.count >= c.messages.count, msgs.map(\.text) != c.messages.map(\.text) { c.messages = msgs; c.updated = Date() }
++            if c.ccCwd.isEmpty { c.ccCwd = cwd }
++        }
++        save()
++    }
++
+     /// 点彩色标签：进入它的分支聊天（仍归属上级对话），agent 会详细展开
+     func openBranch(parent: UUID, msgID: UUID, title: String, line: String) {
+         guard let p = conversations.first(where: { $0.id == parent }) else { return }
+diff --git a/chat/Sources/Dev/DevScripts.swift b/chat/Sources/Dev/DevScripts.swift
+index 6b2034d..130914e 100644
+--- a/chat/Sources/Dev/DevScripts.swift
++++ b/chat/Sources/Dev/DevScripts.swift
+@@ -73,6 +73,29 @@ def am(method, path, body=None):
+     except Exception as e:
+         return 0, {"error": str(e)}
+ 
++def cc_find(sid):
++    # Claude Code 会话文件和它的工作目录（--resume 必须在原目录下才找得到会话）
++    base = HOME + "/.claude/projects"
++    if not re.match(r"^[0-9A-Za-z-]{8,64}$", sid or "") or not os.path.isdir(base):
++        return None, ""
++    for d in os.listdir(base):
++        fp = os.path.join(base, d, sid + ".jsonl")
++        if os.path.isfile(fp):
++            cwd = ""
++            with open(fp) as f:
++                for i, line in enumerate(f):
++                    if i > 400:
++                        break
++                    try:
++                        o = json.loads(line)
++                    except Exception:
++                        continue
++                    if o.get("cwd"):
++                        cwd = o["cwd"]
++                        break
++            return fp, cwd
++    return None, ""
++
+ op = P["op"]
+ out = {}
+ 
+@@ -183,6 +206,54 @@ elif op == "sessions":
+         res.append({"id": sid, "cwd": cwd, "dir": d, "mtime": int(mt), "title": title})
+     out["sessions"] = res
+ 
++elif op == "cc_history":
++    fp, cwd = cc_find(P.get("id", ""))
++    msgs = []
++    if fp:
++        cur = None
++        with open(fp) as f:
++            for line in f:
++                try:
++                    o = json.loads(line)
++                except Exception:
++                    continue
++                if o.get("isSidechain") or o.get("isMeta"):
++                    continue
++                t = o.get("type")
++                c = (o.get("message") or {}).get("content")
++                if t == "user":
++                    if isinstance(c, list):
++                        c = "\n".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
++                    if not isinstance(c, str):
++                        continue
++                    c = re.sub(r"<system-reminder>.*?</system-reminder>", "", c, flags=re.S).strip()
++                    if not c or c.startswith("<"):
++                        continue
++                    cur = None
++                    msgs.append({"role": "user", "text": c[:8000], "tools": ""})
++                elif t == "assistant" and isinstance(c, list):
++                    if cur is None:
++                        cur = {"role": "assistant", "text": "", "tools": ""}
++                        msgs.append(cur)
++                    for b in c:
++                        if not isinstance(b, dict):
++                            continue
++                        if b.get("type") == "text" and (b.get("text") or "").strip():
++                            cur["text"] = (cur["text"] + "\n\n" if cur["text"] else "") + b["text"]
++                        elif b.get("type") == "tool_use":
++                            inp = b.get("input") or {}
++                            hint = next((inp[k] for k in ("command", "file_path", "pattern", "path", "url", "description", "query") if isinstance(inp.get(k), str)), "")
++                            cur["tools"] += "• " + str(b.get("name", "tool")) + (" " + hint.replace("\n", " ")[:60] if hint else "") + "\n"
++        msgs = [x for x in msgs if x["text"].strip() or x["tools"]]
++        for x in msgs:
++            x["text"] = x["text"][-12000:]
++            x["tools"] = x["tools"][-3000:]
++    lim = max(1, min(int(P.get("limit", 200)), 500))
++    out["found"] = bool(fp)
++    out["cwd"] = cwd
++    out["total"] = len(msgs)
++    out["messages"] = msgs[-lim:]
++
+ elif op == "tmux_start":
+     name, cmd, cwd = P["session"], P["cmd"], P.get("cwd") or (HOME + "/work")
+     os.makedirs(cwd, exist_ok=True)
+@@ -301,7 +372,11 @@ elif op == "cc_run":
+     d = HOME + "/.luno/run"
+     os.makedirs(d, exist_ok=True)
+     rid = P["rid"]
+-    cwd = P.get("cwd") or (HOME + "/work")
++    cwd = P.get("cwd") or ""
++    if not cwd and P.get("session"):
++        cwd = cc_find(P["session"])[1]
++    if not cwd or not os.path.isdir(cwd):
++        cwd = HOME + "/work"
+     os.makedirs(cwd, exist_ok=True)
+     with open(d + "/" + rid + ".in", "w") as f:
+         f.write(P["prompt"])
+diff --git a/chat/Sources/Dev/DevViews.swift b/chat/Sources/Dev/DevViews.swift
+index 44dfd44..6123b38 100644
+--- a/chat/Sources/Dev/DevViews.swift
++++ b/chat/Sources/Dev/DevViews.swift
+@@ -91,7 +91,7 @@ struct DevServerView: View {
+ 
+     private var sessionsSection: some View {
+         Section {
+-            NavigationLink { SessionsView() } label: { Label("Claude Code 会话（resume）", systemImage: "clock.arrow.circlepath") }
++            NavigationLink { SessionsView() } label: { Label("Claude Code 会话（含 Claude App 的，点开接着聊）", systemImage: "clock.arrow.circlepath") }
+         } header: { Text("会话延续") }
+     }
+ 
+@@ -160,6 +160,7 @@ struct KeyField: View {
+ // MARK: 会话延续
+ 
+ struct SessionsView: View {
++    @Environment(AppStore.self) private var store
+     @State private var dev = DevServer.shared
+     @State private var items: [Item] = []
+     @State private var loading = true
+@@ -175,10 +176,12 @@ struct SessionsView: View {
+             if let m = msg { Text(m).foregroundStyle(Theme.secondary).font(.footnote) }
+             ForEach(items) { s in
+                 Button {
++                    // 在 App 里打开：显示历史，接着聊（用 --resume，Claude App 里聊的也会同步过来）
+                     Task {
+-                        msg = "正在用 claude --resume 接着这个会话…"
+-                        await dev.switchAgent(to: dev.status.flatMap { DevServer.Agent(rawValue: $0.mode) } ?? .ccSub, provider: nil, model: "", allTiers: false, resumeID: s.id, resumeCwd: s.cwd)
+-                        msg = dev.error ?? "已在 tmux 的 cc 会话里恢复"
++                        msg = "正在读取这个会话…"
++                        await store.importCC(session: s.id, cwd: s.cwd, title: s.title)
++                        msg = nil
++                        store.showDev = false; store.showSettings = false
+                     }
+                 } label: {
+                     VStack(alignment: .leading, spacing: 3) {
+@@ -187,6 +190,15 @@ struct SessionsView: View {
+                             .font(.system(size: 12)).foregroundStyle(Theme.secondary).lineLimit(1)
+                     }
+                 }
++                .contextMenu {
++                    Button {
++                        Task {
++                            msg = "正在用 claude --resume 接着这个会话…"
++                            await dev.switchAgent(to: dev.status.flatMap { DevServer.Agent(rawValue: $0.mode) } ?? .ccSub, provider: nil, model: "", allTiers: false, resumeID: s.id, resumeCwd: s.cwd)
++                            msg = dev.error ?? "已在 tmux 的 cc 会话里恢复"
++                        }
++                    } label: { Label("在终端（tmux）里接着", systemImage: "terminal") }
++                }
+             }
+         }
+         .scrollContentBackground(.hidden).background(Theme.bg)
+diff --git a/chat/Sources/Models.swift b/chat/Sources/Models.swift
+index 5baa0dc..ff0f1b8 100644
+--- a/chat/Sources/Models.swift
++++ b/chat/Sources/Models.swift
+@@ -255,6 +255,8 @@ struct Conversation: Codable, Identifiable, Hashable {
+     var agent = ""
+     /// Claude Code 的会话 id，下一轮用 --resume 接着聊
+     var ccSession = ""
++    /// Claude Code 会话所在目录（--resume 要在原目录下运行）；空 = 服务器自己查
++    var ccCwd = ""
+     /// 分支聊天：从某条消息里的彩色标签点进去的子对话，仍归属上级对话
+     var parent: UUID?
+     var branches: [String: UUID] = [:]
+@@ -264,12 +266,12 @@ struct Conversation: Codable, Identifiable, Hashable {
+     var lunos = false
+ 
+     init() {}
+-    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary, cloud, agent, ccSession, parent, branches, fork, lunos }
++    enum CodingKeys: String, CodingKey { case id, title, messages, updated, pinned, tag, plan, projectID, unread, seats, collabRounds, collabSummary, cloud, agent, ccSession, ccCwd, parent, branches, fork, lunos }
+     init(from d: Decoder) throws {
+         let c = try d.container(keyedBy: CodingKeys.self)
+         id = c.get(.id, UUID()); title = c.get(.title, "新对话"); messages = c.get(.messages, [])
+         updated = c.get(.updated, Date()); pinned = c.get(.pinned, false); tag = c.get(.tag, ""); plan = c.get(.plan, []); projectID = try? c.decodeIfPresent(UUID.self, forKey: .projectID); unread = c.get(.unread, false)
+-        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true); cloud = c.get(.cloud, false); agent = c.get(.agent, ""); ccSession = c.get(.ccSession, ""); lunos = c.get(.lunos, false)
++        seats = c.get(.seats, []); collabRounds = c.get(.collabRounds, 2); collabSummary = c.get(.collabSummary, true); cloud = c.get(.cloud, false); agent = c.get(.agent, ""); ccSession = c.get(.ccSession, ""); ccCwd = c.get(.ccCwd, ""); lunos = c.get(.lunos, false)
+         parent = try? c.decodeIfPresent(UUID.self, forKey: .parent); branches = c.get(.branches, [:]); fork = c.get(.fork, false)
+     }
+ }
+-- 
+2.43.0
+
