@@ -1,7 +1,7 @@
 From 4093bcff9ac472728b5ad3195d8c5710ad24f24c Mon Sep 17 00:00:00 2001
 From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
 Date: Fri, 11 Dec 2026 10:39:15 +0000
-Subject: [PATCH 1/6] =?UTF-8?q?Claude=20=E4=BC=9A=E8=AF=9D=E5=90=8C?=
+Subject: [PATCH 1/8] =?UTF-8?q?Claude=20=E4=BC=9A=E8=AF=9D=E5=90=8C?=
  =?UTF-8?q?=E6=AD=A5=EF=BC=9A=E6=9C=8D=E5=8A=A1=E5=99=A8=E4=B8=8A=E7=9A=84?=
  =?UTF-8?q?=20Claude=20Code=20=E4=BC=9A=E8=AF=9D=EF=BC=88=E5=90=AB=20Claud?=
  =?UTF-8?q?e=20App=20=E8=BF=9C=E7=A8=8B=E6=8E=A7=E5=88=B6=E7=9A=84?=
@@ -282,7 +282,7 @@ index 5baa0dc..ff0f1b8 100644
 From 618c4ccef56837faf751de6fc6dfddb0de850fde Mon Sep 17 00:00:00 2001
 From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
 Date: Fri, 11 Dec 2026 16:40:29 +0000
-Subject: [PATCH 2/6] =?UTF-8?q?=E4=BA=91=E7=AB=AF=E8=BF=9E=E6=8E=A5?=
+Subject: [PATCH 2/8] =?UTF-8?q?=E4=BA=91=E7=AB=AF=E8=BF=9E=E6=8E=A5?=
  =?UTF-8?q?=EF=BC=9A=E4=B8=BB=E9=A1=B5=E9=9D=A2=E5=8E=BB=E6=8E=89=20API=20?=
  =?UTF-8?q?=E5=AF=86=E9=92=A5=E6=A0=8F=EF=BC=8C=E7=A7=BB=E5=88=B0=E9=AB=98?=
  =?UTF-8?q?=E7=BA=A7=E8=AE=BE=E7=BD=AE=E5=B9=B6=E6=A0=87=E6=98=8E=E4=B8=8D?=
@@ -325,7 +325,7 @@ index 6daf9cc..5492794 100644
 From b3d4e6096fa1a746bd8147b6734acfc3b9a09df7 Mon Sep 17 00:00:00 2001
 From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
 Date: Fri, 11 Dec 2026 18:26:01 +0000
-Subject: [PATCH 3/6] =?UTF-8?q?=E4=BA=91=E6=A1=8C=E9=9D=A2=E6=80=A7?=
+Subject: [PATCH 3/8] =?UTF-8?q?=E4=BA=91=E6=A1=8C=E9=9D=A2=E6=80=A7?=
  =?UTF-8?q?=E8=83=BD=EF=BC=9A=E8=AF=B7=E6=B1=82=E6=B5=81=E6=B0=B4=E7=BA=BF?=
  =?UTF-8?q?(=E4=B8=8D=E5=86=8D=E6=AF=8F=E5=B8=A7=E7=AD=89=E5=BE=80?=
  =?UTF-8?q?=E8=BF=94)=E3=80=81=E7=94=BB=E8=B4=A8=E8=87=AA=E9=80=82?=
@@ -560,7 +560,7 @@ index e7da85e..84c5708 100644
 From be92e2cdaefce6c3af57fd8603ab7d146a10b877 Mon Sep 17 00:00:00 2001
 From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
 Date: Fri, 11 Dec 2026 18:37:25 +0000
-Subject: [PATCH 4/6] =?UTF-8?q?Lunos=20=E6=96=B0=E7=95=8C=E9=9D=A2?=
+Subject: [PATCH 4/8] =?UTF-8?q?Lunos=20=E6=96=B0=E7=95=8C=E9=9D=A2?=
  =?UTF-8?q?=EF=BC=9A=E5=BA=95=E9=83=A8=E6=82=AC=E6=B5=AE=E6=A0=87=E7=AD=BE?=
  =?UTF-8?q?=E6=A0=8F=EF=BC=88=E8=81=8A=E5=A4=A9/=E4=BB=BB=E5=8A=A1/?=
  =?UTF-8?q?=E5=88=9B=E5=BB=BA=EF=BC=89=E3=80=81=E5=8A=A0=E5=8F=B7=E6=94=B9?=
@@ -1378,7 +1378,7 @@ index a9232d7..efbe966 100644
 From b06ff6a72de7212922407a95d532286a52e22b3c Mon Sep 17 00:00:00 2001
 From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
 Date: Fri, 11 Dec 2026 18:40:41 +0000
-Subject: [PATCH 5/6] =?UTF-8?q?=E4=BA=91=E7=AB=AF=E5=AF=B9=E8=AF=9D?=
+Subject: [PATCH 5/8] =?UTF-8?q?=E4=BA=91=E7=AB=AF=E5=AF=B9=E8=AF=9D?=
  =?UTF-8?q?=EF=BC=9A=E6=98=BE=E7=A4=BA=E6=80=9D=E8=80=83=E8=BF=87=E7=A8=8B?=
  =?UTF-8?q?=EF=BC=88=E5=90=AB=20Claude=20Code=20thinking=EF=BC=89=E3=80=81?=
  =?UTF-8?q?=E5=88=87=E6=8D=A2=20API=20=E5=90=8E=E8=87=AA=E5=8A=A8=E5=8E=8B?=
@@ -1729,7 +1729,7 @@ index efbe966..b5f4e96 100644
 From 676a7a03aa4d107019472ed9fd278bae40effda2 Mon Sep 17 00:00:00 2001
 From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
 Date: Fri, 11 Dec 2026 18:41:19 +0000
-Subject: [PATCH 6/6] =?UTF-8?q?=E4=BA=91=E7=AB=AF=20agent=20=E4=B8=8D?=
+Subject: [PATCH 6/8] =?UTF-8?q?=E4=BA=91=E7=AB=AF=20agent=20=E4=B8=8D?=
  =?UTF-8?q?=E6=98=BE=E7=A4=BA=E6=80=9D=E8=80=83=EF=BC=9A=E4=B8=A2=E5=BC=83?=
  =?UTF-8?q?=20reasoning/thinking/<think>=EF=BC=8C=E5=8F=AA=E7=95=99?=
  =?UTF-8?q?=E2=80=9CN=20=E6=AD=A5=E6=93=8D=E4=BD=9C=E2=80=9D?=
@@ -1901,6 +1901,1224 @@ index 67c28ef..4e856b2 100644
              var body = store.applyRegex(split.body, user: false)
              if streaming, m.info.hasPrefix("§gen:") { body = "" }
              if !streaming, store.prefs.entityLinks, !store.voiceMode, !body.contains("[[") { body = Entity.annotate(body) }
+-- 
+2.43.0
+
+
+From 66521c35686f416c382625e6b1604067e915599e Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Sat, 12 Dec 2026 01:32:23 +0000
+Subject: [PATCH 7/8] =?UTF-8?q?Lunos=20=E4=BB=BB=E5=8A=A1=E7=9C=8B?=
+ =?UTF-8?q?=E6=9D=BF/=E6=96=87=E4=BB=B6=E9=A1=B5/=E8=81=8A=E5=A4=A9?=
+ =?UTF-8?q?=E4=BB=BB=E5=8A=A1=E5=8D=A1/=E6=96=B0=E5=AF=B9=E8=AF=9D?=
+ =?UTF-8?q?=E6=8C=89=E9=92=AE=E3=80=81=E5=8F=96=E6=B6=88=E9=BB=98=E8=AE=A4?=
+ =?UTF-8?q?=E7=BD=AE=E9=A1=B6=EF=BC=9B=E6=9C=8D=E5=8A=A1=E5=99=A8=E9=A9=B1?=
+ =?UTF-8?q?=E5=8A=A8=E7=95=8C=E9=9D=A2=EF=BC=88SDUI=EF=BC=89=EF=BC=9A?=
+ =?UTF-8?q?=E4=BB=BB=E5=8A=A1/=E6=96=87=E4=BB=B6=E9=A1=B5=E7=94=B1?=
+ =?UTF-8?q?=E4=BA=91=E7=AB=AF=20/api/ui=20=E6=B8=B2=E6=9F=93?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/CloudChat.swift  |  12 +-
+ chat/Sources/LunosBoard.swift | 505 ++++++++++++++++++++++++++++++++++
+ chat/Sources/LunosShell.swift |  33 ++-
+ chat/Sources/SDUI.swift       | 339 +++++++++++++++++++++++
+ chat/Sources/Store.swift      |  16 +-
+ 5 files changed, 894 insertions(+), 11 deletions(-)
+ create mode 100644 chat/Sources/LunosBoard.swift
+ create mode 100644 chat/Sources/SDUI.swift
+
+diff --git a/chat/Sources/CloudChat.swift b/chat/Sources/CloudChat.swift
+index aa78870..983cc21 100644
+--- a/chat/Sources/CloudChat.swift
++++ b/chat/Sources/CloudChat.swift
+@@ -189,6 +189,7 @@ struct CloudChatView: View {
+     @State private var showConn = false
+     @State private var showDrafts = false
+     @State private var tab: LunosTab = .chat
++    @State private var manifest = SDUIManifest.shared
+     @State private var pending: [Attachment] = []
+     @State private var showPlus = false
+     @State private var showCamera = false
+@@ -208,7 +209,9 @@ struct CloudChatView: View {
+             Theme.bg.ignoresSafeArea()
+             if !ready { notConnected }
+             else if !tabbed || tab == .chat { messages }
+-            else if tab == .tasks { LunosTasksView(go: { withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { tab = .chat } }).transition(.opacity) }
++            else if let name = manifest.screen(for: tab) { SDUIScreen(name: name).id(name).transition(.opacity) }
++            else if tab == .tasks { LunosBoardView(go: { withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { tab = .chat } }).transition(.opacity) }
++            else if tab == .files { LunosFilesView().transition(.opacity) }
+             else { LunosCreateView(go: { withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { tab = .chat } }).transition(.opacity) }
+         }
+         .animation(.easeInOut(duration: 0.2), value: tab)
+@@ -217,7 +220,7 @@ struct CloudChatView: View {
+             if ready {
+                 VStack(spacing: 0) {
+                     if !tabbed || tab == .chat { composer }
+-                    if tabbed && !focused { LunosTabBar(tab: $tab).transition(.move(edge: .bottom).combined(with: .opacity)) }
++                    if tabbed && !focused { LunosTabBar(tab: $tab, onNew: { store.newLunosChat(); withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { tab = .chat } }).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                 }
+                 .animation(.spring(response: 0.38, dampingFraction: 0.86), value: focused)
+             }
+@@ -261,7 +264,10 @@ struct CloudChatView: View {
+         .sheet(isPresented: $showModels) { CloudModelPicker().popup() }
+         .sheet(isPresented: $showConn) { NavigationStack { ConnectionPage(done: { showConn = false }) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+         .sheet(isPresented: $showDrafts) { DraftsSheet() }
+-        .task { await LunosPoller.requestAuthorization(); await HubModel.shared.refresh(store.hubProvider) }
++        .onReceive(NotificationCenter.default.publisher(for: .lunosOpenTab)) { n in
++            if let r = n.object as? Int, let t = LunosTab(rawValue: r) { withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) { tab = t } }
++        }
++        .task { await LunosPoller.requestAuthorization(); await HubModel.shared.refresh(store.hubProvider); await manifest.refresh(store.hubProvider) }
+     }
+ 
+     // MARK: 顶栏：菜单 · 当前 agent · 更多
+diff --git a/chat/Sources/LunosBoard.swift b/chat/Sources/LunosBoard.swift
+new file mode 100644
+index 0000000..bad99fb
+--- /dev/null
++++ b/chat/Sources/LunosBoard.swift
+@@ -0,0 +1,505 @@
++import SwiftUI
++import UIKit
++
++// Lunos 的任务看板（待办 / 进行中 / 已完成 / 定时）、聊天里的任务卡（```task）、文件页（云端共享目录）。
++
++extension Notification.Name {
++    /// object 是 LunosTab.rawValue：让 Lunos 页切到某个标签
++    static let lunosOpenTab = Notification.Name("lunos.openTab")
++}
++
++// MARK: 待办数据（存在本机，不依赖服务器）
++
++struct LunosTodo: Codable, Identifiable, Hashable {
++    var id = UUID()
++    var title = ""
++    var note = ""
++    /// 0 待办  1 进行中  2 已完成
++    var status = 0
++    var created = Date()
++}
++
++@MainActor @Observable
++final class LunosTodos {
++    static let shared = LunosTodos()
++    private let key = "lunos.todos.v1"
++    var items: [LunosTodo] = []
++
++    init() {
++        if let d = UserDefaults.standard.data(forKey: key), let l = try? JSONDecoder().decode([LunosTodo].self, from: d) { items = l }
++    }
++
++    private func persist() {
++        if let d = try? JSONEncoder().encode(items) { UserDefaults.standard.set(d, forKey: key) }
++    }
++
++    func list(_ status: Int) -> [LunosTodo] { items.filter { $0.status == status }.sorted { $0.created > $1.created } }
++
++    func add(_ title: String, note: String = "", status: Int = 0) {
++        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !t.isEmpty else { return }
++        items.insert(LunosTodo(title: t, note: note, status: status), at: 0)
++        persist()
++    }
++
++    func move(_ id: UUID, to status: Int) {
++        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
++        items[i].status = status
++        persist()
++    }
++
++    func remove(_ id: UUID) {
++        items.removeAll { $0.id == id }
++        persist()
++    }
++
++    func clearDone() {
++        items.removeAll { $0.status == 2 }
++        persist()
++    }
++}
++
++// MARK: 任务看板
++
++struct LunosBoardView: View {
++    @Environment(AppStore.self) private var store
++    @State private var drafts = HubDrafts.shared
++    @State private var todos = LunosTodos.shared
++    @State private var col = 0
++    @State private var input = ""
++    let go: () -> Void
++
++    private let names = ["待办", "进行中", "已完成", "定时"]
++
++    private func count(_ i: Int) -> Int {
++        switch i {
++        case 0: return todos.list(0).count + drafts.open.count
++        case 3: return store.prefs.scheduled.count
++        default: return todos.list(i).count
++        }
++    }
++
++    var body: some View {
++        VStack(spacing: 0) {
++            columnBar
++            ScrollView {
++                LazyVStack(alignment: .leading, spacing: 12) {
++                    content
++                }
++                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
++            }
++            .scrollDismissesKeyboard(.interactively)
++            if col != 3 { addBar }
++        }
++        .task { await drafts.refresh(store.hubProvider) }
++        .refreshable { await drafts.refresh(store.hubProvider) }
++    }
++
++    private var columnBar: some View {
++        HStack(spacing: 8) {
++            ForEach(0..<4, id: \.self) { i in
++                Button { Haptic.select(); withAnimation(.snappy) { col = i } } label: {
++                    HStack(spacing: 5) {
++                        Text(names[i]).font(.system(size: 15, weight: .semibold))
++                        if count(i) > 0 { Text("\(count(i))").font(.system(size: 12, weight: .semibold)).opacity(0.6) }
++                    }
++                    .foregroundStyle(col == i ? Theme.onAccent : Theme.text.opacity(0.7))
++                    .padding(.horizontal, 14).frame(height: 36)
++                    .background(Capsule().fill(col == i ? Theme.text : Theme.surface))
++                }.buttonStyle(PressStyle(scale: 0.95))
++            }
++            Spacer(minLength: 0)
++        }
++        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 2)
++    }
++
++    @ViewBuilder private var content: some View {
++        switch col {
++        case 0:
++            if !drafts.open.isEmpty {
++                header("待你确认")
++                ForEach(drafts.open) { d in draftCard(d) }
++            }
++            let list = todos.list(0)
++            if !list.isEmpty {
++                if !drafts.open.isEmpty { header("我的待办") }
++                ForEach(list) { t in todoCard(t) }
++            }
++            if drafts.open.isEmpty && list.isEmpty { empty("没有待办", "在下面写一句，或者在聊天里让 Lunos 帮你加") }
++        case 1:
++            let list = todos.list(1)
++            if list.isEmpty { empty("没有进行中的任务", "点待办里的「交给 Lunos」，它就开始干了") }
++            ForEach(list) { t in todoCard(t) }
++        case 2:
++            let list = todos.list(2)
++            if list.isEmpty { empty("还没有完成的任务", "") }
++            ForEach(list) { t in todoCard(t) }
++            if !list.isEmpty {
++                Button("清空已完成") { Haptic.tap(); withAnimation(.snappy) { todos.clearDone() } }
++                    .font(.system(size: 14)).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity).padding(.top, 6)
++            }
++        default:
++            let list = store.prefs.scheduled
++            if list.isEmpty { empty("没有定时任务", "在聊天里让 Lunos 帮你定一个，确认后会出现在这里") }
++            ForEach(list) { t in scheduledRow(t) }
++        }
++    }
++
++    private func header(_ t: String) -> some View {
++        Text(t).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.secondary).padding(.leading, 4).padding(.top, 4)
++    }
++
++    private func empty(_ a: String, _ b: String) -> some View {
++        VStack(spacing: 8) {
++            Image(systemName: "checklist").font(.system(size: 32)).foregroundStyle(Theme.secondary)
++            Text(a).font(.system(size: 16)).foregroundStyle(Theme.secondary)
++            if !b.isEmpty { Text(b).font(.system(size: 13)).foregroundStyle(Theme.secondary.opacity(0.8)).multilineTextAlignment(.center) }
++        }
++        .frame(maxWidth: .infinity).padding(.top, 70)
++    }
++
++    private func draftCard(_ d: HubDraft) -> some View {
++        VStack(alignment: .leading, spacing: 8) {
++            Text(d.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
++            if !d.body.isEmpty { Text(d.body).font(.system(size: 14)).foregroundStyle(Theme.secondary) }
++            HStack(spacing: 10) {
++                Button("批准") { Task { await drafts.act(store.hubProvider, d, "approve") } }.buttonStyle(.borderedProminent)
++                Button("拒绝") { Task { await drafts.act(store.hubProvider, d, "reject") } }.buttonStyle(.bordered)
++                Button("稍后") { Task { await drafts.act(store.hubProvider, d, "snooze") } }.buttonStyle(.bordered)
++            }.controlSize(.small)
++        }
++        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++    }
++
++    private func todoCard(_ t: LunosTodo) -> some View {
++        VStack(alignment: .leading, spacing: 10) {
++            Text(t.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
++                .strikethrough(t.status == 2).opacity(t.status == 2 ? 0.55 : 1)
++            if !t.note.isEmpty { Text(t.note).font(.system(size: 14)).foregroundStyle(Theme.secondary) }
++            HStack(spacing: 10) {
++                switch t.status {
++                case 0:
++                    Button("交给 Lunos") { handOff(t) }.buttonStyle(.borderedProminent)
++                    Button("完成") { move(t, 2) }.buttonStyle(.bordered)
++                case 1:
++                    Button("完成") { move(t, 2) }.buttonStyle(.borderedProminent)
++                    Button("退回待办") { move(t, 0) }.buttonStyle(.bordered)
++                default:
++                    Button("恢复") { move(t, 0) }.buttonStyle(.bordered)
++                }
++            }.controlSize(.small)
++        }
++        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++        .contextMenu {
++            Button(role: .destructive) { withAnimation(.snappy) { todos.remove(t.id) } } label: { Label("删除", systemImage: "trash") }
++        }
++    }
++
++    private func move(_ t: LunosTodo, _ to: Int) {
++        Haptic.confirm()
++        withAnimation(.snappy) { todos.move(t.id, to: to) }
++    }
++
++    private func handOff(_ t: LunosTodo) {
++        Haptic.confirm()
++        withAnimation(.snappy) { todos.move(t.id, to: 1) }
++        store.send("请帮我处理这个任务：" + t.title + (t.note.isEmpty ? "" : "\n" + t.note))
++        go()
++    }
++
++    private func scheduledRow(_ t: ScheduledTask) -> some View {
++        HStack(spacing: 12) {
++            Image(systemName: "bell").font(.system(size: 18)).foregroundStyle(Theme.accent).frame(width: 28)
++            VStack(alignment: .leading, spacing: 2) {
++                Text(t.title.isEmpty ? String(t.prompt.prefix(20)) : t.title).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
++                Text(LunosBoardView.when(t)).font(.system(size: 13)).foregroundStyle(Theme.secondary)
++            }
++            Spacer(minLength: 0)
++            Toggle("", isOn: Binding(
++                get: { t.enabled },
++                set: { v in
++                    if let i = store.prefs.scheduled.firstIndex(where: { $0.id == t.id }) {
++                        store.prefs.scheduled[i].enabled = v
++                        store.save(); Scheduler.sync(store.prefs.scheduled)
++                    }
++                })).labelsHidden()
++        }
++        .padding(14)
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++        .contextMenu {
++            Button(role: .destructive) {
++                store.prefs.scheduled.removeAll { $0.id == t.id }
++                store.save(); Scheduler.sync(store.prefs.scheduled)
++            } label: { Label("删除", systemImage: "trash") }
++        }
++    }
++
++    private var addBar: some View {
++        HStack(spacing: 8) {
++            TextField("加一件待办…", text: $input, axis: .vertical).lineLimit(1...3)
++                .font(.system(size: 17)).padding(.leading, 12).padding(.vertical, 10)
++            Button {
++                let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
++                guard !t.isEmpty else { return }
++                Haptic.confirm(); input = ""
++                withAnimation(.snappy) { todos.add(t); col = 0 }
++            } label: {
++                Image(systemName: "plus").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.onAccent)
++                    .frame(width: 38, height: 38)
++                    .background(Circle().fill(Theme.text.opacity(input.trimmingCharacters(in: .whitespaces).isEmpty ? 0.25 : 1)))
++            }.buttonStyle(PressStyle(scale: 0.9))
++        }
++        .padding(5)
++        .background(Theme.surface.opacity(0.94), in: Capsule())
++        .glass(Capsule())
++        .padding(.horizontal, 14).padding(.vertical, 6)
++    }
++
++    static func when(_ t: ScheduledTask) -> String {
++        let hm = String(format: "%02d:%02d", t.hour, t.minute)
++        switch t.repeatKind {
++        case 0: return t.once.formatted(date: .abbreviated, time: .shortened)
++        case 2: return "每周" + ["日", "一", "二", "三", "四", "五", "六"][max(0, min(6, t.weekday - 1))] + " " + hm
++        default: return "每天 " + hm
++        }
++    }
++}
++
++// MARK: 聊天里的任务卡（```task）
++
++struct LunosTaskSpec: Decodable {
++    var question: String?
++    var desc: String?
++    var title: String?
++    var prompt: String?
++    /// once / daily / weekly / todo
++    var kind: String?
++    /// 1 周日 … 7 周六
++    var weekday: Int?
++    var hour: Int?
++    var minute: Int?
++    /// 仅一次：yyyy-MM-dd HH:mm
++    var date: String?
++}
++
++struct LunosTaskCard: View {
++    @Environment(AppStore.self) private var store
++    let spec: LunosTaskSpec
++    let key: String
++    @State private var state = 0   // 0 待确认  1 已设置  2 先不用
++
++    private var kind: String { (spec.kind ?? "daily").lowercased() }
++    private var isTodo: Bool { kind == "todo" }
++    private var storeKey: String { "lunos.task.card." + LunosTaskCard.stable(key) }
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 12) {
++            Text(spec.question ?? (isTodo ? "加到待办？" : "设为定时任务？")).font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.text)
++            if let d = spec.desc, !d.isEmpty { Text(d).font(.system(size: 15)).foregroundStyle(Theme.secondary) }
++            VStack(alignment: .leading, spacing: 12) {
++                row("名称", spec.title ?? "任务")
++                if !isTodo { row("运行", whenText) }
++                if let p = spec.prompt, !p.isEmpty { row("内容", p) }
++            }
++            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
++            .background(Theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
++            if state == 0 {
++                HStack(spacing: 10) {
++                    Button { Haptic.tap(); set(2) } label: {
++                        Text("先不用").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
++                            .frame(maxWidth: .infinity).frame(height: 46)
++                            .overlay(Capsule().stroke(Theme.text.opacity(0.18), lineWidth: 1))
++                    }.buttonStyle(PressStyle(scale: 0.96))
++                    Button { Haptic.confirm(); confirm() } label: {
++                        Text(isTodo ? "加到待办" : "设为定时").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.onAccent)
++                            .frame(maxWidth: .infinity).frame(height: 46)
++                            .background(Capsule().fill(Theme.text))
++                    }.buttonStyle(PressStyle(scale: 0.96))
++                }
++            } else {
++                HStack(spacing: 8) {
++                    Image(systemName: state == 1 ? "checkmark.circle.fill" : "xmark.circle").foregroundStyle(state == 1 ? Color.green : Theme.secondary)
++                    Text(state == 1 ? (isTodo ? "已加到待办" : "已设为定时") : "已忽略").font(.system(size: 15)).foregroundStyle(Theme.secondary)
++                    Spacer()
++                    if state == 1 {
++                        Button("在「任务」里看") {
++                            NotificationCenter.default.post(name: .lunosOpenTab, object: LunosTab.tasks.rawValue)
++                        }.font(.system(size: 14, weight: .semibold))
++                    }
++                }
++            }
++        }
++        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
++        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
++        .onAppear { state = UserDefaults.standard.integer(forKey: storeKey) }
++    }
++
++    private func row(_ a: String, _ b: String) -> some View {
++        VStack(alignment: .leading, spacing: 2) {
++            Text(a).font(.system(size: 13)).foregroundStyle(Theme.secondary)
++            Text(b).font(.system(size: 16)).foregroundStyle(Theme.text)
++        }
++    }
++
++    private var whenText: String {
++        let h = spec.hour ?? 8, m = spec.minute ?? 0
++        let hm = String(format: "%02d:%02d", h, m)
++        switch kind {
++        case "once": return spec.date ?? "一次"
++        case "weekly": return "每周" + ["日", "一", "二", "三", "四", "五", "六"][max(0, min(6, (spec.weekday ?? 2) - 1))] + " " + hm
++        default: return "每天 " + hm
++        }
++    }
++
++    private func set(_ s: Int) {
++        state = s
++        UserDefaults.standard.set(s, forKey: storeKey)
++    }
++
++    private func confirm() {
++        let title = spec.title ?? "任务"
++        if isTodo {
++            LunosTodos.shared.add(title, note: spec.prompt ?? "")
++        } else {
++            var t = ScheduledTask()
++            t.title = title
++            t.prompt = spec.prompt ?? title
++            t.hour = spec.hour ?? 8
++            t.minute = spec.minute ?? 0
++            switch kind {
++            case "once":
++                t.repeatKind = 0
++                let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH:mm"
++                t.once = spec.date.flatMap { f.date(from: $0) } ?? Date().addingTimeInterval(3600)
++            case "weekly":
++                t.repeatKind = 2
++                t.weekday = max(1, min(7, spec.weekday ?? 2))
++            default:
++                t.repeatKind = 1
++            }
++            store.prefs.scheduled.append(t)
++            store.save()
++            Scheduler.sync(store.prefs.scheduled)
++        }
++        set(1)
++    }
++
++    /// 稳定哈希（Swift 的 hashValue 每次启动都变，不能拿来存）
++    static func stable(_ s: String) -> String {
++        var h: UInt64 = 5381
++        for b in s.utf8 { h = (h &* 33) &+ UInt64(b) }
++        return String(h, radix: 16)
++    }
++}
++
++// MARK: 文件页（云端共享目录 artifacts/共享）
++
++struct LunosRemoteFile: Decodable, Identifiable, Hashable {
++    var path: String
++    var name: String
++    var size: Int
++    var mtime: Double
++    var id: String { path }
++}
++
++struct LunosShareItem: Identifiable { let id = UUID(); let url: URL }
++
++struct ActivityView: UIViewControllerRepresentable {
++    let url: URL
++    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }
++    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
++}
++
++struct LunosFilesView: View {
++    @Environment(AppStore.self) private var store
++    @State private var files: [LunosRemoteFile] = []
++    @State private var loading = false
++    @State private var error: String?
++    @State private var busy: String?
++    @State private var share: LunosShareItem?
++
++    var body: some View {
++        ScrollView {
++            LazyVStack(spacing: 10) {
++                if let e = error {
++                    Text(e).font(.system(size: 14)).foregroundStyle(Theme.secondary).padding(.top, 40)
++                } else if files.isEmpty && !loading {
++                    VStack(spacing: 8) {
++                        Image(systemName: "folder").font(.system(size: 32)).foregroundStyle(Theme.secondary)
++                        Text("还没有文件").font(.system(size: 16)).foregroundStyle(Theme.secondary)
++                        Text("Lunos 做好的文档、安装包会放在这里").font(.system(size: 13)).foregroundStyle(Theme.secondary.opacity(0.8))
++                    }.frame(maxWidth: .infinity).padding(.top, 70)
++                }
++                ForEach(files) { f in fileRow(f) }
++            }
++            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
++        }
++        .overlay { if loading && files.isEmpty { ProgressView() } }
++        .task { await load() }
++        .refreshable { await load() }
++        .sheet(item: $share) { s in ActivityView(url: s.url).ignoresSafeArea() }
++    }
++
++    private func fileRow(_ f: LunosRemoteFile) -> some View {
++        Button { Task { await download(f) } } label: {
++            HStack(spacing: 12) {
++                Image(systemName: icon(f.name)).font(.system(size: 22)).foregroundStyle(Theme.accent).frame(width: 30)
++                VStack(alignment: .leading, spacing: 2) {
++                    Text(f.name).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
++                    Text(sizeText(f.size) + " · " + Date(timeIntervalSince1970: f.mtime).formatted(date: .abbreviated, time: .shortened))
++                        .font(.system(size: 13)).foregroundStyle(Theme.secondary)
++                }
++                Spacer(minLength: 0)
++                if busy == f.path { ProgressView() } else { Image(systemName: "square.and.arrow.up").foregroundStyle(Theme.secondary) }
++            }
++            .padding(14)
++            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
++        }.buttonStyle(PressStyle(scale: 0.98))
++    }
++
++    private func icon(_ n: String) -> String {
++        switch (n as NSString).pathExtension.lowercased() {
++        case "png", "jpg", "jpeg", "gif", "webp", "heic": return "photo"
++        case "pdf": return "doc.richtext"
++        case "zip", "ipa", "gz", "tar": return "shippingbox"
++        case "md", "txt", "doc", "docx": return "doc.text"
++        case "xls", "xlsx", "csv": return "tablecells"
++        case "ppt", "pptx", "key": return "rectangle.on.rectangle"
++        case "mp4", "mov": return "film"
++        default: return "doc"
++        }
++    }
++
++    private func sizeText(_ n: Int) -> String {
++        n >= 1_048_576 ? String(format: "%.1f MB", Double(n) / 1_048_576) : "\(max(1, n / 1024)) KB"
++    }
++
++    private func load() async {
++        guard let c = HubClient(store.hubProvider) else { error = "还没连接云端"; return }
++        loading = true; defer { loading = false }
++        do {
++            let d = try await c.ok("GET", "/api/files")
++            files = try JSONDecoder().decode([LunosRemoteFile].self, from: d)
++            error = nil
++        } catch { self.error = HubClient.explain(error) }
++    }
++
++    private func download(_ f: LunosRemoteFile) async {
++        guard busy == nil, let c = HubClient(store.hubProvider) else { return }
++        busy = f.path; defer { busy = nil }
++        let enc = f.path.split(separator: "/").map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
++        do {
++            let r = try await c.send("GET", "/files/" + enc, timeout: 600)
++            guard (200..<300).contains(r.status) else { error = "下载失败（HTTP \(r.status)）"; return }
++            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lunos-files", isDirectory: true)
++            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
++            let url = dir.appendingPathComponent(f.name)
++            try r.data.write(to: url, options: .atomic)
++            Haptic.success()
++            share = LunosShareItem(url: url)
++        } catch { self.error = HubClient.explain(error) }
++    }
++}
+diff --git a/chat/Sources/LunosShell.swift b/chat/Sources/LunosShell.swift
+index b65f6f2..107de29 100644
+--- a/chat/Sources/LunosShell.swift
++++ b/chat/Sources/LunosShell.swift
+@@ -6,24 +6,38 @@ import CoreLocation
+ // 以及聊天里的富卡片（```card）和苹果原生地图卡片（```map）。
+ 
+ enum LunosTab: Int, CaseIterable {
+-    case chat, tasks, create
++    case chat, tasks, create, files
+     var title: String {
+-        switch self { case .chat: return "聊天"; case .tasks: return "任务"; case .create: return "创建" }
++        switch self { case .chat: return "聊天"; case .tasks: return "任务"; case .create: return "创建"; case .files: return "文件" }
+     }
+     var icon: String {
+-        switch self { case .chat: return "bubble.left"; case .tasks: return "checklist"; case .create: return "square.and.pencil" }
++        switch self { case .chat: return "bubble.left"; case .tasks: return "checklist"; case .create: return "wand.and.stars"; case .files: return "folder" }
+     }
+     var fillIcon: String {
+-        switch self { case .chat: return "bubble.left.fill"; case .tasks: return "checklist.checked"; case .create: return "square.and.pencil" }
++        switch self { case .chat: return "bubble.left.fill"; case .tasks: return "checklist.checked"; case .create: return "wand.and.stars"; case .files: return "folder.fill" }
+     }
+ }
+ 
+ /// 悬浮胶囊标签栏：液态玻璃底，选中项有一块会滑动的高亮
+ struct LunosTabBar: View {
+     @Binding var tab: LunosTab
++    var onNew: () -> Void = {}
+     @Namespace private var ns
+ 
+     var body: some View {
++        HStack(spacing: 10) {
++            tabs
++            Button { Haptic.tap(); onNew() } label: {
++                Image(systemName: "square.and.pencil").font(.system(size: 21, weight: .medium)).foregroundStyle(Theme.text)
++                    .frame(width: 62, height: 62).glass(Circle(), interactive: true).contentShape(Circle())
++            }
++            .buttonStyle(PressStyle(scale: 0.92)).accessibilityLabel("新对话")
++        }
++        .frame(maxWidth: 480)
++        .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 6)
++    }
++
++    private var tabs: some View {
+         HStack(spacing: 0) {
+             ForEach(LunosTab.allCases, id: \.self) { t in
+                 Button {
+@@ -49,8 +63,6 @@ struct LunosTabBar: View {
+         }
+         .padding(5)
+         .glass(Capsule(), interactive: true)
+-        .frame(maxWidth: 420)
+-        .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 6)
+     }
+ }
+ 
+@@ -302,7 +314,7 @@ struct LunosMapSpec: Decodable {
+ }
+ 
+ enum LunosCards {
+-    static let langs: Set<String> = ["card", "cards", "map", "place"]
++    static let langs: Set<String> = ["card", "cards", "map", "place", "task"]
+ 
+     /// 去掉卡片围栏块后，是不是已经没有别的文字（纯卡片消息不画气泡）
+     static func onlyCards(_ text: String) -> Bool {
+@@ -332,6 +344,11 @@ enum LunosCards {
+         return nil
+     }
+ 
++    static func decodeTask(_ json: String) -> LunosTaskSpec? {
++        guard let d = json.data(using: .utf8) else { return nil }
++        return try? JSONDecoder().decode(LunosTaskSpec.self, from: d)
++    }
++
+     static func decodeMap(_ json: String) -> LunosMapSpec? {
+         guard let d = json.data(using: .utf8) else { return nil }
+         return try? JSONDecoder().decode(LunosMapSpec.self, from: d)
+@@ -349,6 +366,8 @@ struct LunosCardBlock: View {
+             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在生成卡片…").font(.system(size: 14)).foregroundStyle(Theme.secondary) }
+                 .padding(.horizontal, 14).frame(height: 44)
+                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
++        } else if lang == "task" {
++            if let t = LunosCards.decodeTask(json) { LunosTaskCard(spec: t, key: json) } else { raw }
+         } else if lang == "map" || lang == "place" {
+             if let m = LunosCards.decodeMap(json) { LunosMapCard(spec: m) } else { raw }
+         } else if let cards = LunosCards.decodeCards(json) {
+diff --git a/chat/Sources/SDUI.swift b/chat/Sources/SDUI.swift
+new file mode 100644
+index 0000000..1f06f8c
+--- /dev/null
++++ b/chat/Sources/SDUI.swift
+@@ -0,0 +1,339 @@
++import SwiftUI
++import UIKit
++
++// 服务器驱动界面：界面树（JSON）放在云端 /srv/agents/ui，这里拉下来用原生 SwiftUI 渲染。
++// 改服务器上的文件就能改界面和数据，不用重装 IPA。拉不到时各标签页回退到内置界面。
++// 接口：GET /api/ui/manifest · GET /api/ui/screen/<名字>?参数（带 ETag）· POST /api/ui/action
++
++typealias SDNode = [String: Any]
++
++/// 标签页 → 服务器界面名（来自 manifest）
++@MainActor @Observable
++final class SDUIManifest {
++    static let shared = SDUIManifest()
++    private(set) var screens: [String: String] = [:]
++    private let key = "sdui.manifest.v1"
++    private var loadedFor = ""
++
++    init() {
++        if let d = UserDefaults.standard.data(forKey: key) { apply(d) }
++    }
++
++    private func apply(_ d: Data) {
++        guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let tabs = o["tabs"] as? [String: Any] else { return }
++        var m: [String: String] = [:]
++        for (k, v) in tabs { if let s = (v as? [String: Any])?["screen"] as? String { m[k] = s } }
++        screens = m
++    }
++
++    func screen(for tab: LunosTab) -> String? {
++        switch tab { case .tasks: return screens["tasks"]; case .create: return screens["create"]; case .files: return screens["files"]; case .chat: return nil }
++    }
++
++    func refresh(_ p: Provider?) async {
++        guard let c = HubClient(p), let r = try? await c.send("GET", "/api/ui/manifest", timeout: 8), (200..<300).contains(r.status) else { return }
++        UserDefaults.standard.set(r.data, forKey: key)
++        apply(r.data)
++    }
++}
++
++@MainActor @Observable
++final class SDUIStore {
++    var tree: SDNode?
++    var params: [String: String] = [:]
++    var inputs: [String: String] = [:]
++    var error: String?
++    var loading = false
++    var toast: String?
++    var busy: String?
++    var share: LunosShareItem?
++    let name: String
++    private var etag: String?
++    private var cacheKey: String { "sdui.screen.\(name)" }
++
++    init(name: String) {
++        self.name = name
++        if let d = UserDefaults.standard.data(forKey: cacheKey), let o = try? JSONSerialization.jsonObject(with: d) as? SDNode { tree = o }
++    }
++
++    func load(_ p: Provider?, force: Bool = false) async {
++        guard let c = HubClient(p) else { error = "还没连接云端"; return }
++        loading = true; defer { loading = false }
++        var q = ""
++        if !params.isEmpty {
++            q = "?" + params.map { k, v in
++                k.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)! + "=" + (v.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? v)
++            }.joined(separator: "&")
++        }
++        do {
++            let r = try await c.send("GET", "/api/ui/screen/\(name)\(q)", timeout: 15)
++            guard (200..<300).contains(r.status) else { error = tree == nil ? "界面加载失败（HTTP \(r.status)）" : nil; return }
++            guard let o = try JSONSerialization.jsonObject(with: r.data) as? [String: Any], let t = o["tree"] as? SDNode else { return }
++            let v = o["version"] as? String
++            if force || v != etag || tree == nil {
++                withAnimation(.easeOut(duration: 0.18)) { tree = t }
++                etag = v
++                if params.isEmpty { UserDefaults.standard.set(try? JSONSerialization.data(withJSONObject: t), forKey: cacheKey) }
++            }
++            error = nil
++        } catch { if tree == nil { self.error = HubClient.explain(error) } }
++    }
++
++    func say(_ s: String) {
++        toast = s
++        Task { try? await Task.sleep(nanoseconds: 1_800_000_000); if toast == s { toast = nil } }
++    }
++
++    func run(_ a: SDNode?, store: AppStore) async {
++        guard let a, let type = a["type"] as? String else { return }
++        switch type {
++        case "set":
++            if let k = a["key"] as? String { params[k] = (a["value"] as? String) ?? "\(a["value"] ?? "")"; Haptic.select(); await load(store.hubProvider) }
++        case "tab":
++            if let t = a["tab"] as? String, let tab = LunosTab.allCases.first(where: { "\($0)" == t }) {
++                NotificationCenter.default.post(name: .lunosOpenTab, object: tab.rawValue)
++            }
++        case "send":
++            if let t = a["text"] as? String { Haptic.tap(); NotificationCenter.default.post(name: .lunosOpenTab, object: LunosTab.chat.rawValue); store.sendCloud(t) }
++        case "url":
++            if let s = a["url"] as? String, let u = URL(string: s) { await UIApplication.shared.open(u) }
++        case "copy":
++            UIPasteboard.general.string = a["text"] as? String ?? ""; Haptic.success(); say("已复制")
++        case "reload": await load(store.hubProvider, force: true)
++        case "download": await download(a, store: store)
++        case "post": await post(a, store: store)
++        default: break
++        }
++    }
++
++    private func post(_ a: SDNode, store: AppStore) async {
++        guard let c = HubClient(store.hubProvider), let n = a["name"] as? String else { return }
++        Haptic.tap()
++        let body: [String: Any] = ["name": n, "args": a["args"] ?? [:], "inputs": inputs, "params": params]
++        do {
++            let r = try await c.send("POST", "/api/ui/action", body: body, timeout: 30)
++            guard (200..<300).contains(r.status), let o = try JSONSerialization.jsonObject(with: r.data) as? [String: Any] else {
++                say("操作失败（HTTP \(r.status)）"); return
++            }
++            if let t = o["toast"] as? String { say(t) }
++            for k in (o["clear"] as? [String]) ?? [] { inputs[k] = "" }
++            if let p = o["params"] as? [String: Any] { for (k, v) in p { params[k] = "\(v)" } }
++            if let t = o["tab"] as? String, let tab = LunosTab.allCases.first(where: { "\($0)" == t }) {
++                NotificationCenter.default.post(name: .lunosOpenTab, object: tab.rawValue)
++            }
++            if let s = o["send"] as? String { store.sendCloud(s) }
++            if (o["reload"] as? Bool) ?? true { await load(store.hubProvider, force: true) }
++        } catch { say(HubClient.explain(error)) }
++    }
++
++    private func download(_ a: SDNode, store: AppStore) async {
++        guard busy == nil, let path = a["path"] as? String, let c = HubClient(store.hubProvider) else { return }
++        busy = path; defer { busy = nil }
++        let name = (a["name"] as? String) ?? (path as NSString).lastPathComponent
++        let enc = path.split(separator: "/").map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
++        do {
++            let r = try await c.send("GET", "/files/" + enc, timeout: 600)
++            guard (200..<300).contains(r.status) else { say("下载失败（HTTP \(r.status)）"); return }
++            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lunos-files", isDirectory: true)
++            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
++            let url = dir.appendingPathComponent(name)
++            try r.data.write(to: url, options: .atomic)
++            Haptic.success()
++            share = LunosShareItem(url: url)
++        } catch { say(HubClient.explain(error)) }
++    }
++}
++
++/// 一个服务器界面（整页）
++struct SDUIScreen: View {
++    @Environment(AppStore.self) private var store
++    @State private var sd: SDUIStore
++    @State private var timer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
++
++    init(name: String) { _sd = State(initialValue: SDUIStore(name: name)) }
++
++    var body: some View {
++        ZStack {
++            if let t = sd.tree { SDView(node: t).environment(sd) }
++            else if let e = sd.error { Text(e).font(.system(size: 14)).foregroundStyle(Theme.secondary).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top) }
++            else { ProgressView() }
++        }
++        .frame(maxWidth: .infinity, maxHeight: .infinity)
++        .overlay(alignment: .bottom) {
++            if let t = sd.toast {
++                Text(t).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text)
++                    .padding(.horizontal, 16).padding(.vertical, 10).glass(Capsule()).padding(.bottom, 14)
++                    .transition(.move(edge: .bottom).combined(with: .opacity))
++            }
++        }
++        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: sd.toast)
++        .task { await sd.load(store.hubProvider) }
++        .onReceive(timer) { _ in Task { await sd.load(store.hubProvider) } }
++        .sheet(item: $sd.share) { s in ActivityView(url: s.url).ignoresSafeArea() }
++        .environment(sd)
++    }
++}
++
++// MARK: 节点渲染
++
++private func num(_ n: SDNode, _ k: String) -> CGFloat? {
++    if let d = n[k] as? Double { return CGFloat(d) }
++    if let i = n[k] as? Int { return CGFloat(i) }
++    return nil
++}
++private func kids(_ n: SDNode) -> [SDNode] { (n["children"] as? [SDNode]) ?? [] }
++
++private func sdColor(_ s: String?) -> Color {
++    switch s {
++    case "secondary": return Theme.secondary
++    case "accent": return Theme.accent
++    case "red": return .red
++    case "green": return .green
++    case "orange": return .orange
++    default:
++        if let s, s.hasPrefix("#"), let v = UInt32(s.dropFirst(), radix: 16) {
++            return Color(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
++        }
++        return Theme.text
++    }
++}
++
++private func sdWeight(_ s: String?) -> Font.Weight {
++    switch s { case "bold": return .bold; case "semibold": return .semibold; case "medium": return .medium; case "light": return .light; default: return .regular }
++}
++
++private func sdAlign(_ s: String?) -> HorizontalAlignment {
++    switch s { case "center": return .center; case "trailing": return .trailing; default: return .leading }
++}
++
++struct SDView: View {
++    @Environment(AppStore.self) private var store
++    @Environment(SDUIStore.self) private var sd
++    let node: SDNode
++
++    var body: some View { AnyView(content).modifier(SDLayout(node: node)) }
++
++    private var type: String { (node["type"] as? String) ?? "" }
++
++    @ViewBuilder private var content: some View {
++        switch type {
++        case "vstack":
++            VStack(alignment: sdAlign(node["align"] as? String), spacing: num(node, "spacing") ?? 8) { children }
++        case "hstack":
++            HStack(spacing: num(node, "spacing") ?? 8) { children }
++        case "zstack":
++            ZStack { children }
++        case "scroll":
++            ScrollView { VStack(spacing: 0) { children } }
++                .refreshable { await sd.load(store.hubProvider, force: true) }
++        case "card": card
++        case "text": text
++        case "icon":
++            Image(systemName: (node["name"] as? String) ?? "questionmark")
++                .font(.system(size: num(node, "size") ?? 17, weight: sdWeight(node["weight"] as? String)))
++                .foregroundStyle(sdColor(node["color"] as? String))
++        case "spacer": Spacer(minLength: 0)
++        case "divider": Divider()
++        case "button": button
++        case "textfield": field
++        case "empty":
++            VStack(spacing: 8) {
++                if let i = node["icon"] as? String { Image(systemName: i).font(.system(size: 32)).foregroundStyle(Theme.secondary) }
++                if let t = node["title"] as? String { Text(t).font(.system(size: 16)).foregroundStyle(Theme.secondary) }
++                if let s = node["subtitle"] as? String, !s.isEmpty { Text(s).font(.system(size: 13)).foregroundStyle(Theme.secondary.opacity(0.8)).multilineTextAlignment(.center) }
++            }.frame(maxWidth: .infinity).padding(.top, 70)
++        case "progress":
++            ProgressView(value: Double(num(node, "value") ?? 0)).tint(Theme.accent)
++        case "image":
++            if let s = node["url"] as? String, let u = URL(string: s) {
++                AsyncImage(url: u) { $0.resizable().scaledToFit() } placeholder: { ProgressView() }
++            }
++        default:
++            EmptyView()
++        }
++    }
++
++    @ViewBuilder private var children: some View {
++        ForEach(Array(kids(node).enumerated()), id: \.offset) { _, c in SDView(node: c) }
++    }
++
++    private var text: some View {
++        Text((node["text"] as? String) ?? "")
++            .font(.system(size: num(node, "size") ?? 16, weight: sdWeight(node["weight"] as? String), design: (node["mono"] as? Bool) == true ? .monospaced : .default))
++            .foregroundStyle(sdColor(node["color"] as? String))
++            .strikethrough((node["strike"] as? Bool) == true)
++            .lineLimit((node["lines"] as? Int).flatMap { $0 > 0 ? $0 : nil })
++            .multilineTextAlignment((node["align"] as? String) == "center" ? .center : .leading)
++            .frame(maxWidth: (node["align"] as? String) == nil ? .infinity : nil, alignment: .leading)
++    }
++
++    @ViewBuilder private var card: some View {
++        let inner = VStack(alignment: .leading, spacing: num(node, "spacing") ?? 8) { children }
++            .padding(14)
++            .frame(maxWidth: .infinity, alignment: .leading)
++            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
++        if let a = node["action"] as? SDNode {
++            Button { Task { await sd.run(a, store: store) } } label: {
++                inner.overlay(alignment: .trailing) { if sd.busy != nil, sd.busy == (a["path"] as? String) { ProgressView().padding(.trailing, 14) } }
++                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
++            }.buttonStyle(PressStyle(scale: 0.98))
++        } else { inner }
++    }
++
++    private var button: some View {
++        let style = (node["style"] as? String) ?? "secondary"
++        let a = node["action"] as? SDNode
++        return Button {
++            if let c = a?["confirm"] as? String { pending = c } else { Task { await sd.run(a, store: store) } }
++        } label: { label(style) }
++        .buttonStyle(PressStyle(scale: 0.94))
++        .confirmationDialog((a?["confirm"] as? String) ?? "", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
++            Button("确定", role: .destructive) { Task { await sd.run(a, store: store) } }
++            Button("取消", role: .cancel) {}
++        }
++    }
++    @State private var pending: String?
++
++    @ViewBuilder private func label(_ style: String) -> some View {
++        let l = node["label"] as? String
++        let ic = node["icon"] as? String
++        let inner = HStack(spacing: 5) {
++            if let ic { Image(systemName: ic).font(.system(size: style == "round" ? 17 : 14, weight: .semibold)) }
++            if let l { Text(l).font(.system(size: style.hasPrefix("chip") ? 14 : 14, weight: .semibold)) }
++        }
++        switch style {
++        case "primary": inner.foregroundStyle(Color.white).padding(.horizontal, 14).padding(.vertical, 8).background(Theme.accent.opacity(0.95), in: Capsule())
++        case "chipOn": inner.foregroundStyle(Theme.text).padding(.horizontal, 14).padding(.vertical, 8).background(Theme.accent.opacity(0.28), in: Capsule())
++        case "chip": inner.foregroundStyle(Theme.secondary).padding(.horizontal, 14).padding(.vertical, 8).background(Theme.surface, in: Capsule())
++        case "round": inner.foregroundStyle(Theme.accent).frame(width: 40, height: 40).glass(Circle(), interactive: true)
++        case "plain": inner.foregroundStyle(Theme.secondary).padding(.horizontal, 8).padding(.vertical, 8)
++        default: inner.foregroundStyle(Theme.accent).padding(.horizontal, 14).padding(.vertical, 8).background(Theme.accent.opacity(0.14), in: Capsule())
++        }
++    }
++
++    private var field: some View {
++        let id = (node["id"] as? String) ?? "field"
++        let b = Binding(get: { sd.inputs[id] ?? "" }, set: { sd.inputs[id] = $0 })
++        return TextField((node["placeholder"] as? String) ?? "", text: b)
++            .font(.system(size: 16)).foregroundStyle(Theme.text)
++            .padding(.horizontal, 14).padding(.vertical, 10)
++            .background(Theme.surface, in: Capsule())
++            .submitLabel(.done)
++            .onSubmit { Task { await sd.run(node["submit"] as? SDNode, store: store) } }
++    }
++}
++
++/// 通用布局参数：pad / padH / padV / padTop / grow / frameW / opacity
++private struct SDLayout: ViewModifier {
++    let node: SDNode
++    func body(content: Content) -> some View {
++        let all = num(node, "pad")
++        content
++            .padding(.horizontal, num(node, "padH") ?? all ?? 0)
++            .padding(.vertical, num(node, "padV") ?? all ?? 0)
++            .padding(.top, num(node, "padTop") ?? 0)
++            .frame(width: num(node, "frameW"))
++            .frame(maxWidth: (node["grow"] as? Bool) == true ? .infinity : nil, maxHeight: (node["grow"] as? Bool) == true && (node["type"] as? String) != "textfield" ? .infinity : nil)
++            .opacity(Double(num(node, "opacity") ?? 1))
++    }
++}
+diff --git a/chat/Sources/Store.swift b/chat/Sources/Store.swift
+index 97de25c..f13220a 100644
+--- a/chat/Sources/Store.swift
++++ b/chat/Sources/Store.swift
+@@ -329,14 +329,28 @@ final class AppStore {
+ 
+     /// 确保有一个 Lunos 对话（置顶，图标不同，和其它云端对话放一起）
+     @discardableResult func ensureLunos() -> UUID {
++        if !UserDefaults.standard.bool(forKey: "lunos.unpinned.v1") {   // 以前默认置顶，一次性取消
++            for i in conversations.indices where conversations[i].lunos { conversations[i].pinned = false }
++            UserDefaults.standard.set(true, forKey: "lunos.unpinned.v1")
++            save()
++        }
+         if let c = conversations.first(where: { $0.lunos && $0.parent == nil }) { return c.id }
+         var c = Conversation()
+-        c.cloud = true; c.agent = "hermes"; c.lunos = true; c.pinned = true; c.title = "Lunos"
++        c.cloud = true; c.agent = "hermes"; c.lunos = true; c.title = "Lunos"
+         conversations.insert(c, at: 0)
+         save()
+         return c.id
+     }
+ 
++    /// 新开一个 Lunos 对话（不置顶）
++    func newLunosChat() {
++        var c = Conversation()
++        c.cloud = true; c.agent = "hermes"; c.lunos = true; c.title = "Lunos"
++        conversations.insert(c, at: 0)
++        save()
++        open(c.id)
++    }
++
+     func openLunos() {
+         let id = ensureLunos()
+         open(id)
+-- 
+2.43.0
+
+
+From ed8a54f872d4a137de8efc06a2a5396c95282411 Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Sat, 12 Dec 2026 01:45:16 +0000
+Subject: [PATCH 8/8] =?UTF-8?q?=E4=BA=91=E6=A1=8C=E9=9D=A2=EF=BC=9A?=
+ =?UTF-8?q?=E5=A3=B0=E9=9F=B3=EF=BC=88=E5=96=87=E5=8F=AD=E6=8C=89=E9=92=AE?=
+ =?UTF-8?q?=EF=BC=8CPCM=20=E7=BB=8F=20WebSocket=20=E4=BD=8E=E5=BB=B6?=
+ =?UTF-8?q?=E8=BF=9F=E6=92=AD=E6=94=BE=EF=BC=89=E3=80=81=E7=94=BB=E9=9D=A2?=
+ =?UTF-8?q?=E8=AF=B7=E6=B1=82=E4=B8=8A=E9=99=90=E6=8F=90=E5=88=B0=E7=BA=A6?=
+ =?UTF-8?q?=20120=20=E5=B8=A7/=E7=A7=92?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/Desktop/DesktopAudio.swift   | 85 +++++++++++++++++++++++
+ chat/Sources/Desktop/DesktopSession.swift |  7 +-
+ chat/Sources/Desktop/DesktopView.swift    |  6 ++
+ 3 files changed, 96 insertions(+), 2 deletions(-)
+ create mode 100644 chat/Sources/Desktop/DesktopAudio.swift
+
+diff --git a/chat/Sources/Desktop/DesktopAudio.swift b/chat/Sources/Desktop/DesktopAudio.swift
+new file mode 100644
+index 0000000..9abdac8
+--- /dev/null
++++ b/chat/Sources/Desktop/DesktopAudio.swift
+@@ -0,0 +1,85 @@
++import AVFoundation
++import Foundation
++
++/// 云桌面的声音：服务器把桌面输出（s16le 24kHz 立体声 PCM）经 WebSocket 推来，这里用 AVAudioEngine 低延迟播放。
++@MainActor @Observable
++final class DesktopAudio {
++    private(set) var on = false
++    private var task: Task<Void, Never>?
++    private var ws: URLSessionWebSocketTask?
++    private var engine: AVAudioEngine?
++    private var player: AVAudioPlayerNode?
++    private let pending = Pending()
++
++    private final class Pending: @unchecked Sendable {
++        private let lock = NSLock(); private var n = 0
++        var value: Int { lock.lock(); defer { lock.unlock() }; return n }
++        func add(_ d: Int) { lock.lock(); n += d; lock.unlock() }
++        func reset() { lock.lock(); n = 0; lock.unlock() }
++    }
++
++    func toggle(_ hub: HubClient) { on ? stop() : start(hub) }
++
++    func start(_ hub: HubClient) {
++        guard !on else { return }
++        on = true
++        var base = hub.root
++        if base.hasPrefix("https://") { base = "wss://" + String(base.dropFirst(8)) }
++        else if base.hasPrefix("http://") { base = "ws://" + String(base.dropFirst(7)) }
++        guard let url = URL(string: base + "/api/desktop/audio") else { on = false; return }
++        task = Task { [weak self] in
++            while let self, !Task.isCancelled, self.on {
++                await self.session(url)
++                try? await Task.sleep(nanoseconds: 2_000_000_000)   // 断了 2 秒后重连
++            }
++        }
++    }
++
++    func stop() {
++        on = false
++        task?.cancel(); task = nil
++        ws?.cancel(with: .goingAway, reason: nil); ws = nil
++        player?.stop(); engine?.stop(); player = nil; engine = nil
++        pending.reset()
++    }
++
++    private func session(_ url: URL) async {
++        let cfg = URLSessionConfiguration.default
++        if Tailscale.socksPort > 0, let h = url.host, Tailscale.routes(host: h) {
++            cfg.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": Tailscale.socksPort]
++        }
++        let t = SessionPool.shared.session(socks: cfg.connectionProxyDictionary == nil ? 0 : Tailscale.socksPort, cfg: cfg).webSocketTask(with: url)
++        ws = t; t.resume()
++        guard let fmt = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 2) else { return }
++        do {
++            let s = AVAudioSession.sharedInstance()
++            try s.setCategory(.playback, mode: .default, options: [.mixWithOthers])
++            try s.setActive(true)
++            let e = AVAudioEngine(), p = AVAudioPlayerNode()
++            e.attach(p); e.connect(p, to: e.mainMixerNode, format: fmt)
++            try e.start(); p.play()
++            engine = e; player = p
++        } catch { return }
++        pending.reset()
++        while !Task.isCancelled, on {
++            guard let m = try? await t.receive() else { break }
++            guard case .data(let d) = m, let p = player else { continue }
++            let frames = d.count / 4
++            // 积压超过约 150 毫秒就丢掉旧的，保持低延迟
++            if frames == 0 || pending.value > 8 { continue }
++            guard let buf = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: AVAudioFrameCount(frames)), let ch = buf.floatChannelData else { continue }
++            buf.frameLength = AVAudioFrameCount(frames)
++            d.withUnsafeBytes { raw in
++                for i in 0..<frames {
++                    ch[0][i] = Float(raw.loadUnaligned(fromByteOffset: i * 4, as: Int16.self)) / 32768
++                    ch[1][i] = Float(raw.loadUnaligned(fromByteOffset: i * 4 + 2, as: Int16.self)) / 32768
++                }
++            }
++            pending.add(1)
++            let counter = pending
++            p.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { _ in counter.add(-1) }
++        }
++        t.cancel(with: .goingAway, reason: nil)
++        player?.stop(); engine?.stop(); player = nil; engine = nil
++    }
++}
+diff --git a/chat/Sources/Desktop/DesktopSession.swift b/chat/Sources/Desktop/DesktopSession.swift
+index bdd1d1f..cdfae8b 100644
+--- a/chat/Sources/Desktop/DesktopSession.swift
++++ b/chat/Sources/Desktop/DesktopSession.swift
+@@ -86,8 +86,8 @@ final class WSTransport: DesktopTransport, @unchecked Sendable {
+ 
+ /// 在后台解码，避免 Tight/JPEG 解码卡住界面
+ actor DesktopLink {
+-    /// 前台两次画面请求的最小间隔（约 40 帧/秒上限）；离开页面时放慢省流量
+-    static let activeInterval = 0.025
++    /// 前台两次画面请求的最小间隔（约 120 帧/秒上限，实际由服务器帧率和解码速度决定）；离开页面时放慢省流量
++    static let activeInterval = 0.008
+     private let transport: DesktopTransport
+     private let decoder = RFBDecoder()
+     private var lastRequest = Date.distantPast
+@@ -178,9 +178,11 @@ final class DesktopSession {
+     var phase = Phase.idle
+     var frame: CGImage?
+     var viewOnly = true
++    let audio = DesktopAudio()
+     /// 走 agent-hub 管理接口（不用填 VNC 地址）；此时“接管”会向云端申请桌面的操作权
+     var hubMode = false
+     private var hub: HubClient?
++    var hubClient: HubClient? { hubMode ? hub : nil }
+     private var viewerID: String?
+     private var holding = false
+     private var link: DesktopLink?
+@@ -310,6 +312,7 @@ final class DesktopSession {
+     }
+ 
+     func disconnect(keepFrame: Bool = false) {
++        if !keepFrame { audio.stop() }
+         idleTimer?.cancel(); idleTimer = nil
+         if holding, let hub, let id = viewerID {
+             Task { _ = try? await hub.ok("POST", "/api/hermes/desktop/handback", body: ["viewerId": id]) }
+diff --git a/chat/Sources/Desktop/DesktopView.swift b/chat/Sources/Desktop/DesktopView.swift
+index 3fea9b0..fd33184 100644
+--- a/chat/Sources/Desktop/DesktopView.swift
++++ b/chat/Sources/Desktop/DesktopView.swift
+@@ -212,6 +212,12 @@ struct DesktopView: View {
+             Button { Haptic.tap(); rotate() } label: {
+                 Image(systemName: landscape ? "iphone" : "iphone.landscape").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 44, height: 42)
+             }.buttonStyle(PressStyle())
++            if let h = session.hubClient {
++                Button { Haptic.tap(); session.audio.toggle(h) } label: {
++                    Image(systemName: session.audio.on ? "speaker.wave.2.fill" : "speaker.slash").font(.system(size: 19))
++                        .foregroundStyle(session.audio.on ? Theme.accent : Theme.text).frame(width: 44, height: 42)
++                }.buttonStyle(PressStyle())
++            }
+             Button { Haptic.tap(); reconnect() } label: {
+                 Image(systemName: "arrow.clockwise").font(.system(size: 19)).foregroundStyle(Theme.text).frame(width: 44, height: 42)
+             }.buttonStyle(PressStyle())
 -- 
 2.43.0
 
