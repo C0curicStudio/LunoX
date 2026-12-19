@@ -1,0 +1,225 @@
+From 40d2a687f94511d08157b5a721162092a800a570 Mon Sep 17 00:00:00 2001
+From: Agent Hub <agent@agent-hub.tail90768c.ts.net>
+Date: Sat, 19 Dec 2026 19:37:28 +0000
+Subject: [PATCH] =?UTF-8?q?=E4=BA=91=E6=A1=8C=E9=9D=A2=EF=BC=9A=E5=AE=9E?=
+ =?UTF-8?q?=E6=97=B6=E6=98=BE=E7=A4=BA=20agent=20=E6=AF=8F=E4=B8=80?=
+ =?UTF-8?q?=E6=AD=A5=E6=93=8D=E4=BD=9C=EF=BC=88=E4=BA=8B=E4=BB=B6=E6=B5=81?=
+ =?UTF-8?q?=EF=BC=89=EF=BC=9B=E7=85=A7=E7=89=87=E9=80=89=E5=8F=96=E5=A4=B1?=
+ =?UTF-8?q?=E8=B4=A5=E4=B8=8D=E5=86=8D=E9=9D=99=E9=BB=98=EF=BC=8C=E5=8A=A0?=
+ =?UTF-8?q?=E5=85=9C=E5=BA=95=E8=AF=BB=E5=8F=96?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ chat/Sources/Attachments.swift            | 19 ++++++
+ chat/Sources/CloudChat.swift              |  6 +-
+ chat/Sources/Composer.swift               |  7 ++-
+ chat/Sources/Desktop/AgentActivity.swift  | 72 +++++++++++++++++++++++
+ chat/Sources/Desktop/DesktopSession.swift |  5 +-
+ chat/Sources/Desktop/DesktopView.swift    |  3 +-
+ 6 files changed, 105 insertions(+), 7 deletions(-)
+ create mode 100644 chat/Sources/Desktop/AgentActivity.swift
+
+diff --git a/chat/Sources/Attachments.swift b/chat/Sources/Attachments.swift
+index 88352e3..21dc174 100644
+--- a/chat/Sources/Attachments.swift
++++ b/chat/Sources/Attachments.swift
+@@ -2,6 +2,8 @@ import Foundation
+ import UIKit
+ import PDFKit
+ import UniformTypeIdentifiers
++import PhotosUI
++import SwiftUI
+
+ enum Attachments {
+     static var dir: URL {
+@@ -89,3 +91,20 @@ enum Attachments {
+         return Attachment(kind: .file, name: name, text: t)
+     }
+ }
++
++/// 相册选图的兜底读取：有些照片（HEIC、iCloud 原图、实况照片）按 Data 读会失败
++struct PickedImage: Transferable {
++    let data: Data
++    static var transferRepresentation: some TransferRepresentation {
++        DataRepresentation(importedContentType: .image) { PickedImage(data: $0) }
++    }
++}
++
++extension Attachments {
++    /// 先按 Data 读，失败再按图片类型读；都失败返回 nil（调用方要提示用户，不能静默丢掉）
++    static func load(_ item: PhotosPickerItem) async -> Data? {
++        if let d = try? await item.loadTransferable(type: Data.self) { return d }
++        if let p = try? await item.loadTransferable(type: PickedImage.self) { return p.data }
++        return nil
++    }
++}
+diff --git a/chat/Sources/CloudChat.swift b/chat/Sources/CloudChat.swift
+index f658f30..95a72a2 100644
+--- a/chat/Sources/CloudChat.swift
++++ b/chat/Sources/CloudChat.swift
+@@ -239,11 +239,13 @@ struct CloudChatView: View {
+         .onChange(of: photoItems) { _, items in
+             guard !items.isEmpty else { return }
+             Task {
++                var failed = 0
+                 for it in items {
+-                    if let d = try? await it.loadTransferable(type: Data.self), let a = Attachments.makeImage(d, name: "图片") {
++                    if let d = await Attachments.load(it), let a = Attachments.makeImage(d, name: "图片") {
+                         withAnimation(.snappy) { pending.append(a) }
+-                    }
++                    } else { failed += 1 }
+                 }
++                if failed > 0 { store.errorText = "有 \(failed) 张照片没读出来（可能还在 iCloud 里没下载，先在相册里点开看一下再选）" }
+                 photoItems = []
+             }
+         }
+diff --git a/chat/Sources/Composer.swift b/chat/Sources/Composer.swift
+index 20d9658..20c7dde 100644
+--- a/chat/Sources/Composer.swift
++++ b/chat/Sources/Composer.swift
+@@ -120,12 +120,13 @@ struct ComposerBar: View {
+             .onChange(of: photoItems) { _, items in
+                 guard !items.isEmpty else { return }
+                 Task {
++                    var failed = 0
+                     for it in items {
+-                        if let d = try? await it.loadTransferable(type: Data.self),
+-                           let a = Attachments.makeImage(d, name: "图片") {
++                        if let d = await Attachments.load(it), let a = Attachments.makeImage(d, name: "图片") {
+                             withAnimation(.snappy) { pending.append(a) }
+-                        }
++                        } else { failed += 1 }
+                     }
++                    if failed > 0 { store.errorText = "有 \(failed) 张照片没读出来（可能还在 iCloud 里没下载，先在相册里点开看一下再选）" }
+                     photoItems = []
+                 }
+             }
+diff --git a/chat/Sources/Desktop/AgentActivity.swift b/chat/Sources/Desktop/AgentActivity.swift
+new file mode 100644
+index 0000000..5380983
+--- /dev/null
++++ b/chat/Sources/Desktop/AgentActivity.swift
+@@ -0,0 +1,72 @@
++import Foundation
++
++/// agent 在云电脑上的每一步操作（agent-hub 的 /api/desktop/events，SSE）。
++/// 手机端据此在云桌面页顶部实时显示“agent 正在点击/输入…”，并在 agent 操作时亮起流光。
++@MainActor @Observable
++final class AgentActivity {
++    /// 当前这一步的文字（空 = 空闲）
++    private(set) var line = ""
++    private(set) var failed = false
++    /// 最近 8 秒内有操作
++    private(set) var live = false
++    private var task: Task<Void, Never>?
++    private var idle: Task<Void, Never>?
++    private var lastID = 0
++
++    func start(_ c: HubClient) {
++        guard task == nil else { return }
++        task = Task { [weak self] in
++            var delay = 1.0
++            while !Task.isCancelled {
++                do {
++                    let base = await c.eventsRoot()
++                    let last = self?.lastID ?? 0
++                    guard let u = URL(string: base + "/api/desktop/events" + (last > 0 ? "?since=\(last)" : "")) else { return }
++                    var req = URLRequest(url: u)
++                    req.timeoutInterval = 3600
++                    req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
++                    if base != c.root, !c.lanToken.isEmpty { req.setValue(c.lanToken, forHTTPHeaderField: "X-Agenthub-Token") }
++                    let (bytes, _) = try await URLSession.shared.bytes(for: req)
++                    delay = 1.0
++                    for try await l in bytes.lines where l.hasPrefix("data:") {
++                        let json = String(l.dropFirst(5)).trimmingCharacters(in: .whitespaces)
++                        if let o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] { self?.handle(o) }
++                    }
++                } catch is CancellationError { return } catch {}
++                try? await Task.sleep(for: .seconds(delay))
++                delay = min(delay * 2, 10)
++            }
++        }
++    }
++
++    func stop() { task?.cancel(); task = nil; idle?.cancel(); live = false; line = "" }
++
++    private static let verbs = ["click": "点击", "double": "双击", "right": "右键", "type": "输入", "set": "填写", "key": "按键",
++                                "hotkey": "快捷键", "scroll": "滚动", "focus": "切换窗口", "launch": "打开程序"]
++
++    private func handle(_ o: [String: Any]) {
++        if let id = o["id"] as? Int { lastID = id }
++        let who = (o["agent"] as? String) ?? "agent"
++        let verb = Self.verbs[(o["do"] as? String) ?? ""] ?? ((o["do"] as? String) ?? "操作")
++        var s = verb
++        if let t = o["text"] as? String, !t.isEmpty { s += " “\(t.prefix(24))”" }
++        if let e = o["el"] { s += " #\(e)" }
++        let phase = (o["phase"] as? String) ?? ""
++        failed = phase == "error"
++        line = phase == "start" ? "\(who) 正在\(s)…" : phase == "error" ? "\(who) 操作失败：\((o["error"] as? String ?? "").prefix(30))" : "\(who) 已\(s)"
++        live = true
++        idle?.cancel()
++        idle = Task { [weak self] in
++            try? await Task.sleep(for: .seconds(8))
++            if !Task.isCancelled { self?.live = false; self?.line = "" }
++        }
++    }
++}
++
++extension HubClient {
++    /// 事件流走局域网（更低延迟）还是云端地址
++    func eventsRoot() async -> String {
++        if let l = lanRoot, await LANRoute.shared.reachable(l, lanToken) { return l }
++        return root
++    }
++}
+diff --git a/chat/Sources/Desktop/DesktopSession.swift b/chat/Sources/Desktop/DesktopSession.swift
+index cdfae8b..43766b4 100644
+--- a/chat/Sources/Desktop/DesktopSession.swift
++++ b/chat/Sources/Desktop/DesktopSession.swift
+@@ -179,6 +179,8 @@ final class DesktopSession {
+     var frame: CGImage?
+     var viewOnly = true
+     let audio = DesktopAudio()
++    /// agent 的实时操作（顶部提示条 / 流光）
++    let activity = AgentActivity()
+     /// 走 agent-hub 管理接口（不用填 VNC 地址）；此时“接管”会向云端申请桌面的操作权
+     var hubMode = false
+     private var hub: HubClient?
+@@ -245,6 +247,7 @@ final class DesktopSession {
+                 let link = DesktopLink(transport: t, password: "")
+                 self?.link = link
+                 self?.phase = .live
++                self?.activity.start(c)
+                 try await link.run { img in await MainActor.run { self?.retries = 0; self?.frame = img } }
+             } catch is CancellationError {
+             } catch {
+@@ -312,7 +315,7 @@ final class DesktopSession {
+     }
+
+     func disconnect(keepFrame: Bool = false) {
+-        if !keepFrame { audio.stop() }
++        if !keepFrame { audio.stop(); activity.stop() }
+         idleTimer?.cancel(); idleTimer = nil
+         if holding, let hub, let id = viewerID {
+             Task { _ = try? await hub.ok("POST", "/api/hermes/desktop/handback", body: ["viewerId": id]) }
+diff --git a/chat/Sources/Desktop/DesktopView.swift b/chat/Sources/Desktop/DesktopView.swift
+index fd33184..4182997 100644
+--- a/chat/Sources/Desktop/DesktopView.swift
++++ b/chat/Sources/Desktop/DesktopView.swift
+@@ -123,9 +123,10 @@ struct DesktopView: View {
+     }
+
+     // agent 正在干活时：桌面四周流光 + 顶部显示它刚做的动作
+-    private var agentActive: Bool { store.isStreaming }
++    private var agentActive: Bool { store.isStreaming || session.activity.live }
+
+     private var agentLine: String {
++        if session.activity.live, !session.activity.line.isEmpty { return session.activity.line }
+         guard let m = store.current?.messages.last(where: { $0.role == .assistant }) else { return "" }
+         if let r = m.reasoning.split(separator: "\n").last { return String(r) }
+         if let t = m.text.split(separator: "\n").last { return String(t.prefix(60)) }
+-- 
+2.43.0
